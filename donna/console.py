@@ -137,6 +137,12 @@ def intent(text: str) -> str | None:
     """A short spoken question that maps to one command; None for anything that needs real conversation."""
     if len(text.split()) > 8:  # longer questions are real conversation
         return None
+    m = re.match(r"\s*(?:prep(?:are)? me for|brief me (?:on|for|about))\s+(?:the\s+|my\s+)?(.+?)[\s?.!]*$", text, re.I)
+    if m:   # "prepare me for the Exante call" -> one view before the call
+        return "!brief " + re.sub(r"\b(call|meeting|chat)\b", "", m.group(1), flags=re.I).strip()
+    m = re.match(r"\s*(?:what did|what has)\s+(.+?)\s+(?:say|said|send|sent|write|written)\b(.*?)[\s?.!]*$", text, re.I)
+    if m:   # "what did Kene say about Zimbabwe" -> search everything DONNA has seen
+        return "!recall " + (m.group(1) + " " + re.sub(r"^\s*(about|on|re)\b", "", m.group(2), flags=re.I)).strip()
     return next((cmd for rx, cmd in INTENTS if rx.search(text)), None)
 
 

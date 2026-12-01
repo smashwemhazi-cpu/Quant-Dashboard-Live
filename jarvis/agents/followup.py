@@ -116,6 +116,7 @@ def mark_dealt_with(ref: int) -> bool:
                                         "WHERE needs_reply = 1 AND sender_domain = ?", (row[1],))
                 if _thread_key(r[1], r[2]) == key]
         c.executemany("UPDATE email_seen SET needs_reply = 0 WHERE rowid = ?", [(r,) for r in refs])
+        assistant.close_thread(row[0], "you marked it dealt with", conn=c)   # inbox, tasks and alert too
         return True
 
 

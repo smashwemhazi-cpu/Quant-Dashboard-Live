@@ -87,10 +87,10 @@ def test_workflow_numbers_and_streamline_ideas(tmp_path, monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     with a._db() as c:
         for i in range(8):
-            c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, needs_reply, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
                       (f"n{i}", now, "fxweekly.com", "digest", "newsletter", "low", "[rules] x", 0, now))
         for i in range(6):
-            c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, needs_reply, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
                       (f"c{i}", now, "client.com", "q", "client", "medium", "x", 1, now))
     for i in range(3):
         a.add_task(f"Send monthly KYC report {i}", None, "medium", source="email", source_ref=f"r{i}")

@@ -67,7 +67,7 @@ def test_weekly_page_is_one_page_with_numbers(tmp_path, monkeypatch):
     a.add_task("Check rebate statement", "2026-11-16")
     with a._db() as c:
         c.execute("UPDATE tasks SET status = 'done', done_at = '2026-11-12T10:00:00+00:00' WHERE id = ?", (t2,))
-        c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)", ("<a@x>", "2026-11-12T09:00:00+00:00",
+        c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, needs_reply, processed_at) VALUES (?,?,?,?,?,?,?,?,?)", ("<a@x>", "2026-11-12T09:00:00+00:00",
                   "client.com", "Deposit", "client", "high", "x", 0, datetime.now(timezone.utc).isoformat()))
     f = weekly.facts(date(2026, 11, 13))
     assert f["tasks_done"] == 1 and f["done_per_day"][-2] == 1 and f["mail_per_day"][-2] == 1 and f["urgent"] == 1

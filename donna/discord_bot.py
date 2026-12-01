@@ -62,7 +62,9 @@ HELP = ("D.O.N.N.A commands:\n"
         "!agent leadfinder          one agent's record: what it did this week, how it's doing, what's next\n"
         "!kpi  !kpi leads|trading|compliance|...   KPI scorecard (grow and protect); !kpi targets, !kpi set <name> <n>\n"
         "!tasks                     open tasks\n"
-        "!tasks tidy                close duplicate email tasks (one per thread)\n"
+        "!tasks tidy                close duplicate email tasks (one per thread)\n"        "!handled 14                email E14 is dealt with: its conversation leaves the inbox, tasks and alerts\n"
+        "!recall kene zimbabwe      everything I've seen that mentions those words (emails, tasks, your notes)\n"
+        "!brief exante              one view before a call: meetings, open tasks, emails owed, history, next steps\n"
         "!done 12 13                mark tasks done (or click the ✓ buttons under !tasks)\n"
         "!undo 12                   put task 12 back if you ticked it by mistake\n"
         "!task 12   !email 14       what a task or email is about, the email itself, and the next step\n"
@@ -309,6 +311,14 @@ def handle(text: str, channel: str = "") -> str | None:
     if cmd == "!task":
         m = re.fullmatch(r"\s*#?(\d+)\s*", rest)
         return assistant.task_detail(int(m.group(1))) if m else "Usage: !task 4 - what task 4 is about and what to do next"
+    if cmd in ("!handled", "!dismiss"):
+        ids = [int(x) for x in re.findall(r"\d+", rest)]
+        return "\n".join(assistant.handle_email(i) for i in ids) if ids else \
+            "Usage: !handled 14   (email E14 and its conversation leave the inbox, tasks and reminders)"
+    if cmd == "!recall":
+        return assistant.recall(rest)
+    if cmd in ("!brief", "!prep"):
+        return assistant.brief(rest)
     if cmd == "!email":
         m = re.fullmatch(r"\s*[Ee]?(\d+)\s*", rest)
         return assistant.email_detail(int(m.group(1))) if m else "Usage: !email 14 - email E14 in full and what to do next"

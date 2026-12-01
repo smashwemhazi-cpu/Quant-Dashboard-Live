@@ -5,6 +5,19 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · One item, one state: done is done everywhere; !brief and !recall
+
+**What was done:**
+- **Ticking a task clears its email everywhere.** Before, the task list and the Inbox panel were two separate lists: a task marked done left its email sitting in the Inbox as "urgent", and its alert could keep repeating. Now each email has one state. When you tick its task, reply to it (from anywhere), press the new ✓ next to it in the Inbox panel, or type `!handled 14`, its whole conversation leaves the Inbox panel, replies owed, `!waiting` and the reminders, and its alert stops. `!undo` puts it back.
+- **Read is no longer "urgent".** The Inbox panel's "urgent" now means urgent and not yet opened. Once you've opened it (here, on your phone, anywhere), it moves to "reply" if it still asks you something, or disappears.
+- **One line per conversation.** Five replies in one thread show as one line, not five.
+- **Closed conversations stay closed.** If you finished a thread in the last week, a new reply in it only becomes a task if it asks you by name.
+- **Clean-up on install.** Emails whose tasks you already ticked are cleared the first time the new version runs.
+- **`!brief exante`** (or say "prepare me for the Exante call" to the Console): one view before a call. The next matching meeting, open tasks, emails still needing you, what was said lately, any lead, and the next steps.
+- **`!recall kene zimbabwe`** (or "what did Kene say about Zimbabwe"): everything DONNA has seen that mentions those words, newest first, with what was handled. No Claude credit needed for either.
+
+**Why:** SH ticked task 46 and the email stayed in the Inbox as urgent; emails already read kept coming back as outstanding.
+
 ## 2026-12-01 · Every agent has its own record; leads are visible; Macro headlines back
 
 **What was done:**
