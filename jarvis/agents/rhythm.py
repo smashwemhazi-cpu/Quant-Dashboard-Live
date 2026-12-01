@@ -345,6 +345,12 @@ def grow_lines() -> list[str]:
     return leadfinder.today_lines(3)
 
 
+def selfcare_lines() -> list[str]:
+    from jarvis.agents import selfcare
+
+    return selfcare.morning_lines()
+
+
 def morning_text() -> str:
     from jarvis.agents import mind
 
@@ -352,7 +358,7 @@ def morning_text() -> str:
     L = [f"D.O.N.N.A | GOOD MORNING | {now:%a %d %b %Y}", LINE]
     L += _sections(((needs_you, "NEEDS YOU"), (mind.focus_lines, "FOCUS"), (calendar_lines, "CALENDAR"),
                     (risk_lines, "POSITION RISK"), (grow_lines, "GROW"), (market_lines, "MARKETS"),
-                    (health_lines, "SYSTEM")))
+                    (selfcare_lines, "SELF-CARE"), (health_lines, "SYSTEM")))
     return "\n".join(L + _held() + [FOOTER])
 
 

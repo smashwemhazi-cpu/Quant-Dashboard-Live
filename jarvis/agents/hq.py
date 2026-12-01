@@ -85,9 +85,9 @@ DUTIES: list[dict[str, Any]] = [
      "promise": "Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are "
                 "emailed if she goes offline, backs herself up nightly, and tells you plainly what is "
                 "waiting on you.",
-     "agents": ["hq"],
-     "jobs": ["heartbeat"],
-     "commands": "!status !audit !agents !hq",
+     "agents": ["hq", "selfcare"],
+     "jobs": ["heartbeat", "selfcare"],
+     "commands": "!status !audit !agents !hq !selfcare",
      "proof": "!status is green, or names exactly what is waiting on you."},
 ]
 

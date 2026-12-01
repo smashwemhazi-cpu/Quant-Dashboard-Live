@@ -292,6 +292,13 @@ def job_evening() -> None:
     notify("evening", agents()["rhythm"].evening(send=True).get("delivery"))
 
 
+def job_selfcare() -> None:
+    from jarvis.agents import selfcare
+
+    if selfcare.ON:
+        selfcare.run()
+
+
 def job_alert_repeat() -> None:
     from jarvis.agents import alerts
 
@@ -328,6 +335,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("pad_pack", 60 * 24, int(os.getenv("JARVIS_PACK_UTC_HOUR", "5")), job_pad_pack),  # PDF on DONNA_PAD_PACK_DAY
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals
+    ("selfcare", 60 * 24, int(os.getenv("DONNA_SELFCARE_UTC_HOUR", "3")), job_selfcare),   # tidy, retune, heal
     ("sanctions_lists", 60 * 24, int(os.getenv("JARVIS_SANCTIONS_UTC_HOUR", "3")), job_sanctions_lists),
     ("partner_radar", 60 * 24, int(os.getenv("JARVIS_RADAR_UTC_HOUR", "6")), job_partner_radar),  # on DONNA_RADAR_WEEKDAY
 ]
