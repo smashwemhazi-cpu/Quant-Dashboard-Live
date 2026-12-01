@@ -287,13 +287,31 @@ def health_lines() -> list[str]:
 
     claude = claude_check()
     w = waiting_jobs()
+    upd = update_lines()
     if claude == "OK" and not w:
-        return ["SYSTEM: all connections OK"]
+        return ["SYSTEM: all connections OK"] + upd
     L = ["SYSTEM - waiting on you (paused, not broken):"]
     if claude != "OK":
         L.append(f" Claude: {claude}")
     L += [f" {why}" for why in dict.fromkeys(why for why, _ in w.values()) if not why.startswith("nothing to read")]
-    return L if len(L) > 1 else ["SYSTEM: all connections OK"]
+    return (L if len(L) > 1 else ["SYSTEM: all connections OK"]) + upd
+
+
+def update_lines(hours: int = 24) -> list[str]:
+    """The updates installed since yesterday morning, in one line (they used to post one message each)."""
+    from jarvis.core import audit
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    try:
+        done = [json.loads(r["payload"]).get("text", "") for r in audit.since(since)
+                if r["actor"] == "updater" and r["event"] == "installed"]
+    except Exception:  # noqa: BLE001 - a report line must never break the digest
+        return []
+    refs = [m.group(1) for t in done for m in [re.search(r"\((#\d+)\)\s*$", t)] if m]
+    if not done:
+        return []
+    return [f" Updated overnight: {len(done)} change{'s' * (len(done) != 1)}"
+            + (f" ({', '.join(refs)})" if refs else "") + " - details in CHANGELOG-DONNA.md"]
 
 
 NOT_CONNECTED = re.compile(r"NO DATA|not connected", re.I)

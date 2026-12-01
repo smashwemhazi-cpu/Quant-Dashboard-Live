@@ -209,7 +209,8 @@ def rich_embeds(text: str, title: str, colour: int) -> list[dict]:
         for ln in body:  # "CRM KPIs: NO DATA - ..." inside a section: name it once at the end instead
             nd = re.match(r"^\s*([^:]{2,40}):\s*NO DATA\b", ln)
             if nd:
-                missing.append(nd.group(1).strip())
+                name = nd.group(1).strip()
+                missing.append((_heading(name) or (name,))[0])
             else:
                 keep.append(ln)
         if not keep and body:
@@ -218,7 +219,9 @@ def rich_embeds(text: str, title: str, colour: int) -> list[dict]:
         if not head and fields:  # an untitled paragraph continues the section above it
             fields[-1]["value"] += "\n" + "\n".join(_field_values(body))[:FIELD_LIMIT - len(fields[-1]["value"]) - 1]
             continue
-        for n, v in enumerate(_field_values(body) or ["\u2014"]):
+        if head and not body:  # a heading with nothing under it (its lines were all NO DATA): leave it out
+            continue
+        for n, v in enumerate(_field_values(body)):
             fields.append({"name": (head or "\u200b")[:240] + (" (cont.)" if n else ""),
                            "value": v, "inline": False})
     if missing:

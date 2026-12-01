@@ -11,6 +11,7 @@ Rule: a section with no data says NO DATA. It never says "normal".
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -42,10 +43,16 @@ RELEVANCE = {  # term -> weight; headlines that move our instruments rank first
     r"\b(fed|fomc|powell|rate (cut|hike)s?|interest rates?)\b": 3, r"\b(cpi|pce|inflation)\b": 3,
     r"\b(payrolls?|nfp|jobs report|unemployment)\b": 3, r"\b(ecb|lagarde|boe|bank of england)\b": 2,
     r"\b(treasur(y|ies)|yields?|dollar|dxy)\b": 2, r"\b(gold|silver|bullion)\b": 2,
-    r"\b(oil|opec|crude|brent|wti)\b": 2, r"\b(tariffs?|recession|gdp|china)\b": 1.5,
+    r"\b(oil|opec|crude|brent|wti)\b": 2, r"\b(tariffs?|recession|gdp)\b": 2, r"\bchina\b": 1,
     r"\b(bitcoin|btc|ether(eum)?|etf inflows?|etf outflows?)\b": 2, r"\b(sec|stablecoins?|regulat\w+)\b": 1,
     r"\b(dow|nasdaq|s&p|dax|stocks?)\b": 0.5,
+    # look market-related but aren't: wage disputes, single-company stories, opinion pieces
+    r"\b(below|above)[- ]inflation\b|\bpay (rise|deal|offer|award|dispute)s?\b|\bunions?\b": -3,
+    r"\b(small[- ]caps?|analysts? say|what if)\b": -1,
 }
+# a headline must score at least this to make the reports: one strong term (Fed, CPI, oil, gold, BTC...).
+# Below it the section says "nothing market-moving" instead of filling up with general business news.
+MIN_RELEVANCE = float(os.getenv("JARVIS_NEWS_MIN_SCORE", "2"))
 TARGETS = [t for t in os.getenv("JARVIS_REPORT_TARGETS", "").split(",") if t]
 LINE = "-" * 34
 
@@ -127,7 +134,7 @@ def news(hours: int = 24, per_cat: int = 4) -> dict[str, list[dict[str, Any]]]:
                 errors.append(f"{url.split('/')[2]}: {type(e).__name__}")
         items.sort(key=lambda x: x["ts"], reverse=True)   # newest first...
         items.sort(key=lambda x: -x["score"])             # ...then most relevant (stable sort)
-        out[cat] = [i for i in items if i["score"] > 0][:per_cat] or items[:per_cat]
+        out[cat] = [i for i in items if i["score"] >= MIN_RELEVANCE][:per_cat]
         if errors and not items:
             out[cat] = [{"title": f"NO DATA - feeds unreachable ({'; '.join(errors)})", "score": 0}]
     return out
@@ -201,7 +208,9 @@ def business() -> list[str]:
 
         backoffice.BackOfficeAgent().ingest()  # pick up anything dropped since the last run
         # these reports go to the shared team channel: totals only, client-level detail stays private
-        return backoffice.report_lines(team=True) + [""] + growth.report_lines(team=True)
+        # no blank lines: a blank line starts a new section, which left the BUSINESS heading empty ("-") with its
+        # NO DATA lines split off underneath it
+        return [ln for ln in backoffice.report_lines(team=True) + growth.report_lines(team=True) if ln.strip()]
     except Exception as e:
         return [f"NO DATA - back office section failed ({type(e).__name__}: {e})"]
 
@@ -224,6 +233,41 @@ def outlook(rows: list[dict[str, Any]], log: bool) -> list[dict[str, Any]]:
     return res
 
 
+def outlook_lines(ol: list[dict[str, Any]]) -> list[str]:
+    """Only markets where the model has proven skill get a line; the rest are a coin flip, so one line says so."""
+    good = [o for o in ol if o.get("edge")]
+    rest = [o["label"] for o in ol if not o.get("edge") and "p_up" in o]
+    L = [f"{o['label']}: {o['text']}" for o in good]
+    if rest:
+        L.append(("Other markets" if good else "All markets") + ": no proven edge, so no call ("
+                 + ", ".join(rest) + ").")
+    return L + [f"{o['label']}: {o['text']}" for o in ol if "p_up" not in o]
+
+
+def beats_luck(hits: float, n: int, alpha: float = 0.05) -> bool:
+    """True when a hit rate over n calls is better than a coin flip by more than luck explains (one-sided
+    binomial test against 50%). 65% of 26 calls is NOT: a coin does that about 8% of the time."""
+    if n < 20:
+        return False
+    k = round(hits * n)
+    p = sum(math.comb(n, i) for i in range(k, n + 1)) / 2 ** n
+    return p < alpha
+
+
+def track_lines(rec: list[dict[str, Any]]) -> list[str]:
+    """The scorecard, kept honest and short: name a market only when its record beats luck."""
+    if not rec:
+        return ["Nothing scored yet - the record starts with the first morning dispatch."]
+    real = [x for x in rec if beats_luck(x["hit_rate"], x["scored"])]
+    if real:
+        return [f"{x['symbol']}: {x['hit_rate']:.0%} right out of {x['scored']} calls - better than luck"
+                for x in real]
+    best = max(rec, key=lambda x: x["hit_rate"])
+    return [f"No market beats a coin flip by more than luck yet ({sum(x['scored'] for x in rec)} calls scored; "
+            f"best {best['symbol']} {best['hit_rate']:.0%} of {best['scored']}). Treat the predictor as information "
+            "only. It keeps scoring itself and names a market here once its record is real."]
+
+
 # ------------------------------------------------------------------ rendering
 def render_morning() -> tuple[str, dict[str, Any]]:
     now = datetime.now(timezone.utc)
@@ -235,12 +279,11 @@ def render_morning() -> tuple[str, dict[str, Any]]:
     stale = [r["inst"].label for r in rows if r.get("error") or r.get("stale")]
     L.append("Market data: " + ("all current" if not stale else "STALE/MISSING: " + ", ".join(stale)))
     L += ["", "MARKETS (last price vs the previous close)"] + price_table(rows, five_day=False)
-    L += ["", "PREDICTOR OUTLOOK (next session, daily close direction)"]
-    L += [f"{o['label']}: {o['text']}" for o in ol]
+    L += ["", "PREDICTOR OUTLOOK (next session, daily close direction)"] + outlook_lines(ol)
     L += ["", "OVERNIGHT HEADLINES"]
     for cat, items in nw.items():
         L.append(f"{cat.title()}:")
-        L += [f" - {x['title']}" for x in items] or [" - none in the last 12h"]
+        L += [f" - {x['title']}" for x in items] or [" - nothing market-moving in the last 12h"]
     L += ["", "CRM"] + crm() + ["", "BUSINESS (back office)"] + business() + ["", "DESK PRIORITIES"] + desk()
     L += ["", LINE, "Internal use only. Predictor output is statistical and not a trading instruction."]
     return "\n".join(L), {"telemetry": t, "outlook": ol, "news": nw}
@@ -264,11 +307,9 @@ def render_wrap() -> tuple[str, dict[str, Any]]:
     L += ["", "NEWS (last 24 hours, most market-moving first)"]
     for cat, items in nw.items():
         L.append(f"{cat.title()}:")
-        L += [f" - {x['title']}" for x in items] or [" - nothing new"]
+        L += [f" - {x['title']}" for x in items] or [" - nothing market-moving"]
     L += ["", "BUSINESS (back office)"] + business()
-    L += ["", "PREDICTION TRACK RECORD (last 60 days)"]
-    L += [f"{x['symbol']}: {x['hit_rate']:.0%} right out of {x['scored']} calls (a coin flip gets 50%)"
-          for x in rec] or ["Nothing scored yet - the record starts with the first morning dispatch."]
+    L += ["", "PREDICTION TRACK RECORD (last 60 days)"] + track_lines(rec)
     L += ["", LINE, "Internal use only."]
     return "\n".join(L), {"news": nw, "track_record": rec}
 

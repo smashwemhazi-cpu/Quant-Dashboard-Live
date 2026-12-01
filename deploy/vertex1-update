@@ -37,6 +37,17 @@ broadcast(sys.argv[1], os.getenv(\"JARVIS_PERSONAL_TARGETS\", \"discord:personal
 " "$1"' _ "$1" >/dev/null 2>&1 || true
 }
 
+record() {  # a successful update is logged quietly; the morning message lists what changed overnight in one line.
+  # Set DONNA_UPDATE_PINGS=1 in /etc/vertex1/vertex1.env to get the old one-message-per-update instead.
+  if grep -qE '^DONNA_UPDATE_PINGS=(1|yes|on|true)' "$ENV" 2>/dev/null; then notify "$1"; return 0; fi
+  [ -f "$ENV" ] && [ -x /opt/vertex1/venv/bin/python ] || return 0
+  sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/vertex1.env; cd /opt/vertex1/app; /opt/vertex1/venv/bin/python -c "
+import sys
+from jarvis.core import audit
+audit.log(\"updater\", \"installed\", {\"text\": sys.argv[1]})
+" "$1"' _ "$1" >/dev/null 2>&1 || notify "$1"
+}
+
 COMMIT=$(api "commits/$BRANCH") || { echo "Can't reach GitHub - will try again next run."; exit 0; }
 SHA=$(printf '%s' "$COMMIT" | field 'd["sha"]')
 SHORT=${SHA:0:7}
@@ -119,7 +130,7 @@ healthy() {
 if VERTEX1_SKIP_APT=1 bash "$SRC/deploy/install.sh" && { [ ${#RUNNING[@]} -eq 0 ] || systemctl restart "${RUNNING[@]}"; } && healthy; then
   rm -rf "$SRC" "$WORK/release.tar.gz"
   tree_sum > "$WORK/installed_sum"
-  notify "Updated to $SHORT: $TITLE"
+  record "Updated to $SHORT: $TITLE"
   echo "Updated to $SHORT."
   exit 0
 fi

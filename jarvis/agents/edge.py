@@ -108,7 +108,35 @@ def stats(n: pd.Series) -> dict[str, Any]:
             "profit_factor": round(float(wins.sum() / -losses.sum()), 2) if len(losses) else None,
             "expectancy": round(float(n.mean()), 3) if len(n) else 0.0,
             "t": round(float(n.mean() / (sd / math.sqrt(len(n)))), 2) if sd > 0 and len(n) > 1 else 0.0,
-            "max_drawdown": round(float((curve - curve.cummax()).min()), 2) if len(n) else 0.0}
+            "max_drawdown": round(float((curve - curve.cummax()).min()), 2) if len(n) else 0.0,
+            "worst": round(float(n.min()), 2) if len(n) else 0.0}
+
+
+# ------------------------------------------------------------------ the 1.618 check
+# SH (2026-12-01): rules should bind to a good ratio. The golden ratio is used here as a DESIGN target for how wins
+# and losses relate, never as a price forecast (Fibonacci levels have no proven predictive power). Shown, not enforced.
+PHI = float(os.getenv("DONNA_RATIO_TARGET", "1.618"))
+
+
+def ratio_check(s: dict[str, Any]) -> list[dict[str, Any]]:
+    """Three ratios against PHI. 'met' only counts once the sample is big enough to mean something (law of averages)."""
+    enough = s["trades"] >= MIN_GROUP
+    avg_l = -s["avg_loss"] if s["avg_loss"] else 0.0
+    tail = (-s["worst"] / avg_l) if avg_l and s["worst"] < 0 else None
+    rows = [
+        {"name": "Win size vs loss size", "value": s["payoff"], "target": f">= {PHI:g}",
+         "met": s["payoff"] is not None and s["payoff"] >= PHI,
+         "why": f"at {PHI:g} you break even winning only {100 / (1 + PHI):.0f}% of trades"},
+        {"name": "Money won vs money lost", "value": s["profit_factor"], "target": f">= {PHI:g}",
+         "met": s["profit_factor"] is not None and s["profit_factor"] >= PHI,
+         "why": "profit factor; 1.0 is break-even"},
+        {"name": "Worst loss vs average loss", "value": None if tail is None else round(tail, 2),
+         "target": f"<= {PHI:g}", "met": tail is not None and tail <= PHI,
+         "why": "keeps one trade from undoing a week; above it means a stop wasn't respected"},
+    ]
+    for r in rows:
+        r["status"] = "not enough trades yet" if not enough else ("MEETS" if r["met"] else "BELOW TARGET")
+    return rows
 
 
 def verdict(s: dict[str, Any]) -> str:
@@ -407,6 +435,10 @@ def report_lines(days: int = DAYS) -> list[str]:
                  "without winning a single extra trade.")
     L.append(f" Verdict on the whole period: {verdict(s)} (t-score {s['t']:+.1f}; "
              f"{'2 or more' if abs(s['t']) >= 2 else 'under 2'} means {'clear' if abs(s['t']) >= 2 else 'not proven'}).")
+    L += ["", f"THE {PHI:g} CHECK (targets proposed, not enforced; needs {MIN_GROUP}+ trades to count)"]
+    for r in ratio_check(s):
+        v = "-" if r["value"] is None else f"{r['value']:.2f}"
+        L.append(f" {r['name']}: {v} (target {r['target']}) - {r['status']}; {r['why']}")
     b = x["behaviour"]
     L += ["", "2. BEHAVIOUR (the part you control)"]
     f, o = b["after_loss_fast"], b["others"]
