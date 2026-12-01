@@ -35,7 +35,7 @@ OUTCOMES = {"upheld": "upheld", "partly": "partly upheld", "partly upheld": "par
 ACTIVE = ("new", "acknowledged", "investigating", "escalated")
 CLIENT_REF = re.compile(r"[A-Za-z]{0,4}-?\d{3,12}")
 LIKE_COMPLAINT = re.compile(r"\b(complain\w*|ombud\w*|dispute\w*|unacceptable|escalat\w+|refund|scam\w*|fraud\w*|"
-                            r"legal action|lawyer|attorney|regulator|still (?:not|waiting)|never received)\b", re.I)
+                            r"legal action|lawyer|attorney|still (?:not|waiting)|never received)\b", re.I)
 GUESS = [("withdrawal", r"withdraw|payout|cash ?out"), ("deposit", r"deposit|top.?up|funding"),
          ("execution", r"slippage|requote|price|spread|stop.?out|executed|fill"),
          ("platform", r"platform|app|login|log in|ctrader|server|frozen"),
@@ -92,10 +92,18 @@ def guess_category(text: str) -> str:
 
 
 def from_email(subject: str, summary: str, category: str, sender_domain: str, msg_id: str,
-               received: str = "") -> int | None:
-    """Log an email that reads like a complaint as 'new - from email', for the officer to confirm."""
+               received: str = "", fyi: str | None = None) -> int | None:
+    """Log an email that reads like a complaint as 'new - from email', for the officer to confirm.
+    Not logged: mail you were only copied on or a conversation you already closed (fyi), letters from a
+    regulator (those are regulatory correspondence, not a client complaint), and the bare word "regulator"."""
     text = f"{subject} {summary}"
-    if category not in ("client", "payments", "kyc_compliance", "regulator", "other") or not LIKE_COMPLAINT.search(text):
+    if category not in ("client", "payments", "kyc_compliance", "other") or not LIKE_COMPLAINT.search(text):
+        return None
+    if fyi:
+        return None
+    from jarvis.agents.alerts import REGULATOR
+
+    if REGULATOR.search(sender_domain or ""):
         return None
     try:
         day = date.fromisoformat(received[:10]) if received else None

@@ -81,6 +81,10 @@ def _db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS email_seen (msg_id TEXT PRIMARY KEY, received TEXT, sender_domain TEXT,
             subject TEXT, category TEXT, urgency TEXT, summary TEXT, needs_reply INTEGER, processed_at TEXT);
     """)
+    if "closed_by" not in {r[1] for r in c.execute("PRAGMA table_info(tasks)")}:
+        # who closed a task: "you" (a tick) or "auto: <why>" (thread closed, duplicate tidied). Only your own
+        # ticks count for the on-time KPI; a task swept up when its conversation closed says nothing about you.
+        c.execute("ALTER TABLE tasks ADD COLUMN closed_by TEXT")
     cols = {r[1] for r in c.execute("PRAGMA table_info(email_seen)")}
     for col, decl in (("opened", "INTEGER DEFAULT 0"), ("handled_at", "TEXT"), ("handled_why", "TEXT")):
         if col not in cols:   # one state per email: opened by you, and handled (task done, answered, dismissed)
@@ -124,7 +128,8 @@ def list_tasks(include_done: bool = False) -> list[dict[str, Any]]:
 def reopen_task(task_id: int) -> bool:
     """Undo a tick: put a task marked done back on the list (and its email back in the inbox)."""
     with _db() as c:
-        ok = c.execute("UPDATE tasks SET status = 'open', done_at = NULL WHERE id = ? AND status = 'done'",
+        ok = c.execute("UPDATE tasks SET status = 'open', done_at = NULL, closed_by = NULL WHERE id = ? AND "
+                       "status = 'done'",
                        (task_id,)).rowcount == 1
         if ok:
             t = c.execute("SELECT source_ref FROM tasks WHERE id = ?", (task_id,)).fetchone()
@@ -242,7 +247,8 @@ def tidy_tasks() -> str:
             else:
                 keep[k] = t["id"]
         for i in closed:
-            c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ?", (_now(), i))
+            c.execute("UPDATE tasks SET status = 'done', done_at = ?, closed_by = 'auto: duplicate' WHERE id = ?",
+                      (_now(), i))
     if not closed:
         return "No duplicates: every email thread has at most one open task."
     return (f"Closed {len(closed)} duplicate email task{'s' if len(closed) != 1 else ''} (same thread as a newer one): "
@@ -253,8 +259,8 @@ def complete_task(task_id: int) -> bool:
     """Tick a task done. If it came from an email, that email's whole conversation is handled too: it leaves the
     inbox panel, replies owed and !waiting, and its alert stops repeating."""
     with _db() as c:
-        ok = c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ? AND status = 'open'",
-                       (_now(), task_id)).rowcount == 1
+        ok = c.execute("UPDATE tasks SET status = 'done', done_at = ?, closed_by = 'you' WHERE id = ? AND "
+                       "status = 'open'", (_now(), task_id)).rowcount == 1
         if ok:
             t = c.execute("SELECT source, detail FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if t and t["source"] == "email":
@@ -288,7 +294,8 @@ def close_thread(subject: str, why: str, conn: sqlite3.Connection | None = None,
             for t in c.execute("SELECT id, title, detail FROM tasks WHERE status = 'open' AND source = 'email'").fetchall():
                 if thread_subject(str(t[2] or "").removeprefix("From email: ")) == key and (
                         not only_reply_tasks or str(t[1]).startswith("Reply")):
-                    c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ?", (_now(), t[0]))
+                    c.execute("UPDATE tasks SET status = 'done', done_at = ?, closed_by = ? WHERE id = ?",
+                              (_now(), f"auto: {why}"[:60], t[0]))
                     out["tasks"] += 1
     try:
         from jarvis.agents import alerts
@@ -641,7 +648,8 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                 try:
                     from jarvis.agents import complaints
 
-                    cid = complaints.from_email(subject, r["summary"], r["category"], domain, m["id"], m["received"])
+                    cid = complaints.from_email(subject, r["summary"], r["category"], domain, m["id"], m["received"],
+                                                fyi=r.get("fyi"))
                     if cid:
                         entry["complaint_id"] = cid
                 except Exception as e:  # noqa: BLE001 - the register must never stop triage

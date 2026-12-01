@@ -262,6 +262,12 @@ def trading_day_lines() -> list[str]:
         L.append(f" !! {len(j['big_losses'])} oversized loss(es) this week - stop discipline first")
     if j["overtrading_days"]:
         L.append(f" !! Overtrading on {', '.join(x['day'] for x in j['overtrading_days'])}")
+    try:   # the rules mirror: did the cool-off, trade limit and stop-after-a-losing-run hold this week?
+        from jarvis.agents import guard
+
+        L += guard.scorecard_lines()
+    except Exception as e:  # noqa: BLE001
+        audit.log("rhythm", "guard_error", {"error": str(e)[:200]})
     try:   # market prices can be slow or missing: never let them hold up the evening message
         from jarvis.agents import vsmarket
 
@@ -302,6 +308,8 @@ def _sections(parts: tuple[tuple[Any, str], ...]) -> list[str]:
     waiting: list[str] = []
     for fn, label in parts:
         lines = _safe(fn, label)
+        if not lines:      # a section with nothing to say today (for example no leads) stays out
+            continue
         body = [x for x in lines[1:] if x.strip()]
         if label in SETUP_NAMES and body and all(NOT_CONNECTED.search(x) for x in body):
             waiting.append(SETUP_NAMES[label])
@@ -330,13 +338,21 @@ def compliance_lines() -> list[str]:
     return L
 
 
+def grow_lines() -> list[str]:
+    """Three leads to contact today. 140 leads sat untouched because nothing ever put one in front of you."""
+    from jarvis.agents import leadfinder
+
+    return leadfinder.today_lines(3)
+
+
 def morning_text() -> str:
     from jarvis.agents import mind
 
     now = datetime.now(LOCAL_TZ)
     L = [f"D.O.N.N.A | GOOD MORNING | {now:%a %d %b %Y}", LINE]
     L += _sections(((needs_you, "NEEDS YOU"), (mind.focus_lines, "FOCUS"), (calendar_lines, "CALENDAR"),
-                    (risk_lines, "POSITION RISK"), (market_lines, "MARKETS"), (health_lines, "SYSTEM")))
+                    (risk_lines, "POSITION RISK"), (grow_lines, "GROW"), (market_lines, "MARKETS"),
+                    (health_lines, "SYSTEM")))
     return "\n".join(L + _held() + [FOOTER])
 
 

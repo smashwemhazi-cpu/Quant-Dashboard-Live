@@ -142,7 +142,7 @@ STARTER: dict[str, tuple[str, str, str, str, float, float, str]] = {
     "co_sanctions_open": ("compliance", "Open sanctions / PEP matches", "protect", "max", 0, 0, ""),
     "co_data_age": ("compliance", "Age of the newest back-office export", "protect", "max", 3, 5, "d"),
     "day_overdue_tasks": ("admin", "Overdue tasks", "grow", "max", 0, 3, ""),
-    "day_on_time": ("admin", "Tasks with a due date finished on time (30 days)", "grow", "min", 90, 75, "%"),
+    "day_on_time": ("admin", "Tasks with a due date you ticked on time (30 days)", "grow", "min", 90, 75, "%"),
     "day_messages": ("admin", "Days with your morning and evening message (7 days)", "grow", "min", 5, 4, ""),
     "day_inbox_ok": ("admin", "Inbox triage running", "protect", "min", 1, 1, "yes"),
     "desk_wraps": ("desk", "Days the daily wrap went out (7 days)", "grow", "min", 5, 4, ""),
@@ -479,10 +479,21 @@ def _m_on_time(now: datetime) -> Any:
     from jarvis.agents import assistant
 
     since = _iso(now - timedelta(days=30))
+    # only tasks you ticked yourself: ones swept up when their email conversation closed, or tidied as
+    # duplicates, were closed late by a machine and said nothing about you (that is what showed 0%)
     done = [t for t in assistant.list_tasks(include_done=True)
-            if t["status"] == "done" and t["due"] and t["done_at"] and t["done_at"] >= since]
-    ok = sum(1 for t in done if t["done_at"][:10] <= t["due"])
-    return (_pct(ok, len(done)), f"{ok} of {len(done)}") if done else None
+            if t["status"] == "done" and t["due"] and t["done_at"] and t["done_at"] >= since
+            and t.get("closed_by") == "you"]
+    ok = sum(1 for t in done if _local_day(t["done_at"]) <= t["due"])
+    return (_pct(ok, len(done)), f"{ok} of {len(done)} you ticked") if done else None
+
+
+def _local_day(iso: str) -> str:
+    """A UTC timestamp's date in your time zone (a task ticked at 01:00 your time counts for that day)."""
+    from jarvis.agents.mind import LOCAL_TZ
+
+    t = _parse(iso)
+    return t.astimezone(LOCAL_TZ).date().isoformat() if t else iso[:10]
 
 
 def _event_days(actor: str, events: tuple[str, ...], days: int, now: datetime) -> dict[str, set[str]]:

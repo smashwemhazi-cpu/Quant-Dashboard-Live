@@ -5,6 +5,18 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · From watching to acting: three leads a day, the rules mirror, honest KPIs
+
+**What was done:**
+- **Three leads to contact, every morning.** 140 leads sat at "new" because nothing ever put one in front of you. The morning message has a new GROW section: the three best leads (the ones that pass the quality bar come first, red flags never), each with its link, how to reach it and `!leads draft N` for the message. The Charts > Leads tab starts with the same three and a **Copy message** button. Also `!leads today`. DONNA still sends nothing: you paste and send, then type `!leads N contacted`.
+- **The rules mirror.** The guard already taps you during trading (cool-off after a loss, trade count, losing run). Now the evening message also says whether the rules held this week: cool-offs kept out of losses, what the trades opened inside a cool-off made, days over the 10-trade limit and days you kept trading after 3 losses in a row. Also `!guard week` and `!guard month`.
+- **On-time KPI tells the truth.** It showed 0% because tasks closed automatically (when their email conversation closed, or as duplicates) counted as "finished late". Now only tasks you tick yourself count, and the day is your local day.
+- **Fewer false complaints.** Emails you're only copied on, conversations you already closed, letters from a regulator and the bare word "regulator" no longer open a complaint for you to confirm.
+
+**What you'll notice:** a GROW block in the morning message, a rules line in the evening TRADING block, and the on-time KPI showing "no data yet" until you tick tasks.
+
+**Recommendations:** clear the 3 complaints DONNA logged from email: `!complaints`, then `!complaint N ack` for a real one or `!complaint N notcomplaint <why>` for a false one. Contact one lead a day for two weeks and the funnel KPIs start to mean something.
+
 ## 2026-12-01 · One item, one state: done is done everywhere; !brief and !recall
 
 **What was done:**

@@ -693,6 +693,38 @@ def summary_line() -> str:
     return head
 
 
+def today_picks(n: int = 3, now: datetime | None = None) -> list[dict[str, Any]]:
+    """The few leads worth your time today: qualified ones first, then the best scores; approved before new;
+    never a red-flagged one. Same rules as the quality bar (!kpi), so the morning message and the tab agree."""
+    from jarvis.agents import kpi
+
+    now = now or datetime.now(timezone.utc)
+    with _db() as db:
+        rows = [dict(r) for r in db.execute(
+            "SELECT * FROM lead_prospects WHERE status IN ('approved', 'new') AND (flags IS NULL OR flags = '')")]
+    for r in rows:
+        r["qualified"] = kpi.qualify(r, now)[0]
+    rows.sort(key=lambda r: (not r["qualified"], r["status"] != "approved", -(r["score"] or 0),
+                             -(r["audience"] or 0)))
+    return rows[:n]
+
+
+def today_lines(n: int = 3, now: datetime | None = None) -> list[str]:
+    """Morning message: three leads, each with how to reach it and the one command that gives you the message."""
+    picks = today_picks(n, now)
+    if not picks:
+        return []
+    by = counts()["by_status"]
+    L = [f"GROW - {len(picks)} lead(s) to contact today ({by.get('new', 0)} waiting, {by.get('contacted', 0)} contacted)"]
+    for r in picks:
+        meta = ", ".join(b for b in (r["country"], f"{r['audience']:,} followers" if r.get("audience") else "",
+                                     "qualified" if r["qualified"] else f"score {r['score']}") if b)
+        L.append(f" #{r['id']} {r['name'][:48]} ({meta}) {r['url']}\n   {contact_route(r).split(':')[0]}; "
+                 f"your message: !leads draft {r['id']}")
+    L.append(f" Sent one? !leads {picks[0]['id']} contacted. Not a fit? !leads {picks[0]['id']} reject <why>.")
+    return L
+
+
 def board(limit: int = 60) -> dict[str, Any]:
     """The Leads tab: every open lead with its link, score, quality verdict and how to contact it."""
     from jarvis.agents import kpi
@@ -711,7 +743,9 @@ def board(limit: int = 60) -> dict[str, Any]:
                       "status": r["status"], "audience": r["audience"], "active": _ago(r.get("last_active"), now),
                       "about": (r.get("about") or "")[:160], "flags": r.get("flags") or "",
                       "qualified": q, "why_not": "; ".join(bad[:2]), "contact": contact_route(r)})
-    return {"leads": leads, "counts": counts(), "sources": sources(), "summary": summary_line()}
+    today = [{"id": r["id"], "name": r["name"], "url": r["url"], "qualified": r["qualified"],
+              "contact": contact_route(r), "draft": draft_body(r)} for r in today_picks(3, now)]
+    return {"leads": leads, "counts": counts(), "sources": sources(), "summary": summary_line(), "today": today}
 
 
 def command(cmd: str, rest: str) -> str | None:
@@ -727,6 +761,9 @@ def command(cmd: str, rest: str) -> str | None:
     sub = parts[0].lower()
     if sub == "crm":
         return command("!crm", "")
+    if sub in ("today", "next"):
+        lines = today_lines(3)
+        return "\n".join(lines) if lines else "No open leads to contact. !leads run searches again."
     if sub == "sources":
         return "LEAD FINDER SOURCES\n" + "\n".join(f" {k}: {v}" for k, v in sources().items()) + \
             "\nCountries: " + (", ".join(radar.permitted()) or "none - !radar countries ZA,MU,KE")
@@ -754,7 +791,7 @@ def command(cmd: str, rest: str) -> str | None:
         return draft(int(parts[1].lstrip("#")))
     if sub.lstrip("#").isdigit() and len(parts) > 1:
         return update(int(sub.lstrip("#")), parts[1].lower(), " ".join(parts[2:]))
-    return ("!leads   !leads run   !leads sources   !leads linkedin [KE]   !leads add <link> [KE] <note>\n"
+    return ("!leads   !leads today   !leads run   !leads sources   !leads linkedin [KE]   !leads add <link> [KE] <note>\n"
             "!leads 12 approve|contacted|replied|meeting|partner|funded|reject <why>|lost <why>\n"
             "!leads draft 12   !leads stats [days]   !leads flagged   !crm")
 

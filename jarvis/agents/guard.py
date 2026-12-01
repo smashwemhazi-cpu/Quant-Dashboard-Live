@@ -15,6 +15,8 @@ Each tap goes out once (a restart never repeats it) and only for trades from the
 backfill stays quiet. They go through the alert protocol as "discipline": sent at any hour you are trading
 (you are at the screen), still silenced by !quiet. Plain rules, no Claude credit.
   !guard        today's state: cool-off, trades used, losses in a row, and the settings
+  !guard week   the rules mirror: cool-offs kept or broken (and what breaking them cost), days over the
+                trade limit, days you traded on after the losing run. Also in the evening message.
 DONNA_GUARD=0 switches it off.
 """
 from __future__ import annotations
@@ -163,6 +165,81 @@ def check(login: str, balance: float | None, pad_flags: list[dict[str, Any]] | N
     return msgs
 
 
+def scorecard(rows: list[dict[str, Any]], now: datetime, days: int = 7, tz: Any = timezone.utc,
+              limit: int = 10) -> dict[str, Any]:
+    """Did the rules hold? Pure numbers over the last `days`: each loss is a cool-off you kept or broke, what the
+    trades opened inside a cool-off made, days over the trade limit, and days you traded on after the losing run.
+    The guard taps you in the moment; this is the mirror afterwards."""
+    since = now - timedelta(days=days)
+    closes = sorted((r for r in rows if r.get("closed_utc") and r.get("net") is not None), key=lambda r: r["closed_utc"])
+    losses = [r for r in closes if r["net"] < 0 and _dt(r["closed_utc"]) >= since]
+    opens = sorted((r for r in rows if r.get("opened_utc") and _dt(r["opened_utc"]) >= since),
+                   key=lambda r: r["opened_utc"])
+    broken, inside_ids = 0, set()
+    for loss in losses:
+        end = _dt(loss["closed_utc"])
+        hit = [o for o in opens if o["position_id"] != loss["position_id"]
+               and end <= _dt(o["opened_utc"]) < end + timedelta(minutes=COOLOFF_MIN)]
+        if hit:
+            broken += 1
+            inside_ids.update(o["position_id"] for o in hit)
+    inside = [r for r in closes if r["position_id"] in inside_ids]
+    per_day: dict[str, int] = {}
+    for o in opens:
+        d = _dt(o["opened_utc"]).astimezone(tz).date().isoformat()
+        per_day[d] = per_day.get(d, 0) + 1
+    over = sorted(d for d, n in per_day.items() if n > limit)
+    run_days = []
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for r in closes:
+        if _dt(r["closed_utc"]) >= since:
+            by_day.setdefault(_dt(r["closed_utc"]).astimezone(tz).date().isoformat(), []).append(r)
+    for d, rs in by_day.items():
+        run = 0
+        for i, r in enumerate(rs):
+            run = run + 1 if r["net"] < 0 else 0
+            if run >= STREAK and i < len(rs) - 1:   # still trading after the losing run that says stop
+                run_days.append(d)
+                break
+    big = [r for r in closes if _dt(r["closed_utc"]) >= since and r["net"] < 0]
+    return {"days": days, "losses": len(losses), "cooloffs_kept": len(losses) - broken, "cooloffs_broken": broken,
+            "inside_trades": len(inside), "inside_net": round(sum(r["net"] for r in inside), 2),
+            "trading_days": len(per_day), "trades": len(opens),
+            "avg_trades_day": round(len(opens) / len(per_day), 1) if per_day else 0.0,
+            "over_limit_days": over, "limit": limit, "streak_days": sorted(run_days),
+            "worst_loss": round(min((r["net"] for r in big), default=0.0), 2)}
+
+
+def scorecard_lines(login: str = "", now: datetime | None = None, days: int = 7) -> list[str]:
+    """The rules mirror in plain words, for the evening message and !guard week."""
+    now = now or datetime.now(timezone.utc)
+    login = login or os.getenv("DONNA_CTRADER_LOGIN", os.getenv("JARVIS_PERSONAL_ACCOUNT", "")).strip()
+    if not login:
+        return []
+    from jarvis.agents import pad
+
+    since = (now - timedelta(days=days + 1)).strftime("%Y-%m-%d %H:%M:%S")
+    with pad._db() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT position_id, symbol, opened_utc, closed_utc, net FROM pad_positions WHERE login = ? AND "
+            "(opened_utc >= ? OR closed_utc >= ?)", (login, since, since))]
+    s = scorecard(rows, now, days, _tz(), _limit())
+    if not s["trades"] and not s["losses"]:
+        return [f" Rules ({days} days): no trades."]
+    L = [f" Rules ({days} days): cool-offs kept {s['cooloffs_kept']} of {s['losses']}"
+         + (f"; the {s['inside_trades']} trade(s) opened inside one made {_money(s['inside_net'])}"
+            if s["inside_trades"] else "")
+         + f". {s['trades']} trades on {s['trading_days']} day(s), {s['avg_trades_day']:g} a day (limit {s['limit']})."]
+    if s["over_limit_days"]:
+        L.append(f" !! Over the {s['limit']}-trade limit on {len(s['over_limit_days'])} day(s): "
+                 + ", ".join(s["over_limit_days"][-4:]))
+    if s["streak_days"]:
+        L.append(f" !! Kept trading after {STREAK} losses in a row on: " + ", ".join(s["streak_days"][-4:]))
+    if s["losses"] and not s["cooloffs_broken"] and not s["over_limit_days"] and not s["streak_days"]:
+        L.append(" Every rule held. That is the edge working.")
+    return L
+
+
 def status_lines(login: str = "", now: datetime | None = None) -> list[str]:
     now = now or datetime.now(timezone.utc)
     login = login or os.getenv("DONNA_CTRADER_LOGIN", os.getenv("JARVIS_PERSONAL_ACCOUNT", "")).strip()
@@ -192,4 +269,10 @@ def status_lines(login: str = "", now: datetime | None = None) -> list[str]:
 def command(cmd: str, rest: str) -> str | None:
     if cmd not in ("!guard", "!cooloff"):
         return None
-    return "\n".join(status_lines())
+    word = rest.strip().lower()
+    if word in ("week", "month", "score", "scorecard"):
+        days = 30 if word == "month" else 7
+        lines = scorecard_lines(days=days)
+        return (f"RULES MIRROR - last {days} days\n" + "\n".join(lines)) if lines else \
+            "Your cTrader account isn't connected, so there is nothing to score yet."
+    return "\n".join(status_lines() + ["", "!guard week  /  !guard month - did the rules hold?"])
