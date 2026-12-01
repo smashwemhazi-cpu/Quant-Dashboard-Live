@@ -66,7 +66,7 @@
     padding: 8px; font: inherit; max-width: 220px; }
   .hint { color: var(--muted); font-size: 12px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
-  .dot.running { background: var(--ok); } .dot.waiting { background: var(--warn); } .dot.fix { background: var(--bad); }
+  .dot.running { background: var(--ok); } .dot.partial { background: #4fb3ff; } .dot.waiting { background: var(--warn); } .dot.fix { background: var(--bad); }
   .dot.demand { background: var(--muted); }
   #agents li { cursor: pointer; } #agents li:hover { color: var(--accent); }
   .panel h2 .link { float: right; padding: 0 8px; font-size: 11px; letter-spacing: .08em; border-radius: 8px; }
@@ -123,7 +123,7 @@
     <h2>DONNA · AGENT MAP</h2>
     <button type="button" class="close" id="map-close">Close ✕</button>
     <svg id="map-svg" viewBox="0 0 1000 680" role="img" aria-label="DONNA in the centre, her seven duties around her"></svg>
-    <div class="legend"><span><span class="dot running"></span>running</span><span><span class="dot waiting"></span>waiting on setup</span><span><span class="dot fix"></span>needs a fix</span><span><span class="dot demand"></span>on demand</span><span>small moons = the agents doing that duty</span></div>
+    <div class="legend"><span><span class="dot running"></span>running</span><span><span class="dot partial"></span>partial data (own data until firm reports)</span><span><span class="dot waiting"></span>waiting on setup</span><span><span class="dot fix"></span>needs a fix</span><span><span class="dot demand"></span>on demand</span><span>small moons = the agents doing that duty</span></div>
   </div>
   <div class="card" id="map-card"><p>Click a duty to see what it does for you, the agents behind it and how each one is doing.</p></div>
 </div>
@@ -213,7 +213,7 @@
         k.green ? [`<li class="hint">${k.green} indicator(s) green</li>`] : [],
         (k.no_data || []).length || !live ? [`<li class="hint">Waiting for data: ${esc([].concat(k.no_data || [], live ? [] : ["live positions"]).join(", "))}</li>`] : []);
       $("risk").innerHTML = risk.join("") || `<li class="empty">All indicators green</li>`;
-      const dotOf = { "running": "running", "partly waiting on setup": "waiting", "needs a fix": "fix", "on demand": "demand" };
+      const dotOf = { "running": "running", "running on partial data": "partial", "partly waiting on setup": "waiting", "needs a fix": "fix", "on demand": "demand" };
       list($("agents"), s.agents, (a) => `<li title="${esc(a.problems.join("\n"))}"><span class="dot ${dotOf[a.state] || "demand"}"></span>${esc(a.name)} <span class="hint">${esc(a.state)}</span>${a.problems.length ? `<div class="hint">${esc(a.problems[0])}</div>` : ""}</li>`, "No agents reported");
       board = Array.isArray(s.board) ? s.board : [];
       if (!$("map").hidden) drawMap();
@@ -227,10 +227,10 @@
   // ------------------------------------------------------------ the agent map
   let board = [], selected = null;
   const SVGNS = "http://www.w3.org/2000/svg";
-  const STATE_CLS = { "running": "running", "partly waiting on setup": "waiting", "needs a fix": "fix", "on demand": "demand" };
-  const STATE_COL = { running: "#38d996", waiting: "#f5b942", fix: "#ff6b7d", demand: "#8ea3c4" };
-  const JOB_CLS = { ok: "running", waiting: "waiting", failing: "fix", resting: "demand", not_run: "demand" };
-  const JOB_TXT = { ok: "OK", waiting: "waiting on setup", failing: "failing", resting: "resting, market closed", not_run: "not run yet" };
+  const STATE_CLS = { "running": "running", "running on partial data": "partial", "partly waiting on setup": "waiting", "needs a fix": "fix", "on demand": "demand" };
+  const STATE_COL = { running: "#38d996", partial: "#4fb3ff", waiting: "#f5b942", fix: "#ff6b7d", demand: "#8ea3c4" };
+  const JOB_CLS = { ok: "running", partial: "partial", waiting: "waiting", failing: "fix", resting: "demand", not_run: "demand" };
+  const JOB_TXT = { ok: "OK", partial: "partial data (own data)", waiting: "waiting on setup", failing: "failing", resting: "resting, market closed", not_run: "not run yet" };
   function el(tag, attrs, parent) {
     const e = document.createElementNS(SVGNS, tag);
     Object.entries(attrs || {}).forEach(([k, v]) => { if (v !== null && v !== undefined) e.setAttribute(k, v); });
@@ -314,7 +314,7 @@
     $("map-card").querySelectorAll(".agent-chip").forEach((b) => b.addEventListener("click", () => {
       const r = recs[b.dataset.agent];
       if (!r) { $("agent-rec").innerHTML = `<p class="hint">No record yet.</p>`; return; }
-      const rc = r.state === "working" ? "running" : r.state === "needs a fix" ? "fix" : r.state === "waiting on setup" ? "waiting" : "demand";
+      const rc = r.state === "working" ? "running" : r.state === "partial data" ? "partial" : r.state === "needs a fix" ? "fix" : r.state === "waiting on setup" ? "waiting" : "demand";
       $("agent-rec").innerHTML = `<div class="rec"><h3><span class="dot ${rc}"></span>${esc(r.name)} <span class="hint">${esc(r.state)}</span></h3>
         <p>${esc(r.does)}</p><p><b>This week:</b> ${r.done_7d} things done</p>
         ${r.latest.length ? `<ul>${r.latest.map((x) => `<li>${esc(x.when)} UTC · ${esc(x.what)}</li>`).join("")}</ul>` : ""}

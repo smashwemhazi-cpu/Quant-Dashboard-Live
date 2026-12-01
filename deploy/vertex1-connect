@@ -9,8 +9,8 @@ PY=/opt/vertex1/venv/bin/python
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 SECTION=${1:-all}
 case "$SECTION" in
-  all|discord|email|calendar|ctrader|radar|leads|telegram|phone|backup|edgescore) ;;
-  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|radar|leads|telegram|phone|backup|edgescore]   (nothing = all questions)"; exit 1 ;;
+  all|discord|email|calendar|ctrader|radar|leads|telegram|phone|backup|edgescore|update) ;;
+  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|radar|leads|telegram|phone|backup|edgescore|update]   (nothing = all questions)"; exit 1 ;;
 esac
 if [ "$SECTION" = edgescore ]; then
   # the Market Toolkit's token: made here, on the server, and shown so SH can copy it into edgescore on their PC
@@ -27,6 +27,40 @@ if [ "$SECTION" = edgescore ]; then
   echo
   echo "Address: http://localhost:8765/api/edgescore  (works while the DONNA Console is open)"
   echo "Header:  X-Donna-Token: <the token above>"
+  exit 0
+fi
+if [ "$SECTION" = update ]; then
+  # read-only GitHub token so hands-off updates keep working when the repository is private
+  REPO=$(grep -E '^VERTEX1_REPO=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')
+  REPO=${REPO:-smashwemhazi-cpu/Quant-Dashboard-Live}
+  echo "Paste the GitHub token (github.com > Settings > Developer settings > Fine-grained tokens;"
+  echo "repository: $REPO only; permissions: Contents read, Actions read). Hidden while you paste."
+  read -rsp "Token (Enter = keep the saved one): " T; echo
+  T="$(printf '%s' "$T" | tr -d '\r[:space:]')"
+  [ -n "$T" ] || T=$(grep -E '^VERTEX1_UPDATE_TOKEN=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')
+  [ -n "$T" ] || { echo "No token given - nothing changed."; exit 1; }
+  gh_ok() { curl -fsS -o /dev/null --max-time 30 -H "Authorization: Bearer $T" \
+    -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/$1"; }
+  SHA=$(curl -fsS --max-time 30 -H "Authorization: Bearer $T" "https://api.github.com/repos/$REPO/commits/main" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['sha'])" 2>/dev/null || true)
+  if [ -z "$SHA" ]; then
+    echo "NOT saved: GitHub refused that token for $REPO (wrong token, expired, or not given this repository)."
+    exit 1
+  fi
+  gh_ok "tarball/$SHA" || { echo "NOT saved: the token can't download the code - give it Contents: Read."; exit 1; }
+  cp -p "$ENV" "$ENV.bak.$(date +%Y%m%d-%H%M%S)"
+  sed -i '/^VERTEX1_UPDATE_TOKEN=/d' "$ENV"
+  echo "VERTEX1_UPDATE_TOKEN=$T" >> "$ENV"
+  chmod 600 "$ENV"
+  echo "Saved and tested: the token can read $REPO."
+  if gh_ok "commits/$SHA/check-runs" || gh_ok "actions/runs?head_sha=$SHA"; then
+    echo "Test results readable too. It is now SAFE to make the repository private (GitHub > the repo > Settings >"
+    echo "General > Danger Zone > Change visibility > Private). Afterwards run vertex1-update --status: it should show"
+    echo "the newest version and (tests: passed). If it says it cannot read the test results, give the token Actions: Read."
+  else
+    echo "The token can read the code but not the test results: edit the token and add Actions: Read, then run"
+    echo "vertex1-connect update again. Don't switch to private until it says SAFE."
+  fi
   exit 0
 fi
 if [ "$SECTION" = backup ]; then

@@ -5,6 +5,23 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Idle agents work on your own data, a firmer guard, private-repo ready
+
+**What was done:**
+- **No more idle "waiting" agents.** Five jobs that read firm reports now work on what DONNA already has until those reports arrive. They show as **partial data** (blue) on the agent map, in `!agents` and `!hq`. They switch back to full by themselves once the firm data comes in. `!owndata` shows all of it in one view.
+  - **retention:** regular inbox contacts (clients, LPs, payments) who have gone quiet for 21+ days, plus lead-finder partners whose step stalled.
+  - **pipeline:** the lead-finder pipeline (approved, contacted, replied, meeting), with stalled prospects and the next step for each. It also counts your Decide taps.
+  - **execution:** your own cTrader fills, meaning stop-outs and how far past your stop they filled. Requested-vs-filled price and spread still need the firm's report.
+  - **lp_slippage:** a stop that filled 3+ pips past its level triggers one alert per trade.
+  - **desk_report:** the biggest market moves and your own last 24 hours.
+- **Firmer discipline guard** (read-only, it never touches a trade):
+  - It taps you if a trade is opened inside a cool-off BIGGER than the loss before it (revenge size).
+  - A second cool-off broken on the same day gets a firm "stop for today".
+  - Every trade past the 10-a-day PAD limit gets its own tap, as a breach to note.
+  - A day down 2% of the balance gets a "stop for today".
+- **Decide nudge:** one gentle midday line when 3+ decisions are waiting and you haven't touched the list that day.
+- **Private repository:** `vertex1-connect update` asks for a read-only GitHub token, tests it, and only then says it is SAFE to make the repo private. Hands-off updates can now read test results through the Actions permission too.
+
 ## 2026-12-01 · Safer server, backup watch, and DONNA's own weekly review
 
 **What was done:**

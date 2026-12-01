@@ -63,28 +63,96 @@ def notify(title: str, payload: Any) -> None:
             audit.log("scheduler", "alert_delivery_error", {"event": title, "error": str(e)})
 
 
+# ------------------------------------------------------------------ own-data mode
+# Jobs that read firm reports (CRM, execution, fills) don't sit idle while those reports are missing: they work on
+# what DONNA already has (jarvis/agents/owndata.py) and show as PARTIAL until the firm data arrives by itself.
+def _partial_db() -> sqlite3.Connection:
+    c = _state()
+    c.execute("CREATE TABLE IF NOT EXISTS partial_jobs (job TEXT PRIMARY KEY, reason TEXT, since TEXT)")
+    return c
+
+
+def partial_jobs() -> dict[str, tuple[str, str]]:
+    c = _partial_db()
+    try:
+        return {j: (r, t) for j, r, t in c.execute("SELECT job, reason, since FROM partial_jobs ORDER BY job")}
+    finally:
+        c.close()
+
+
+def _firm_or_own(job: str, firm: Callable[[], Any], own: Callable[[], Any]) -> tuple[Any, bool]:
+    """Run the firm-data version; when it has nothing to read, the own-data version. Returns (result, partial)."""
+    try:
+        res = firm()
+    except Exception as e:  # noqa: BLE001
+        why = setup_reason(e)
+        if not why or not why.startswith("nothing to read"):
+            raise
+        from jarvis.agents import owndata
+
+        res = own()
+        c = _partial_db()
+        try:
+            new = c.execute("INSERT OR IGNORE INTO partial_jobs VALUES (?,?,?)",
+                            (job, owndata.PARTIAL_NOTE, datetime.now(timezone.utc).isoformat())).rowcount
+            c.commit()
+        finally:
+            c.close()
+        if new:
+            audit.log("scheduler", "job_partial", {"job": job, "reason": owndata.PARTIAL_NOTE})
+        return res, True
+    c = _partial_db()
+    try:
+        gone = c.execute("DELETE FROM partial_jobs WHERE job = ?", (job,)).rowcount
+        c.commit()
+    finally:
+        c.close()
+    if gone:
+        audit.log("scheduler", "job_full_data", {"job": job})
+    return res, False
+
+
 def job_retention() -> None:
-    notify("retention_scan", agents()["clients"].at_risk(min_score=60, limit=10))
+    from jarvis.agents import owndata
+
+    res, partial = _firm_or_own("retention", lambda: agents()["clients"].at_risk(min_score=60, limit=10),
+                                owndata.retention)
+    notify("retention_scan", res["gone_quiet"] if partial else res)
 
 
 def job_execution() -> None:
-    rep = agents()["execution"].report()
+    from jarvis.agents import owndata
+
+    rep, _ = _firm_or_own("execution", lambda: agents()["execution"].report(), owndata.execution)
     if rep.get("fill_rate_pct", 100) < 98 or rep.get("slippage_breaches", 0) > 0:
-        notify("execution_alert", rep)
+        if rep.get("partial"):   # own fills: each bad stop fill is raised once by lp_slippage; here audit only
+            audit.log("scheduler", "execution_own", rep)
+        else:
+            notify("execution_alert", rep)
 
 
 def job_pipeline() -> None:
-    notify("stale_deals", agents()["pipeline"].analyse()["stale_deals"])
+    from jarvis.agents import owndata
+
+    res, _ = _firm_or_own("pipeline", lambda: agents()["pipeline"].analyse(), owndata.pipeline)
+    notify("stale_deals", res["stale_deals"])
 
 
 def job_desk_report() -> None:
-    notify("desk_report", agents()["dealing"].desk_report())
+    from jarvis.agents import owndata
+
+    res, _ = _firm_or_own("desk_report", lambda: agents()["dealing"].desk_report(), owndata.desk)
+    notify("desk_report", res)
 
 
 def job_lp_slippage() -> None:
-    eps = [e for e in agents()["dealing"].slippage()["episodes"] if e["raise_with_lp"]]
+    from jarvis.agents import owndata
+
+    res, partial = _firm_or_own("lp_slippage", lambda: agents()["dealing"].slippage(),
+                                lambda: {"episodes": owndata.slippage_new()})
+    eps = [e for e in res["episodes"] if e["raise_with_lp"]]
     if eps:
-        notify("lp_slippage_alert", eps[:5])
+        notify("lp_slippage_alert", [{"what": e["why"]} for e in eps[:5]] if partial else eps[:5])
 
 
 def job_backoffice_ingest() -> None:
