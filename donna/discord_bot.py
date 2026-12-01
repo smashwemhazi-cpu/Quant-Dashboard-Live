@@ -70,6 +70,8 @@ HELP = ("D.O.N.N.A commands:\n"
         "!hq  !agents  !run <job>   one view across all agents / each agent's record / run one now\n"
         "!agent leadfinder          one agent's record: what it did this week, how it's doing, what's next\n"
         "!team  !team why <question>   DONNA's team leads: who answers what, with which tools\n"
+        "!depth  !depth why <question>   levels of thinking: how hard each lead thinks, and what it cost today\n"
+        "!deep <question>           ask with deeper thinking (slower, more credit); 'quick' in a message = quick\n"
         "!kpi  !kpi leads|trading|compliance|...   KPI scorecard (grow and protect); !kpi targets, !kpi set <name> <n>\n"
         "!tasks                     open tasks\n"
         "!tasks tidy                close duplicate email tasks (one per thread)\n"        "!handled 14                email E14 is dealt with: its conversation leaves the inbox, tasks and alerts\n"
@@ -369,6 +371,12 @@ def handle(text: str, channel: str = "") -> str | None:
 
             return meetings.command("!meet", "") or ""
         return decide(m.group(1), cmd == "!approve")
+    if cmd == "!deep":
+        if not rest.strip():
+            return "Usage: !deep <question> - DONNA thinks harder before answering (slower, more credit)."
+        from jarvis.agents import mind
+
+        return mind.chat(f"!deep {rest}", channel=f"discord:{channel.lower()}", allow_writes=False)
     if cmd == "!ask":
         if not rest.strip():
             return "Usage: !ask <question>"
@@ -385,8 +393,9 @@ def handle(text: str, channel: str = "") -> str | None:
                                vsmarket, weekly, workflow)
 
     from jarvis.agents import decide as decide_list
+    from jarvis.core import depth
 
-    reply = (house.command(cmd, rest) or sitroom.command(cmd, rest) or roster.command(cmd, rest) or team.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
+    reply = (house.command(cmd, rest) or sitroom.command(cmd, rest) or roster.command(cmd, rest) or team.command(cmd, rest) or depth.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
              or leadfinder.command(cmd, rest) or radar.command(cmd, rest) or campaigns.command(cmd, rest) or attribution.command(cmd, rest)
              or screening.command(cmd, rest) or workflow.command(cmd, rest) or followup.command(cmd, rest)
              or hq.command(cmd, rest) or pad.command(cmd, rest) or kpi.command(cmd, rest)

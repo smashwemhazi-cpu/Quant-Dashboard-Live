@@ -277,22 +277,36 @@ def _team_ask(brain: Any, msgs: list[dict[str, str]], text: str, previous: str, 
 
     from jarvis.agents import team
 
+    from jarvis.core import depth
+
     base = persona()
-    if "only" not in inspect.signature(brain.ask).parameters:       # a stand-in brain (tests): no routing
+    params = inspect.signature(brain.ask).parameters
+    if "only" not in params:       # a stand-in brain (tests): no routing
         return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
     from jarvis.core.registry import all_tools
 
     p = team.plan(text, previous, [t.name for t in all_tools()])
+    lvl = depth.pick(p["teams"], text)
+    deep = {"level": lvl["level"], "jobs": p["teams"] or ["all"]} if "level" in params else {}
     if not p["teams"]:
         team.log_route([], False)
-        return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
+        return _with_note(brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base, **deep), lvl)
     reply = brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base + p["brief"],
-                      only=p["tools"])
+                      only=p["tools"], **deep)
     handed = team.needs_handoff(reply) and not reply.startswith(FAILED_REPLIES)
     team.log_route(p["teams"], handed)
     if handed:   # the lead needs another team: DONNA answers with everyone
-        return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
-    return team.strip_handoff(reply)
+        if deep:
+            deep = {"level": depth.pick([], text)["level"], "jobs": ["all"]}
+        return _with_note(brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base, **deep), lvl)
+    return _with_note(team.strip_handoff(reply), lvl)
+
+
+def _with_note(reply: str, lvl: dict[str, Any]) -> str:
+    """Say so when the daily deep cap held an answer back to standard."""
+    if lvl.get("note") and not reply.startswith(FAILED_REPLIES):
+        return f"{reply}\n\n_{lvl['note']}_"
+    return reply
 
 
 # ------------------------------------------------------------------ brain dump
@@ -529,7 +543,7 @@ def think(idea: str, brain: Any = None) -> str:
 
         brain = Brain()
     return brain.ask([{"role": "user", "content": THINK_PROMPT.format(owner=OWNER, idea=idea)}],
-                     user="donna:think", system=persona())
+                     user="donna:think", system=persona(), **_level(brain, "think", idea))
 
 
 def week_review(brain: Any = None) -> str:
@@ -537,7 +551,19 @@ def week_review(brain: Any = None) -> str:
         from jarvis.core.brain import Brain
 
         brain = Brain()
-    return brain.ask([{"role": "user", "content": WEEK_PROMPT.format(owner=OWNER)}], user="donna:week", system=persona())
+    return brain.ask([{"role": "user", "content": WEEK_PROMPT.format(owner=OWNER)}], user="donna:week", system=persona(),
+                     **_level(brain, "week"))
+
+
+def _level(brain: Any, job: str, text: str = "") -> dict[str, Any]:
+    """The thinking level for one of DONNA's own jobs (!think, !week), if this brain takes one."""
+    import inspect
+
+    if "level" not in inspect.signature(brain.ask).parameters:
+        return {}
+    from jarvis.core import depth
+
+    return {"level": depth.pick([job], text)["level"], "jobs": [job]}
 
 
 _ID = re.compile(r"^#?(\d+)\b\s*")
