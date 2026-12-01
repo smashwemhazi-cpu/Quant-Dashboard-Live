@@ -54,9 +54,15 @@ class Brain:
         self.client = client or anthropic.Anthropic()
 
     def ask(self, messages: list[dict[str, Any]], user: str = "user", allow_writes: bool = False,
-            on_step: Callable[[str], None] | None = None, system: str | None = None) -> str:
+            on_step: Callable[[str], None] | None = None, system: str | None = None,
+            only: list[str] | None = None) -> str:
+        """`only`: tool names to offer (a team lead's tools); None offers every tool."""
         audit.log(user, "ask", {"prompt": messages[-1]["content"] if messages else ""})
-        tools = [_wrap(t, allow_writes) for t in all_tools()]
+        specs = all_tools()
+        if only is not None:
+            keep = set(only)
+            specs = [t for t in specs if t.name in keep] or all_tools()
+        tools = [_wrap(t, allow_writes) for t in specs]
         try:
             runner = self.client.beta.messages.tool_runner(
                 model=settings.model,
