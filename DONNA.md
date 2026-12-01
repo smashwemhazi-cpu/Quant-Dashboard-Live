@@ -18,7 +18,7 @@ She has seven duties. Each one is carried out by agents she coordinates, and eac
 | **Protect your own trading** | Reads your cTrader account (read-only), watches open risk, stops and the daily-loss limit, keeps your trading journal and watches your cBots, and checks your own trades against the PAD policy with a monthly self-review record. | !risk !journal !pad | A position without a stop or a hit daily-loss limit is flagged within 15 minutes. |
 | **Grow the business** | Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns and compliant post drafts, tracks which source brings funded clients, flags clients at risk of leaving and runs one growth experiment a week. | !leads !crm !campaign !drafts !review !attribution !growth !exp | A fresh lead shortlist each week; nothing is sent to a lead without your confirm. |
 | **Think with you** | Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against the real numbers, remembers your goals and rules, and runs the weekly review. | chat in #donna, !dump !think !idea !ideas !remember !memory !week | Every decision you make in chat becomes a task; every idea lands on the board. |
-| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. | !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | A review every Friday, monthly and quarterly; every rule in force checked daily; the institution score rises as systems get owners, rules and a clean record. |
+| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its standing orders and escalates anything that gets worse. | !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | !sitrep always answers where we are and what we're up to; a front that gets worse reaches you within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises. |
 | **Keep herself honest and running** | Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are emailed if she goes offline, backs herself up nightly, and tells you plainly what is waiting on you. | !status !audit !agents !hq | !status is green, or names exactly what is waiting on you. |
 
 **What she never does:**
@@ -36,6 +36,36 @@ She has seven duties. Each one is carried out by agents she coordinates, and eac
 - `!run <job>` runs one agent now, for example `!run daily_wrap` or `!run partner_radar`.
 
 The mandate lives in `jarvis/agents/hq.py`. A test fails if a new agent job isn't given a duty, so this section can't fall out of date.
+
+## The situation room: DONNA as first lieutenant
+
+The House always knows where we are and what we're up to. Every 30 minutes (job `sitroom`) DONNA looks at seven
+fronts. Each front has the team lead who answers for it, and one of four states: 🟢 in order, 🟠 slipping, 🔴 act now, or
+⚫ no eyes on it yet (that feed isn't connected).
+
+| Front | What she watches | Answers for it |
+|---|---|---|
+| Money & risk | equity, today's P&L, open risk at stops, any position without a stop, the daily-loss limit | Trading coach |
+| Discipline | house rules broken or slipping today | First lieutenant |
+| Work | overdue tasks, replies owed, decisions waiting on you | PA lead |
+| Compliance | late complaints, overdue cases, regulatory deadlines in the next 2 days | Compliance lead |
+| Growth | today's leads, channel posts waiting for your OK, the lead pipeline | Growth lead |
+| Systems | DONNA's jobs failing or waiting on setup | Systems lead |
+| The House | institution score, goals behind, proposals waiting | First lieutenant |
+
+**Chain of command.** Each team lead has standing orders, for example "sort every email within 30 minutes", "read the
+trading account every few minutes while markets are open", "send the daily wrap" and "heartbeat every 10 minutes".
+She checks that each order was carried out on time, and she names the lead that didn't carry one out.
+
+**Escalation.** When a front gets worse (green to amber or red, or amber to red) or an order is missed, it reaches you
+as a `drift` alert. These alerts respect your alert hours and come at most once a day for each front and state. Recoveries show in the
+next sitrep.
+
+`!sitrep` (or `!eyes`) shows the whole picture: the fronts, the orders, what each team did in the last 24 hours and the
+changes. `!sitrep orders` lists the standing orders and `!sitrep log` lists every change in 24 hours. The console's
+*Situation room* panel keeps the seven fronts on screen, and the morning message opens with them in one line. Saying
+"where are we" or "what are we up to" to the console works too. It is read-only: it watches and escalates, and never acts on
+trading, clients, money or email.
 
 ## The House: DONNA builds the firm's order with you
 
@@ -60,7 +90,7 @@ names the next step for the weakest pillar. `!house` shows it all, and so does t
 rule or habit when nothing is waiting (at most one every `DONNA_HOUSE_PROPOSE_DAYS`, default 2). It sends the **weekly
 review** on `DONNA_HOUSE_WEEKDAY` (default 4 = Friday), the **monthly review** on the 1st, and the **quarterly review** with
 the planning questions on 1 Jan/Apr/Jul/Oct. You can run any of them by hand: `!house review week|month|quarter`. In chat,
-"help me set rules/habits/goals" goes to the Chief of staff team lead. It can propose rules (never adopt them), log
+"help me set rules/habits/goals" goes to the First lieutenant team lead. It can propose rules (never adopt them), log
 decisions and add goals you state.
 
 ## KPIs: how DONNA scores every agent and your trading

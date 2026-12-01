@@ -376,6 +376,15 @@ def job_house() -> None:
         notify("house_review", r.get("delivery"))
 
 
+def job_sitroom() -> None:
+    """The situation room: picture of the seven fronts, escalate drift and missed standing orders."""
+    from jarvis.agents import sitroom
+
+    r = sitroom.watch()
+    if r["worse"] or r["missed"]:
+        notify("sitroom_drift", {"worse": r["worse"], "missed": r["missed"]})
+
+
 def job_alert_repeat() -> None:
     from jarvis.agents import alerts
 
@@ -413,6 +422,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals
     ("selfcare", 60 * 24, int(os.getenv("DONNA_SELFCARE_UTC_HOUR", "3")), job_selfcare),   # tidy, retune, heal
+    ("sitroom", 30, None, job_sitroom),                                                    # eyes on every front
     ("house", 60 * 24, int(os.getenv("DONNA_HOUSE_UTC_HOUR", "14")), job_house),          # rules audit, reviews
     ("sanctions_lists", 60 * 24, int(os.getenv("JARVIS_SANCTIONS_UTC_HOUR", "3")), job_sanctions_lists),
     ("partner_radar", 60 * 24, int(os.getenv("JARVIS_RADAR_UTC_HOUR", "6")), job_partner_radar),  # on DONNA_RADAR_WEEKDAY

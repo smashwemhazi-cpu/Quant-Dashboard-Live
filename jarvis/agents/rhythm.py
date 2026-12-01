@@ -358,9 +358,11 @@ def selfcare_lines() -> list[str]:
 
 
 def house_lines() -> list[str]:
-    from jarvis.agents import house
+    """The situation room in one line, then the house (rules broken, habits, DONNA's proposal)."""
+    from jarvis.agents import house, sitroom
 
-    return house.morning_lines()
+    L = house.morning_lines() or ["HOUSE"]
+    return [L[0], " " + sitroom.strip_line() + "  (!sitrep)"] + L[1:]
 
 
 def habit_lines() -> list[str]:

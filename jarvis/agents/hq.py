@@ -85,12 +85,14 @@ DUTIES: list[dict[str, Any]] = [
      "promise": "Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own "
                 "data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, "
                 "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
-                "pillars of the institution and reviews it all with you weekly, monthly and quarterly.",
-     "agents": ["house"],
-     "jobs": ["house"],
-     "commands": "!house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
-     "proof": "A review every Friday, monthly and quarterly; every rule in force checked daily; the institution "
-              "score rises as systems get owners, rules and a clean record."},
+                "pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first "
+                "lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its "
+                "standing orders and escalates anything that gets worse.",
+     "agents": ["house", "sitroom"],
+     "jobs": ["house", "sitroom"],
+     "commands": "!sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
+     "proof": "!sitrep always answers where we are and what we're up to; a front that gets worse reaches you "
+              "within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises."},
     {"key": "self", "name": "Keep herself honest and running",
      "promise": "Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are "
                 "emailed if she goes offline, backs herself up nightly, and tells you plainly what is "
