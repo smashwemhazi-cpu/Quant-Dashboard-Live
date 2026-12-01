@@ -9,8 +9,8 @@ PY=/opt/vertex1/venv/bin/python
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 SECTION=${1:-all}
 case "$SECTION" in
-  all|discord|email|calendar|ctrader|radar|leads|telegram|phone|backup|edgescore|update) ;;
-  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|radar|leads|telegram|phone|backup|edgescore|update]   (nothing = all questions)"; exit 1 ;;
+  all|discord|email|calendar|ctrader|radar|leads|telegram|phone|backup|edgescore|update|channel) ;;
+  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|radar|leads|telegram|phone|backup|edgescore|update|channel]   (nothing = all questions)"; exit 1 ;;
 esac
 if [ "$SECTION" = edgescore ]; then
   # the Market Toolkit's token: made here, on the server, and shown so SH can copy it into edgescore on their PC
@@ -112,6 +112,9 @@ ask radar JARVIS_YOUTUBE_API_KEY "Partner Radar: YouTube Data API key, starts AI
 case "$SECTION" in phone) echo "In Telegram, open @BotFather, send /newbot, pick a name (e.g. DONNA) and a username ending in bot. It gives you a token."
   if grep -q "^DONNA_TELEGRAM_BOT_TOKEN=.\+" "$ENV"; then echo "A bot token is already saved: press Enter to keep it."; fi ;; esac
 ask phone DONNA_TELEGRAM_BOT_TOKEN "DONNA on your phone: Telegram bot token from @BotFather (hidden; Enter = skip)" 1
+case "$SECTION" in channel) echo "The Vertex 1 Telegram channel: its public @name (e.g. @Vertex1Brokers). Add the DONNA bot to it as an admin first."
+  echo "DONNA only posts what you approve on the Decide list, one post at a time." ;; esac
+ask channel DONNA_TG_CHANNEL "Channel @name" 0
 ask leads JARVIS_BRAVE_API_KEY "Lead Finder web search: Brave Search API key from api-dashboard.search.brave.com (hidden; Enter = skip)" 1
 case "$SECTION" in telegram) echo "From my.telegram.org > API development tools (log in with YOUR phone number):" ;; esac
 ask telegram TG_API_ID "Lead Finder Telegram: api_id (digits)" 0

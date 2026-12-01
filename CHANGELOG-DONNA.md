@@ -5,6 +5,14 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · The Vertex 1 Telegram channel (you approve every post)
+
+**What was done:** DONNA can post to the firm's Telegram channel through her bot, but only after you approve each post.
+- Posts come from campaigns: their post pieces queue up by themselves once a channel is set. You can also suggest one with `!channel post <text>`.
+- Every post is checked for red-flag wording (guarantees, risk-free, signals). It always carries the firm name and the risk warning.
+- Each post waits on the Decide list with its exact text. **Post it** publishes it and **Don't post** drops it. Nothing goes out on a timer.
+- Set-up on the server: `vertex1-connect channel`. Checks: `!channel check`. What's waiting and what was posted: `!channel`.
+
 ## 2026-12-01 · DONNA can message channel admins, and Growth proposes its own campaigns
 
 **What was done:**

@@ -88,6 +88,13 @@ def build(country: str, kind: str, now: datetime | None = None) -> dict[str, Any
     sections = _content(kind, name, cities[0], angle, channels, tag, now)
     body = "\n".join(t for _, t in sections)
     audit.log("growth", "campaign_built", {"campaign": cid, "country": code, "kind": kind})
+    try:   # its posts wait on the Decide list for the Vertex 1 channel (posted only on your "Post it")
+        from jarvis.agents import channel
+
+        if channel.channel_id() and not red_flags(body):
+            channel.posts_from_campaign(sections, f"campaign {tag}")
+    except Exception as e:  # noqa: BLE001 - the campaign itself is still built
+        audit.log("growth", "channel_queue_error", {"campaign": cid, "error": str(e)[:200]})
     return {"id": cid, "tag": tag, "country": code, "kind": kind, "sections": sections, "red_flags": red_flags(body)}
 
 
