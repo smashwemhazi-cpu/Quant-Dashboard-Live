@@ -1,5 +1,5 @@
 // D.O.N.N.A Google bridge - runs inside your own Google account, so no password is ever given to DONNA.
-// It READS new emails, read or unread, in the inbox or archived (v7), your calendar (with guest addresses), which of your sent emails
+// It READS new emails (with their To / Cc lines from v8), read or unread, in the inbox or archived (v7), your calendar (with guest addresses), which of your sent emails
 // are still unanswered (subjects only), and report attachments (.csv / .xlsx / .xls, and from v6 cTrader's zipped .html EOD report).
 // It WRITES only: a draft reply when you ask for one (!draft 12), an event in your own calendar when you ask for one
 // (!diary add / !diary block - no guests, so no invitations), a meeting WITH guests only after you tap Approve on
@@ -10,7 +10,7 @@
 // Set-up (5 minutes, once) is in DONNA.md under "Email and calendar without a password".
 // After pasting a newer copy: Deploy > Manage deployments > pencil > Version: New version > Deploy (the link stays the same).
 
-var VERSION = 7;
+var VERSION = 8;
 var WATCH_MINUTES = 30;      // email me if DONNA hasn't checked in for this long
 var BACKUPS_KEPT = 14;
 var REPORT_FILE = /\.(csv|xlsx|xls|zip|html|htm)$/i;   // v6: cTrader's zipped HTML EOD report
@@ -71,10 +71,10 @@ function mail_(days, max) {
       var answered = all.slice(i + 1).some(function (n) { return !n.isDraft() && n.getFrom().toLowerCase().indexOf(me) >= 0; });
       msgs.push({id: m.getHeader('Message-ID') || m.getId(), date: m.getDate().toISOString(), from: m.getFrom(),
                  subject: m.getSubject(), body: m.getPlainBody().slice(0, 8000), unread: m.isUnread(),
-                 answered: answered});
+                 answered: answered, to: m.getTo(), cc: m.getCc()});   // v8: To / Cc, so copy-only mail is FYI
     });
   });
-  return {version: VERSION, messages: msgs.slice(-max * 2)};
+  return {version: VERSION, me: me, messages: msgs.slice(-max * 2)};
 }
 
 function calendar_(start, days) {

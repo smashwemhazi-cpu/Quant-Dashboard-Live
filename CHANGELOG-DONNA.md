@@ -5,6 +5,24 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Emails where you are only in copy are FYI, not critical tasks
+
+**What was done:** Before turning an email into a task, DONNA now checks who it is written to: the To and Cc lines, the greeting ("Dear Jessica", "Hello Kene") and whether the email asks *you* something by name.
+- Written to you: sorted as before.
+- You are in copy (or it greets someone else) and your name is asked something: one low-priority task called "Refine: ..." and no ping. You decide if it is really yours.
+- You are in copy and nothing is asked of you: FYI only. No task, no "reply owed", no ping.
+- A CRITICAL email ping now needs the email to come **from** a regulator's address. Before, the word "FSC" anywhere in the body ("receipt of the FSC payment") made it critical.
+- Replies in the same thread no longer each create a new task and a new ping: one open task per thread, one ping per thread a day.
+- New command `!tasks tidy` closes duplicate email tasks (keeps the newest per thread). `!undo <n>` puts one back.
+
+**Why:** SH was getting repeated CRITICAL reminders for the Vertex1 file review, Exante and Suryakumar threads, where SH was only copied.
+
+**What you'll notice:** far fewer red pings. FYI emails show "[FYI, you're in copy]" in `!email`.
+
+**One step for you (5 minutes, optional but recommended):** paste the new Google bridge **v8** (in the project files as `donna/google-bridge-v8.gs`, same steps as before: replace the code, Deploy > Manage deployments > pencil > New version > Deploy). v8 adds the To and Cc lines. Without it DONNA still works from the greeting, which catches most cases.
+
+**Recommendations:** type `!tasks tidy` once to clear the duplicates already on your list.
+
 ## 2026-11-10 · Inbox for the Market Toolkit (edgescore)
 
 **What was done:** DONNA now has an address that receives messages from your Market Toolkit (`edgescore\donna.py` on your PC): `POST http://localhost:8765/api/edgescore` with the header `X-Donna-Token: <token>` and a JSON object (or a list of objects, up to 256 KB) as the body. DONNA keeps every message (newest 5,000), notes the symbol, score, bias and regime when it finds them, and writes an audit line. `GET /api/edgescore/latest` shows the last ones.

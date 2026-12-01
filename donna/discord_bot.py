@@ -61,6 +61,7 @@ HELP = ("D.O.N.N.A commands:\n"
         "!hq  !agents  !run <job>   one view across all agents / each agent's state / run one now\n"
         "!kpi  !kpi leads|trading|compliance|...   KPI scorecard (grow and protect); !kpi targets, !kpi set <name> <n>\n"
         "!tasks                     open tasks\n"
+        "!tasks tidy                close duplicate email tasks (one per thread)\n"
         "!done 12 13                mark tasks done (or click the ✓ buttons under !tasks)\n"
         "!undo 12                   put task 12 back if you ticked it by mistake\n"
         "!task 12   !email 14       what a task or email is about, the email itself, and the next step\n"
@@ -295,6 +296,8 @@ def handle(text: str, channel: str = "") -> str | None:
     cmd, _, rest = text.strip().partition(" ")
     cmd = cmd.lower()
     if cmd == "!tasks":
+        if rest.strip().lower() in ("tidy", "clean", "dedupe"):
+            return assistant.tidy_tasks() + "\n\n" + tasks_text()
         return tasks_text()
     if cmd == "!done":
         ids = [int(x) for x in re.findall(r"\d+", rest)]

@@ -206,6 +206,29 @@ def tasks_text() -> str:
     return "\n".join(L)
 
 
+def tidy_tasks() -> str:
+    """Close duplicate email tasks: several replies in one thread leave one task (the newest) open."""
+    with _db() as c:
+        rows = [dict(r) for r in c.execute("SELECT id, detail FROM tasks WHERE status = 'open' AND source = 'email' "
+                                           "ORDER BY id DESC")]
+        keep: dict[str, int] = {}
+        closed: list[int] = []
+        for t in rows:
+            k = thread_subject(str(t["detail"] or "").removeprefix("From email: "))
+            if not k:
+                continue
+            if k in keep:
+                closed.append(t["id"])
+            else:
+                keep[k] = t["id"]
+        for i in closed:
+            c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ?", (_now(), i))
+    if not closed:
+        return "No duplicates: every email thread has at most one open task."
+    return (f"Closed {len(closed)} duplicate email task{'s' if len(closed) != 1 else ''} (same thread as a newer one): "
+            + ", ".join(map(str, sorted(closed))) + ". !undo <number> puts one back.")
+
+
 def complete_task(task_id: int) -> bool:
     with _db() as c:
         return c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ? AND status = 'open'",
@@ -306,7 +329,13 @@ def classify_rules(subject: str, sender_domain: str, body: str, sender: str = ""
     if category not in ("regulator", "newsletter", "vendor_marketing") and looks_bulk(subject, body, sender):
         category = "vendor_marketing"
     bulk = category in ("newsletter", "vendor_marketing") or bool(_NOREPLY.search(sender))
-    urgency = "high" if _URGENT.search(subject) or (category == "regulator" and not bulk) else (
+    from jarvis.agents.alerts import REGULATOR
+
+    from_regulator = bool(REGULATOR.search(sender_domain or "")) or bool(REGULATOR.search(sender or ""))
+    if category == "regulator" and not from_regulator and not re.search(r"\b(regulat\w*|fsc|fsca|fca|cysec)\b",
+                                                                          subject or "", re.I):
+        category = "kyc_compliance"   # "the FSC payment" in a body is a compliance topic, not mail from a regulator
+    urgency = "high" if _URGENT.search(subject) or (category == "regulator" and from_regulator and not bulk) else (
         "low" if bulk else "medium")
     needs_reply = not bulk and bool(_ASKS.search(text))
     tasks = ([{"title": f"Reply: {subject[:80] or '(no subject)'}", "due": date.today().isoformat()
@@ -314,6 +343,93 @@ def classify_rules(subject: str, sender_domain: str, body: str, sender: str = ""
     summary = re.sub(r"\s+", " ", body).strip()[:200] or subject
     return {"category": category, "urgency": urgency, "summary": f"[rules] {summary}", "needs_reply": needs_reply,
             "tasks": tasks}
+
+
+# ------------------------------------------------------------------ who is the email for?
+# An email where you are only in copy, or that greets someone else ("Dear Jessica"), is not your task. DONNA checks
+# the To / Cc lines (Google bridge v8 or IMAP) and the greeting, then looks for a request made to you by name.
+#   for you          -> sorted as before (tasks, reply owed, pings when urgent)
+#   copy, asks you   -> one low-priority "Refine:" task, no ping (you decide whether it is really yours)
+#   copy, no ask     -> FYI only: no task, no reply owed, no ping
+_GREETING = re.compile(r"^\W*(?:dear|hi|hello|hey|good (?:morning|afternoon|evening)|morning|afternoon)\b[ ,]*"
+                       r"([A-Za-z][\w'.-]*(?:\s*(?:,|&|and|/)\s*[A-Za-z][\w'.-]*){0,5})", re.I)
+_EVERYONE = {"all", "team", "everyone", "everybody", "colleagues", "both", "guys", "sir", "madam", "sirs", "there",
+             "teams", "folks", "partners"}
+_NOT_NAMES = {"and", "&", "/", "mr", "mrs", "ms", "dr"}
+_PREFIX = re.compile(r"^\s*((re|fw|fwd|aw|sv)\s*:\s*|\[[^\]]{1,20}\]\s*)+", re.I)
+
+
+def thread_subject(subject: str) -> str:
+    """'RE: [EXTERNAL] Introducing Vertex 1 Brokers' -> 'introducing vertex 1 brokers' (one thread, one task)."""
+    return re.sub(r"\s+", " ", _PREFIX.sub("", subject or "")).strip().lower()
+
+
+def my_identity(me: str = "") -> tuple[str, set[str]]:
+    """Your address and the first names people use for you. JARVIS_MY_NAMES="Simba, Sim" adds names."""
+    addr = (os.getenv("JARVIS_MY_EMAIL") or me or settings.imap_user or "").strip().lower()
+    names = {n.strip().lower() for n in re.split(r"[,;]", os.getenv("JARVIS_MY_NAMES", "")) if len(n.strip()) >= 2}
+    local = addr.partition("@")[0]
+    if local:
+        names |= {p for p in re.split(r"[._+-]", local) if len(p) >= 3 and p.isalpha()}
+    owner = os.getenv("DONNA_OWNER_NAME", "")
+    if len(owner) >= 3:
+        names.add(owner.lower())
+    return addr, names
+
+
+def _is_me(word: str, names: set[str]) -> bool:
+    w = word.lower().strip(".'")
+    return any(w == n or (len(w) >= 3 and n.startswith(w)) for n in names)   # "Sim" for "Simba"
+
+
+def addressing(m: dict[str, Any], body: str) -> dict[str, Any]:
+    """Who the email is written to: role (to / cc / unknown), greeting (me / everyone / other / none) and
+    whether it asks you something by name. Never raises."""
+    addr, names = my_identity(str(m.get("me") or ""))
+    to, cc = str(m.get("to") or "").lower(), str(m.get("cc") or "").lower()
+    role = "unknown"
+    if addr and (to or cc):
+        role = "to" if addr in to else "cc"       # not on To = copy (Cc, Bcc or a mailing list)
+    greet = "none"
+    g = _GREETING.match(body or "")
+    if g and names:
+        words = [w for w in re.split(r"[\s,&/]+", g.group(1)) if w and w.lower() not in _NOT_NAMES]
+        if any(_is_me(w, names) for w in words):
+            greet = "me"
+        elif any(w.lower() in _EVERYONE for w in words):
+            greet = "everyone"
+        elif words and words[0][:1].isupper():
+            greet = "other"
+    asks_me = False
+    if names:
+        rest = (body or "")[g.end():] if g else (body or "")
+        for sentence in re.split(r"(?<=[.?!])\s+|\n+", rest[:4000]):
+            if any(re.search(rf"(?<![\w@]){re.escape(n)}\b", sentence, re.I) for n in names) and _ASKS.search(sentence):
+                asks_me = True
+                break
+    copied = role == "cc" or greet == "other"
+    if role == "to" and greet != "other":
+        copied = False
+    return {"role": role, "greeting": greet, "asks_me": asks_me, "copied": copied and greet != "me"}
+
+
+def apply_addressing(r: dict[str, Any], who: dict[str, Any], subject: str) -> dict[str, Any]:
+    """Turn a for-someone-else email into FYI or a low 'Refine:' task."""
+    if not who.get("copied"):
+        return r
+    if r.get("category") == "regulator" and not who.get("asks_me"):
+        r["category"] = "kyc_compliance"   # a regulator mentioned in someone else's thread is not a regulator email
+    if who.get("asks_me"):
+        r["urgency"] = "low" if r.get("urgency") == "low" else "medium"
+        r["tasks"] = [{"title": f"Refine: {subject[:80] or '(no subject)'} (you're in copy, your name is mentioned)",
+                       "due": "", "priority": "low"}]
+        r["fyi"] = "copy-ask"
+    else:
+        r["urgency"], r["needs_reply"], r["tasks"] = "low", False, []
+        r["fyi"] = "copy"
+    why = "you're in copy" if who.get("role") == "cc" else "written to someone else"
+    r["summary"] = f"[FYI, {why}] " + str(r.get("summary", ""))
+    return r
 
 
 def _claude_unusable(e: Exception) -> str | None:
@@ -349,7 +465,8 @@ def _imap_mail(c: sqlite3.Connection, max_messages: int) -> Iterator[dict[str, s
             except (TypeError, ValueError):
                 received = _now()
             yield {"id": raw_id, "received": received, "from": msg.get("From", ""), "body": _text_body(msg),
-                   "subject": str(make_header(decode_header(msg.get("Subject", ""))))}
+                   "subject": str(make_header(decode_header(msg.get("Subject", "")))),
+                   "to": msg.get("To", ""), "cc": msg.get("Cc", ""), "me": settings.imap_user}
 
 
 def _bridge_mail(c: sqlite3.Connection, max_messages: int) -> Iterator[dict[str, str]]:
@@ -357,6 +474,7 @@ def _bridge_mail(c: sqlite3.Connection, max_messages: int) -> Iterator[dict[str,
     if "error" in r:
         raise ConnectionError(r["error"])
     c.execute("CREATE TABLE IF NOT EXISTS email_replied (msg_id TEXT PRIMARY KEY, at TEXT)")
+    me = str(r.get("me") or "")                     # bridge v8 and later: your address, plus To / Cc per email
     for m in r.get("messages", []):
         raw_id = str(m.get("id") or "").strip()
         if raw_id and m.get("answered"):  # you replied after DONNA sorted it: it no longer counts as a reply owed
@@ -368,7 +486,8 @@ def _bridge_mail(c: sqlite3.Connection, max_messages: int) -> Iterator[dict[str,
             yield {"id": raw_id, "received": str(m.get("date") or _now()), "from": str(m.get("from", "")),
                    "subject": str(m.get("subject", "")), "body": str(m.get("body", "")),
                    "handled": bool(m.get("answered")), "opened": m.get("unread") is False,
-                   "answered": bool(m.get("answered"))}
+                   "answered": bool(m.get("answered")), "to": str(m.get("to") or ""), "cc": str(m.get("cc") or ""),
+                   "me": me}
 
 
 def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
@@ -385,10 +504,13 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                 subject = mask(m["subject"])
                 domain = parseaddr(m["from"])[1].rpartition("@")[2].lower() or "unknown"
                 body = mask(m["body"])[:MAX_BODY_CHARS]
+                who = addressing(m, m["body"])
                 r = None
                 if not claude_off:
+                    note = ("[Note: the recipient is only in copy or the email greets someone else; list a task only "
+                            "if it asks the recipient by name]\n\n" if who["copied"] else "")
                     try:
-                        r = classify(subject, domain, body, client)
+                        r = classify(subject, domain, note + body, client)
                     except (anthropic.APIError, json.JSONDecodeError, StopIteration) as e:
                         claude_off = _claude_unusable(e)
                         if not claude_off:
@@ -401,13 +523,23 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                 if r["category"] in ("newsletter", "vendor_marketing", "spam") or (
                         r["category"] != "regulator" and looks_bulk(subject, body, m["from"])):
                     r["needs_reply"], r["tasks"] = False, []   # promos and mailing lists never wait on you
+                r = apply_addressing(r, who, subject)
                 c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
                           (m["id"], m["received"], domain, subject[:300], r["category"], r["urgency"],
                            r["summary"][:500], int(r["needs_reply"]), _now()))
-                ids = [] if m.get("handled") else [
-                    add_task(t["title"], t["due"], t["priority"], f"From email: {subject}", "email", m["id"], conn=c)
-                    for t in r["tasks"]]
+                thread = thread_subject(subject)
+                open_same = [dict(t) for t in c.execute(
+                    "SELECT id, detail FROM tasks WHERE status = 'open' AND source = 'email'")] if thread else []
+                same = next((t["id"] for t in open_same
+                             if thread_subject(str(t["detail"] or "").removeprefix("From email: ")) == thread), None)
+                if same and r["tasks"]:            # a reply in a thread that already has an open task: no new task
+                    ids, r["tasks"], r["same_thread_task"] = [], [], same
+                else:
+                    ids = [] if m.get("handled") else [
+                        add_task(t["title"], t["due"], t["priority"], f"From email: {subject}", "email", m["id"],
+                                 conn=c) for t in r["tasks"]]
                 entry = {"subject": subject, "from_domain": domain, **r, "task_ids": [i for i in ids if i],
+                         "addressed": who["role"] if who["role"] != "unknown" else who["greeting"],
                          **({"handled": True} if m.get("handled") else {}),
                          **({"opened": True} if m.get("opened") else {})}
                 try:
