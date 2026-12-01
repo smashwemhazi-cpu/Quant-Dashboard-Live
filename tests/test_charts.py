@@ -178,11 +178,11 @@ def test_kpi_history_and_streak(client):
 
 
 def test_agents_tab(client):
-    from jarvis.agents import personal
+    from jarvis.agents import hq, personal
 
     personal.store_trades("123", _sh_like_trades())
     a = client.get("/api/charts/agents", headers=API).json()
-    assert a["purpose"] and a["boundaries"] and len(a["duties"]) == 7
+    assert a["purpose"] and a["boundaries"] and len(a["duties"]) == len(hq.DUTIES)
     trading = next(d for d in a["duties"] if d["key"] == "trading")
     assert trading["kpis"] and set(trading["kpi_counts"]) == {"RED", "AMBER", "NO DATA", "GREEN"}
     page = client.get("/charts", headers=LOCAL).text

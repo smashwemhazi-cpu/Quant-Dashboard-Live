@@ -8,6 +8,9 @@ tasks, approvals) and mostly sat there. Now they are one list, in the console an
   task        overdue                       Yes = done             No = drop it            Later = due tomorrow
   lead        "contact this one?"           Yes = approve (shows the message)   No = not a fit   Later
   rule        a habit DONNA noticed         Yes = from now on do it   No = never ask again
+  house       a house rule or habit DONNA proposes for the firm (jarvis/agents/house.py)
+                                            Yes = adopt / start it     No = not for us
+  verdict     a logged decision whose check date came   Yes = it worked   No = it didn't
 
 Later hides an item for a day. Every choice is remembered, and DONNA learns from them:
   - an email sender you said No to 3 times (and never Yes) -> she suggests treating its mail as FYI
@@ -168,6 +171,12 @@ def items() -> list[dict[str, Any]]:
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "channel", "error": str(e)[:200]})
     try:
+        from jarvis.agents import house
+
+        out.extend(house.decide_items())
+    except Exception as e:  # noqa: BLE001
+        audit.log("decide", "source_error", {"source": "house", "error": str(e)[:200]})
+    try:
         p = campaign_proposal()
         if p:
             out.append(p)
@@ -228,7 +237,17 @@ def decide(item: str, choice: str) -> str:
     if not choice:
         return "Say yes, no or later: !decide c12 yes"
     kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign",
-            "p": "post"}.get(item[:1], "")
+            "p": "post", "h": "house", "v": "verdict"}.get(item[:1], "")
+    if kind in ("house", "verdict"):
+        from jarvis.agents import house
+
+        if choice == "later":
+            _snooze(item)
+            return "I'll ask again tomorrow."
+        _log(item, kind, choice)
+        if kind == "verdict":
+            return house.verdict(int(item[1:]), choice) if item[1:].isdigit() else f"No Decide item {item}."
+        return house.answer(item[2:], choice)
     if kind == "campaign":
         code = item[2:].upper()
         if choice == "later":
@@ -363,7 +382,8 @@ def morning_lines() -> list[str]:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"rule": "habit to confirm", "complaint": "complaint to confirm", "email": "email", "task": "overdue task",
              "lead": "lead", "campaign": "campaign proposal",
-             "post": "channel post to approve"}
+             "post": "channel post to approve", "house": "house rule or habit proposed",
+             "verdict": "decision to check"}
     return [f"DECIDE - {len(its)} quick decisions (console Decide panel, or !decide)",
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 

@@ -74,6 +74,16 @@ LEADS: dict[str, dict[str, Any]] = {
         "words": r"idea|think|brainstorm|should i|what if|plan for|strategy|goal|remember|stress.?test|opinion|"
                  r"advice|decide",
     },
+    "build": {
+        "lead": "Chief of staff",
+        "brief": "You help SH build Vertex 1 into an institution: house rules (SOPs), habits, the growth & investment "
+                 "plan, the decision log and the register of systems with owners and KPIs. Propose rules for SH's "
+                 "yes (never adopt one yourself), log decisions with their reason, add goals SH states, and always "
+                 "end with the one next step that raises the weakest pillar.",
+        "words": r"\brules?\b|sop|procedure|process|habit|routine|goal|target for|plan for|invest|grow(ing)? (myself|ourselves)|"
+                 r"decision|decided|system|institution|order|discipline|structure|pillar|governance|owner|playbook|"
+                 r"rulebook|review the (week|month|quarter)",
+    },
     "self": {
         "lead": "Systems lead",
         "brief": "You keep DONNA running and honest: agent health, KPIs, self-care, backups and the audit log. "

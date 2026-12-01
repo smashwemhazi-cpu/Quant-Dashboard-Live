@@ -18,6 +18,7 @@ She has seven duties. Each one is carried out by agents she coordinates, and eac
 | **Protect your own trading** | Reads your cTrader account (read-only), watches open risk, stops and the daily-loss limit, keeps your trading journal and watches your cBots, and checks your own trades against the PAD policy with a monthly self-review record. | !risk !journal !pad | A position without a stop or a hit daily-loss limit is flagged within 15 minutes. |
 | **Grow the business** | Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns and compliant post drafts, tracks which source brings funded clients, flags clients at risk of leaving and runs one growth experiment a week. | !leads !crm !campaign !drafts !review !attribution !growth !exp | A fresh lead shortlist each week; nothing is sent to a lead without your confirm. |
 | **Think with you** | Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against the real numbers, remembers your goals and rules, and runs the weekly review. | chat in #donna, !dump !think !idea !ideas !remember !memory !week | Every decision you make in chat becomes a task; every idea lands on the board. |
+| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. | !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | A review every Friday, monthly and quarterly; every rule in force checked daily; the institution score rises as systems get owners, rules and a clean record. |
 | **Keep herself honest and running** | Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are emailed if she goes offline, backs herself up nightly, and tells you plainly what is waiting on you. | !status !audit !agents !hq | !status is green, or names exactly what is waiting on you. |
 
 **What she never does:**
@@ -35,6 +36,32 @@ She has seven duties. Each one is carried out by agents she coordinates, and eac
 - `!run <job>` runs one agent now, for example `!run daily_wrap` or `!run partner_radar`.
 
 The mandate lives in `jarvis/agents/hq.py`. A test fails if a new agent job isn't given a duty, so this section can't fall out of date.
+
+## The House: DONNA builds the firm's order with you
+
+DONNA doesn't only follow rules any more. She helps you write them, keeps them and reviews them with you, so Vertex 1
+runs as an institution and not only on your memory. It works as one loop:
+**she proposes → you say yes → she checks it every day → the Friday review → her next proposal.**
+
+| Part | What it is | Commands |
+|---|---|---|
+| Rulebook | House rules (SOPs) by pillar, each with an owner, a version and a check. A KPI check runs daily; for the others, you confirm in the review. DONNA proposes one rule at a time on the Decide list. She picks the rule your data says you need most (a KPI that is red right now), or one for your weakest pillar. A rule is only in force after your **Adopt it**. A rule you type yourself is in force at once. | `!rules` `!rule N` `!rule add <text>` `!rule N edit <text>` `!rule N retire` `!rule N kept/broken` |
+| Habits | Daily or weekly habits with streaks. DONNA ticks the ones she can see herself: a clean trading day, the Decide list answered, a task you closed, an idea captured. You tick the rest from the console's ✓ or with `!habit done N`. | `!habits` `!habit add <name> [daily/weekly] [N]` `!habit done N [yesterday]` `!habit N drop` |
+| The plan | Growth & investment goals in five areas: the firm, clients, money (investing), your trading and you. Each has a target, a date and a measure (a KPI, or a number you update), and DONNA tracks whether it is on track or behind by pace. | `!goals` `!goal add money Build a cash reserve target 20000 by end of year` `!goal N at <n>` `!goal N done/drop` |
+| Decision log | Each big decision with its reason and a date to check it (90 days by default). On that date it comes back on the Decide list as "Did it work?". Rules adopted, changed or retired are logged by themselves. | `!decided <what> because <why> [review 30d]` `!decided` `!decided N worked/failed/mixed` |
+| Systems register | Every system DONNA runs (live state from her mandate) and every firm system that exists or should exist: onboarding, the IB programme, complaints, treasury, own investing, people, continuity and the board. Each has a pillar, an owner, a KPI and a status. | `!systems` `!system add <name> [pillar p]` `!system <key> owner/kpi/status <value>` |
+
+**Institution score.** DONNA scores eight pillars from 0 to 4: governance, compliance, risk, operations, growth, capital,
+people and technology. **Exists** means a running system, **Owned** means every one of those systems has an owner and a KPI,
+**Ruled** means a house rule is in force, and **Proven** means 7 days with its rules kept and none broken. She always
+names the next step for the weakest pillar. `!house` shows it all, and so does the console's *The house* panel.
+
+**Cadence** (job `house`, daily at `DONNA_HOUSE_UTC_HOUR`, default 14 UTC): it records the rule audit and proposes the next
+rule or habit when nothing is waiting (at most one every `DONNA_HOUSE_PROPOSE_DAYS`, default 2). It sends the **weekly
+review** on `DONNA_HOUSE_WEEKDAY` (default 4 = Friday), the **monthly review** on the 1st, and the **quarterly review** with
+the planning questions on 1 Jan/Apr/Jul/Oct. You can run any of them by hand: `!house review week|month|quarter`. In chat,
+"help me set rules/habits/goals" goes to the Chief of staff team lead. It can propose rules (never adopt them), log
+decisions and add goals you state.
 
 ## KPIs: how DONNA scores every agent and your trading
 

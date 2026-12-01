@@ -5,6 +5,20 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · The House: DONNA helps build the firm's rules, habits, plan and systems
+
+**What was done:** DONNA now runs an operating system for Vertex 1 (`!house`), not only the admin. It has five parts: a
+**rulebook** of house rules she proposes and you adopt, which she then checks daily and audits; **habits** with
+streaks (she ticks the ones she can see); **the plan**, with growth and investment goals in five areas and their pace; a
+**decision log** that asks you on the check date whether a decision worked; and a **systems register** with owners and
+KPIs. From these she builds an **institution score** over eight pillars.
+**What you'll notice:** one proposal at a time on the Decide list ("New house rule?" / "New habit?"), a HOUSE line in
+the morning message, unticked habits in the evening, a Friday review of the house, monthly and quarterly reviews, and
+a *The house* panel in the console with ✓ for habits.
+**Recommendations:** first give the firm systems owners (`!systems`, then `!system onboarding owner <name>`). Then set
+one goal for each area (`!goals`) and answer DONNA's proposals as they come. In the quarterly review, drop any rule or
+habit that doesn't earn its place.
+
 ## 2026-12-01 · The Vertex 1 Telegram channel (you approve every post)
 
 **What was done:** DONNA can post to the firm's Telegram channel through her bot, but only after you approve each post.

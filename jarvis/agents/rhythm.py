@@ -357,12 +357,24 @@ def selfcare_lines() -> list[str]:
     return selfcare.morning_lines()
 
 
+def house_lines() -> list[str]:
+    from jarvis.agents import house
+
+    return house.morning_lines()
+
+
+def habit_lines() -> list[str]:
+    from jarvis.agents import house
+
+    return house.evening_lines()
+
+
 def morning_text() -> str:
     from jarvis.agents import mind
 
     now = datetime.now(LOCAL_TZ)
     L = [f"D.O.N.N.A | GOOD MORNING | {now:%a %d %b %Y}", LINE]
-    L += _sections(((needs_you, "NEEDS YOU"), (decide_lines, "DECIDE"), (mind.focus_lines, "FOCUS"), (calendar_lines, "CALENDAR"),
+    L += _sections(((needs_you, "NEEDS YOU"), (decide_lines, "DECIDE"), (house_lines, "HOUSE"), (mind.focus_lines, "FOCUS"), (calendar_lines, "CALENDAR"),
                     (risk_lines, "POSITION RISK"), (grow_lines, "GROW"), (market_lines, "MARKETS"),
                     (selfcare_lines, "SELF-CARE"), (health_lines, "SYSTEM")))
     return "\n".join(L + _held() + [FOOTER])
@@ -380,7 +392,7 @@ def evening_text() -> str:
     from jarvis.agents import mind
 
     L = _safe(lambda: mind.shutdown_text().splitlines(), "SHUTDOWN") + [""]
-    L += _sections(((compliance_lines, "COMPLIANCE"), (trading_day_lines, "TRADING"), (risk_lines, "POSITION RISK"),
+    L += _sections(((habit_lines, "HABITS"), (compliance_lines, "COMPLIANCE"), (trading_day_lines, "TRADING"), (risk_lines, "POSITION RISK"),
                     (market_lines, "MARKETS")))
     return "\n".join(L + _held() + [FOOTER])
 
