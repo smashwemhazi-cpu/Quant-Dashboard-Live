@@ -37,6 +37,8 @@
   #decide li .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   #decide li button { padding: 2px 9px; border-radius: 8px; font-size: 13px; line-height: 1.4; }
   #decide li button.yes { color: var(--ok); }
+  #decide details.leadmsg { margin-top: 6px; } #decide details.leadmsg summary { cursor: pointer; color: var(--accent, #4fd1c5); font-size: 13px; }
+  #decide .draft { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); }
   #mail li .what { flex: 1; min-width: 0; cursor: pointer; }
   [data-open] { cursor: pointer; }
   [data-open]:hover { color: var(--accent); }
@@ -197,7 +199,9 @@
       const brainOff = att.some((a) => /^Claude/.test(a));
       list($("calendar"), s.calendar, (e) => `<li><span class="when">${esc(e.all_day ? "all day" : e.start.slice(11) + "–" + e.end)}</span>${esc(e.title)}</li>`, "Nothing scheduled");
       list($("tasks"), s.tasks, (t) => `<li><span class="what" data-open="!task ${t.id}" title="What is task ${t.id} about? Click to see the email behind it and the next step"><span class="tag ${esc(t.priority)}">#${t.id}</span>${esc(t.title)}${t.overdue ? ` <span class="tag high">overdue ${esc(t.due)}</span>` : t.due ? ` <span class="hint">due ${esc(t.due)}</span>` : ""}</span><button type="button" class="done" data-done="${t.id}" title="Mark #${t.id} done">✓</button></li>`, "No open tasks - add one: !add Call the LP | 2026-11-02 | high");
-      list($("decide"), s.decide, (i) => `<li><span class="tag ${i.late ? "high" : "medium"}">${esc(i.kind)}</span>${esc(i.title)}<div class="hint">${esc(i.detail)}</div><div class="btns"><button type="button" class="yes" data-decide="${esc(i.id)} yes">${esc(i.yes)}</button><button type="button" data-decide="${esc(i.id)} no">${esc(i.no)}</button><button type="button" data-decide="${esc(i.id)} later">Later</button></div></li>`, "Nothing to decide. 🎉");
+      const openMsgs = new Set([...$("decide").querySelectorAll("details[open]")].map((d) => d.dataset.id));
+      list($("decide"), s.decide, (i) => `<li><span class="tag ${i.late ? "high" : "medium"}">${esc(i.kind)}</span>${esc(i.title)}<div class="hint">${esc(i.detail)}</div>${i.message ? `<details class="leadmsg" data-id="${esc(i.id)}"><summary>Show message</summary><div class="hint">${esc(i.how || "")}</div><div class="draft">${esc(i.message)}</div><button type="button" data-copy="${esc(i.message)}">Copy message</button></details>` : ""}<div class="btns"><button type="button" class="yes" data-decide="${esc(i.id)} yes">${esc(i.yes)}</button><button type="button" data-decide="${esc(i.id)} no">${esc(i.no)}</button><button type="button" data-decide="${esc(i.id)} later">Later</button></div></li>`, "Nothing to decide. 🎉");
+      $("decide").querySelectorAll("details.leadmsg").forEach((d) => { if (openMsgs.has(d.dataset.id)) d.open = true; });
       const m = s.mail || {};
       const mail = m.error ? m : [].concat(
         (m.urgent || []).map((x) => ({ cls: "high", t: x.subject, d: x.summary, ref: x.ref })),
@@ -508,6 +512,12 @@
   });
   // the Decide panel: one tap answers (the same as typing !decide c12 yes)
   $("decide").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-copy]");
+    if (c) {
+      const fail = () => { c.textContent = "Select the text above and copy it"; };
+      try { navigator.clipboard.writeText(c.dataset.copy).then(() => { c.textContent = "Copied"; }, fail); } catch (_) { fail(); }
+      return;
+    }
     const b = e.target.closest("[data-decide]");
     if (!b) return;
     b.parentElement.querySelectorAll("button").forEach((x) => { x.disabled = true; });

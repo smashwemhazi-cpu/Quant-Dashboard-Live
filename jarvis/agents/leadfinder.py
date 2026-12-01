@@ -379,7 +379,7 @@ def shortlist_text(now: datetime | None = None) -> str:
     L += ["", "TRADERS ASKING FOR A BROKER (Telegram groups you are in)"]
     L += [line(r, now) for r in traders] or ["  None yet."]
     L += ["", "!leads 12 approve | contacted | replied | meeting | partner | funded | reject <why>",
-          "!leads draft 12   !leads send 12 (asks you to confirm)   !leads add <link> <note>   !leads stats",
+          "!leads draft 12   !leads messages (today's 3 with their messages)   !leads send 12 (asks you to confirm)   !leads add <link> <note>   !leads stats",
           "!leads run   !leads sources   !leads linkedin   !leads flagged   !crm (CRM lead backlog)"]
     return "\n".join(L)
 
@@ -732,6 +732,19 @@ def today_lines(n: int = 3, now: datetime | None = None) -> list[str]:
     return L
 
 
+def today_messages(n: int = 3, now: datetime | None = None) -> str:
+    """Today's leads with the exact first message for each, so you can read it before approving. Sends nothing."""
+    picks = today_picks(n, now)
+    if not picks:
+        return "No open leads to contact. !leads run searches again."
+    L = [f"TODAY'S {len(picks)} LEADS - the message DONNA would use for each (drafts only, nothing is sent)"]
+    for r in picks:
+        L += ["", f"#{r['id']} {r['name'][:60]} ({r['country']}) {r['url']}", f"  how: {contact_route(r)}",
+              "  ---", *[f"  {x}" for x in draft_body(r).split("\n")], "  ---",
+              f"  Approve: !decide l{r['id']} yes   Not a fit: !decide l{r['id']} no"]
+    return "\n".join(L)
+
+
 def board(limit: int = 60) -> dict[str, Any]:
     """The Leads tab: every open lead with its link, score, quality verdict and how to contact it."""
     from jarvis.agents import kpi
@@ -769,8 +782,12 @@ def command(cmd: str, rest: str) -> str | None:
     if sub == "crm":
         return command("!crm", "")
     if sub in ("today", "next"):
+        if len(parts) > 1 and parts[1].lower() in ("messages", "msgs", "full"):
+            return today_messages(3)
         lines = today_lines(3)
         return "\n".join(lines) if lines else "No open leads to contact. !leads run searches again."
+    if sub in ("messages", "msgs"):
+        return today_messages(3)
     if sub == "sources":
         return "LEAD FINDER SOURCES\n" + "\n".join(f" {k}: {v}" for k, v in sources().items()) + \
             "\nCountries: " + (", ".join(radar.permitted()) or "none - !radar countries ZA,MU,KE")

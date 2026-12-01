@@ -97,3 +97,22 @@ def test_console_and_morning_show_the_list(tmp_path, monkeypatch):
     a.add_task("Overdue thing", (date.today() - timedelta(days=1)).isoformat())
     assert rhythm.decide_lines()[0].startswith("DECIDE - 1")
     assert "!decide <id>" in decide.command("!decide", "")
+
+
+def test_lead_items_carry_the_exact_first_message_and_leads_messages_shows_it(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    from donna import console
+    from jarvis.agents import decide, leadfinder, radar
+
+    monkeypatch.setattr(radar, "permitted", lambda: ["GH"])
+    pid = leadfinder.add({"source": "telegram", "ext_id": "t1", "kind": "ib", "country": "GH",
+                          "name": "Accra FX Academy", "url": "https://t.me/accrafx", "about": "forex academy",
+                          "audience": 3000})
+    item = next(i for i in decide.items() if i["id"] == f"l{pid}")
+    assert item["message"] == leadfinder.draft_body(leadfinder._prospect(pid)) and "Accra FX Academy" in item["message"]
+    assert "!leads draft" in decide.text()
+    shown = next(i for i in console.state()["decide"] if i["id"] == f"l{pid}")
+    assert shown["message"] == item["message"]
+    msgs = leadfinder.command("!leads", "messages")
+    assert "Accra FX Academy" in msgs and "nothing is sent" in msgs and f"!decide l{pid} yes" in msgs
+    assert leadfinder._prospect(pid)["status"] == "new"          # reading the message changes nothing
