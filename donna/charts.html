@@ -218,7 +218,7 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
 </section>
 
 <section id="tab-leads" hidden>
-  <div class="panel" style="margin-bottom:14px"><h2>Where your leads are</h2><p class="sub" id="ld-sum">Loading…</p><div id="ld-src"></div></div>
+  <div class="panel" style="margin-bottom:14px"><h2>Where your leads are</h2><p class="sub" id="ld-sum">Loading…</p><div id="ld-src"></div><div id="ld-today"></div></div>
   <div class="panel"><h2>Open leads and how to reach them</h2><p class="sub">Public sources only. Nobody is contacted until you type <b>!leads send N</b> and then <b>!leads confirm N</b>. Mark progress with <b>!leads N contacted</b> (or replied, meeting, partner, funded, reject).</p><div class="jobs" id="ld-table"></div></div>
 </section>
 
@@ -665,6 +665,16 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
   function renderLeads(l) {
     if (!l || l.error) { $("ld-sum").textContent = (l && l.error) || "No data"; $("ld-table").innerHTML = ""; return; }
     $("ld-sum").textContent = l.summary;
+    $("ld-today").innerHTML = (l.today && l.today.length) ? `<h3 style="margin:10px 0 4px">Start here: today's ${l.today.length}</h3>`
+      + `<p class="small">Open the link, paste the message (edit it to sound like you), send it yourself, then type <b>!leads N contacted</b>. Not a fit: <b>!leads N reject &lt;why&gt;</b>.</p>`
+      + l.today.map((r) => `<div style="margin:8px 0;padding:10px;border:1px solid #2a3a4a;border-radius:8px"><b>#${r.id}</b> <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a> <span class="small ${r.qualified ? "up" : ""}">${r.qualified ? "qualified" : "best available"}</span>`
+        + `<div class="small">${esc(r.contact)}</div><textarea readonly rows="5" style="width:100%;margin-top:6px;font:inherit;font-size:12px;background:transparent;color:inherit;border:1px solid #2a3a4a;border-radius:6px;padding:6px">${esc(r.draft)}</textarea>`
+        + `<button type="button" data-copy="${r.id}" class="pill" style="cursor:pointer">Copy message</button></div>`).join("") : "";
+    document.querySelectorAll("#ld-today [data-copy]").forEach((b) => b.onclick = () => {
+      const t = b.parentElement.querySelector("textarea"); t.select();
+      (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => { b.textContent = "Copied"; },
+        () => { document.execCommand("copy"); b.textContent = "Copied"; });
+    });
     $("ld-src").innerHTML = `<ul style="margin:6px 0;padding-left:18px;font-size:13px">${Object.entries(l.sources).map(([k, v]) => `<li><b>${esc(k)}:</b> <span class="${String(v).startsWith("on") ? "up" : "warn"}">${esc(v)}</span></li>`).join("")}</ul>`;
     $("ld-table").innerHTML = l.leads.length ? `<table><tr><th>#</th><th>Lead</th><th>Score</th><th>Step</th><th>How to reach</th></tr>${l.leads.map((r) =>
       `<tr><td>${r.id}</td><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a> <span class="small">${esc(r.kind === "ib" ? "IB / partner" : "trader")} · ${esc(r.country)} · ${esc(r.source)}${r.audience ? " · " + Number(r.audience).toLocaleString() + " followers" : ""}${r.active ? " · " + esc(r.active) : ""}</span>`
