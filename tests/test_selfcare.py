@@ -83,3 +83,23 @@ def test_nightly_run_reports_in_the_morning_and_in_selfcare_command(tmp_path, mo
     lines = rhythm.selfcare_lines()
     assert lines[0].startswith("SELF-CARE") and "Closed 1" in lines[1]
     assert "DONNA SELF-CARE" in selfcare.command("!selfcare", "") and selfcare.command("!x", "") is None
+
+
+def test_weekly_self_review_backups_and_server_door(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    bdir = tmp_path / "backups"
+    (bdir / (datetime.now(timezone.utc).date() - timedelta(days=5)).isoformat()).mkdir(parents=True)
+    from jarvis.agents import selfcare
+
+    monkeypatch.setattr(selfcare, "BACKUP_DIR", str(bdir))
+    monkeypatch.delenv("JARVIS_BACKUP_KEY", raising=False)
+    assert any("backup hasn't run" in n for n in selfcare.needs_you())
+    (bdir / datetime.now(timezone.utc).date().isoformat()).mkdir()
+    assert any("vertex1-connect backup" in n for n in selfcare.needs_you())
+    lines = selfcare.week_lines()
+    assert lines[0] == "DONNA'S OWN WEEK" and any("Server door" in x for x in lines)
+    assert any("Next week I'll" in x for x in lines) and "OFF" in "\n".join(lines)
+    assert selfcare.command("!selfcare", "week").startswith("DONNA'S OWN WEEK")
+    from jarvis.agents import weekly
+
+    assert "DONNA'S OWN WEEK" in weekly.text()

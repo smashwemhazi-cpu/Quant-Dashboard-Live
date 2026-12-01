@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -154,11 +155,47 @@ def heal(now: datetime | None = None, jobs: dict[str, Callable[[], None]] | None
 
 
 # ------------------------------------------------------------------ her own KPIs and what only you can do
+BACKUP_DIR = os.getenv("VERTEX1_BACKUP_DIR", "/var/lib/vertex1/backups")
+
+
+def backup_state(now: datetime | None = None) -> dict[str, Any]:
+    """Is there a recent nightly backup, and is the encrypted off-server copy (Google Drive) set up?"""
+    from pathlib import Path
+
+    now = now or _now()
+    d = Path(BACKUP_DIR)
+    days = sorted(p.name for p in d.iterdir() if p.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.name)) \
+        if d.is_dir() else []
+    age = (now.date() - datetime.strptime(days[-1], "%Y-%m-%d").date()).days if days else None
+    offsite = sorted(p.name for p in d.glob("donna-backup-*.tgz.enc")) if d.is_dir() else []
+    return {"exists": d.is_dir(), "newest_days": age, "offsite_key": bool(os.getenv("JARVIS_BACKUP_KEY")),
+            "offsite_files": len(offsite)}
+
+
+def security_state() -> dict[str, Any]:
+    """The server door: is fail2ban set up (vertex1-harden), and do SSH logins still accept passwords?"""
+    from pathlib import Path
+
+    pw = "unknown"
+    try:
+        drop = Path("/etc/ssh/sshd_config.d/90-vertex1.conf")
+        pw = "off" if drop.is_file() and "PasswordAuthentication no" in drop.read_text() else "on"
+    except OSError:
+        pass
+    return {"fail2ban": Path("/etc/fail2ban/jail.d/vertex1.conf").is_file(), "passwords": pw}
+
+
 def needs_you() -> list[str]:
     from jarvis import scheduler
 
     out = [why for why in dict.fromkeys(w for w, _ in scheduler.waiting_jobs().values())
            if not why.startswith("nothing to read")]
+    b = backup_state()
+    if b["exists"] and (b["newest_days"] is None or b["newest_days"] > 2):
+        out.append("the nightly backup hasn't run for over 2 days (on the server: vertex1-backup)")
+    elif b["exists"] and not b["offsite_key"]:
+        out.append("backups stay on this one server only: run vertex1-connect backup once for the encrypted "
+                   "Google Drive copy")
     try:
         from jarvis.agents import complaints
 
@@ -252,6 +289,53 @@ def report_text() -> str:
     return "\n".join(L)
 
 
+def week_lines(now: datetime | None = None) -> list[str]:
+    """DONNA's own week, for the Friday message: what she fixed, how noisy she was, what you decided, what's
+    still open on her side, and what she'll change."""
+    now = now or _now()
+    week = (now - timedelta(days=7)).isoformat()
+    k = own_kpis(now)
+    with _db() as c:
+        runs = [json.loads(r[0]) for r in c.execute("SELECT report FROM selfcare_runs WHERE ts >= ?", (week,))]
+        tuned = [r[0] for r in c.execute("SELECT kind FROM alert_tuning WHERE until >= ?", (now.isoformat(),))]
+    decided: dict[str, int] = {}
+    rules: list[str] = []
+    try:
+        from jarvis.agents import decide
+
+        with decide._db() as d:
+            for kind, n in d.execute("SELECT kind, COUNT(*) FROM decide_log WHERE ts >= ? AND choice IN ('yes', 'no') "
+                                     "GROUP BY kind", (week,)):
+                decided[kind] = n
+            rules = [r[0] for r in d.execute("SELECT rule FROM decide_rules WHERE status = 'on' AND ts >= ?", (week,))]
+    except Exception:  # noqa: BLE001
+        pass
+    failing = sorted({f.split(" (")[0] for r in runs for f in r.get("failing", [])})
+    L = ["DONNA'S OWN WEEK",
+         f" Fixed by herself: {k['repairs_7d']} | pings sent {k['pings_7d']}, held for the digest {k['held_7d']}"
+         + (f" | quietened: {', '.join(tuned)}" if tuned else ""),
+         " You decided: " + (", ".join(f"{n} {kind}{'s' if n != 1 else ''}" for kind, n in decided.items())
+                             or "nothing on the Decide list this week")
+         + (f" | new rules: {', '.join(rules)}" if rules else "")]
+    if failing:
+        L.append(f" Still failing on her side: {', '.join(failing)}")
+    b, s = backup_state(now), security_state()
+    if b["exists"]:
+        L.append(f" Backups: newest {b['newest_days']} day(s) old; off-server copy "
+                 + ("on" if b["offsite_key"] else "OFF (vertex1-connect backup)"))
+    L.append(" Server door: fail2ban " + ("on" if s["fail2ban"] else "off (run vertex1-harden)")
+             + f"; password logins {s['passwords']}")
+    nxt = []
+    if k["pings_7d"] > 40:
+        nxt.append("keep moving chatty alerts to the digest")
+    if not decided:
+        nxt.append("put the Decide list at the top of the morning message until it's used")
+    if failing:
+        nxt.append(f"retry {failing[0]} nightly and tell you if it needs a reconnect")
+    L.append(" Next week I'll: " + ("; ".join(nxt) if nxt else "keep going as is"))
+    return L
+
+
 def command(cmd: str, rest: str) -> str | None:
     if cmd not in ("!selfcare", "!self"):
         return None
@@ -259,6 +343,8 @@ def command(cmd: str, rest: str) -> str | None:
     if parts and parts[0].lower() == "run":
         run()
         return report_text()
+    if parts and parts[0].lower() == "week":
+        return "\n".join(week_lines())
     if parts and parts[0].lower() == "undo" and len(parts) > 1:
         return undo(parts[1])
     return report_text()

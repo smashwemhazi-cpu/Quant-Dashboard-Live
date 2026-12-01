@@ -5,6 +5,14 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Safer server, backup watch, and DONNA's own weekly review
+
+**What was done:**
+- **`vertex1-harden`** is a new command on the server that you run yourself, when you choose. Step 1 turns on fail2ban, which blocks an address after 6 wrong logins in 10 minutes, for 30 minutes. It also turns on automatic security updates. Your password login stays the same. Step 2 (`--keys-only`) is optional and switches off password logins. It refuses to run unless your PC already has its own full login key, so you can't lock yourself out. `--passwords-on` undoes step 2.
+- **Backup watch:** self-care now says in the morning message if the nightly backup hasn't run for 2 days. It also says if backups stay only on the server, meaning the encrypted Google Drive copy isn't switched on (`vertex1-connect backup`).
+- **DONNA's own week:** the Friday message (and `!selfcare week`) now ends with her own review. It covers what she fixed, how many pings she sent and how many she held, what you decided on the Decide list, any new rules, what's still failing on her side, backups, the server door, and what she'll change next week.
+- **Console without the server password:** the newest `DONNA-Console.bat` sets up a key for each PC on its first run, after which it never asks for the password again. If yours still asks every time, it's the old file.
+
 ## 2026-12-01 · The Decide list, and DONNA learning from your choices
 
 **What was done:** everything only you can decide now sits in one list, with three buttons on each item. It shows in the console's new **Decide** panel, as a line in the morning message, and with `!decide`.
