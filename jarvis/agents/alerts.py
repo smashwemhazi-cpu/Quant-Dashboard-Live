@@ -82,7 +82,15 @@ def _now() -> datetime:
 
 
 def level_of(kind: str) -> str:
-    return POLICY.get(kind, POLICY["info"])[0]
+    level = POLICY.get(kind, POLICY["info"])[0]
+    if level == IMPORTANT:   # self-care may have moved a too-chatty kind to the digest for a while
+        try:
+            from jarvis.agents import selfcare
+
+            return selfcare.tuned_level(kind) or level
+        except Exception:  # noqa: BLE001 - deciding a level must never fail
+            return level
+    return level
 
 
 def in_hours(now: datetime | None = None) -> bool:

@@ -55,6 +55,7 @@ HELP = ("D.O.N.N.A commands:\n"
         "!vsmarket  !vsmarket 60    market vs you over a period: with or against the trend, day by day and week by week\n"
         "!discipline  !streak       your trading days against your own rules: clean days, streak, what they made\n"
         "!guard                     live discipline guard: cool-off after a loss, trades used today, losses in a row\n"
+        "!selfcare                  what DONNA fixed herself overnight (run / undo <alert kind>)\n"
         "!guard week                rules mirror: cool-offs kept or broken and what breaking them cost (also: month)\n"
         "!meet jo@x.com | tomorrow | Intro call | 45m   book a meeting; the invitation goes only after you Approve\n"
         "!meet E14 | 2026-11-12 10:00 | Account opening   the same, with the sender of email 14; !meet = waiting ones\n"
@@ -371,10 +372,10 @@ def handle(text: str, channel: str = "") -> str | None:
     from jarvis.agents import complaints, ib, str_pack
 
     from jarvis.agents import (alerts, attribution, campaigns, desk, edge, feeds, followup, guard, hq, kpi, leadfinder,
-                               meetings, pad, policies, radar, review, roster, screening, vsmarket, weekly,
+                               meetings, pad, policies, radar, review, roster, screening, selfcare, vsmarket, weekly,
                                workflow)
 
-    reply = (roster.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
+    reply = (roster.command(cmd, rest) or selfcare.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
              or leadfinder.command(cmd, rest) or radar.command(cmd, rest) or campaigns.command(cmd, rest) or attribution.command(cmd, rest)
              or screening.command(cmd, rest) or workflow.command(cmd, rest) or followup.command(cmd, rest)
              or hq.command(cmd, rest) or pad.command(cmd, rest) or kpi.command(cmd, rest)

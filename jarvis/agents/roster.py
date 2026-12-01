@@ -112,6 +112,9 @@ ROSTER: dict[str, dict[str, Any]] = {
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},
+    "selfcare": {"does": "Checks DONNA's own work every night: tidies tasks against the inbox, moves too-chatty "
+                         "alerts to the digest, retries failing read-only jobs, and lists only what needs you.",
+                 "jobs": ["selfcare"], "next": "Working. Report in the morning message and !selfcare."},
 }
 
 QUIET = {"section_error", "measure_error", "snapshot_error", "job_ok", "alert_delivery", "job_connected"}

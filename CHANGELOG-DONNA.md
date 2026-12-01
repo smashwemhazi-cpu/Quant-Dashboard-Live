@@ -5,6 +5,16 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Self-care: DONNA checks and fixes her own work every night
+
+**What was done:** a new nightly job, `selfcare` (03:00 UTC, before the morning message). Every step is safe, logged and undoable. Nothing trades, moves money, messages anyone or costs money.
+- **Tidy:** one task per email conversation. It also closes tasks whose email you'd already dealt with: answered, ticked, dismissed, or mail you were only copied on. `!undo N` brings one back.
+- **Retune:** an "important" alert type that pinged you more than 6 times a day over the week moves to the morning or evening message for 14 days, then it's tried again. Alerts that protect you (trading risk, regulator, DONNA down, discipline, approvals, deadlines) are never quietened. `!selfcare undo <kind>` reverses a retune.
+- **Heal:** a read-only job (email, reports, sanctions lists, execution checks, cTrader read) that has been failing for over 2 hours gets one fresh try. If it works, it's back to normal.
+- **Her own KPIs:** pings sent this week, held for the digest, and repairs she made. Plus one list of only the things she can't fix herself.
+
+**What you'll notice:** a SELF-CARE block in the morning message, shown only when she fixed something or needs you. You can also type `!selfcare`. She appears as an agent under "Keep herself honest and running".
+
 ## 2026-12-01 · From watching to acting: three leads a day, the rules mirror, honest KPIs
 
 **What was done:**
