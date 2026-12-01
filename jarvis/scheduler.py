@@ -8,6 +8,7 @@ into Slack/Teams/email when you are ready.
 from __future__ import annotations
 
 import logging
+import hashlib
 import os
 import re
 import sqlite3
@@ -150,14 +151,18 @@ def job_inbox_triage() -> None:
     from jarvis.agents import alerts
 
     for x in items:
-        if "error" in x or x.get("opened"):        # you've already seen it: no ping
+        if "error" in x or x.get("opened") or x.get("fyi"):   # seen already, or you're only in copy: no ping
             continue
-        regulator = x.get("category") == "regulator" or bool(alerts.REGULATOR.search(x.get("from_domain", "")))
+        # critical only when the email really comes FROM a regulator; "FSC" mentioned in a body is not enough
+        regulator = bool(alerts.REGULATOR.search(x.get("from_domain", "")))
         if not regulator and x.get("urgency") != "high":
             continue
         text = f"Email: {x['subject'][:90]}\n  {x['summary'][:200]}" + (
             f"\n  Task {', '.join(map(str, x['task_ids']))} - !task {x['task_ids'][0]}" if x.get("task_ids") else "")
-        alerts.raise_alert("regulator_email" if regulator else "urgent_email", text)
+        from jarvis.agents.assistant import thread_subject
+
+        key = hashlib.sha1(f"email|{thread_subject(x['subject'])}".encode()).hexdigest()[:16]  # one ping per thread a day
+        alerts.raise_alert("regulator_email" if regulator else "urgent_email", text, key=key)
 
 
 def job_my_day() -> None:

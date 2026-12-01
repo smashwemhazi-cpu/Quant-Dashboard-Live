@@ -5,6 +5,36 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Every agent has its own record; leads are visible; Macro headlines back
+
+**What was done:**
+- **Agent records.** `!agents` now lists every agent (35 of them) under its duty with its state (working / waiting on setup / needs a fix / on demand), how many things it did this week, its last piece of work and what it needs next. `!agent <name>` (for example `!agent leadfinder`) shows one agent's full record. In the Console's Agent map, click an agent's name under a duty to open its record; the Charts page > Agents tab shows the same. The old job-timing view is `!agents jobs`. At the bottom, "What would unlock more agents" lists each missing item and the agents it would switch on.
+- **Leads tab.** Charts page > **Leads**: every open lead with its link, score, whether it meets the quality bar, its step, and **how to reach it** (Telegram handle DONNA can message after your confirm, YouTube "View email address", website Contact page, or LinkedIn yourself). The top line says which search sources are off.
+- **"Leads: none" explained and fixed.** The morning dispatch was reading an old CRM table that only filled from the website form, not the Lead Finder. It now shows the Lead Finder: open leads by step, found this week, and which search sources are off.
+- **Macro headlines.** CNBC's old feed address started refusing the server ("search.cnbc.com HTTPError"). DONNA now reads five free feeds (CNBC, MarketWatch, FXStreet, BBC Business, Federal Reserve), so one blocked source no longer empties the section.
+
+**What "Not connected yet: Book, Trading Activity, Price Streams" means:** these are three broker-level reports from cTrader for Brokers (the End of day book, Active Accounts, Price Streams). They are firm-wide back-office data, not your own account. They arrive only if the back office emails them to your mailbox daily (or you drop them in Discord). Until then the dealing and execution agents have nothing to read. Nothing is broken.
+
+**Recommendations:** (1) Ask back office to schedule those three reports to your email daily. (2) Turn on the Brave web search (`vertex1-connect leads`, free $5 monthly credit, needs a card: your call) and the free YouTube key (`vertex1-connect radar`) so the Lead Finder has more than Telegram.
+
+## 2026-12-01 · Emails where you are only in copy are FYI, not critical tasks
+
+**What was done:** Before turning an email into a task, DONNA now checks who it is written to: the To and Cc lines, the greeting ("Dear Jessica", "Hello Kene") and whether the email asks *you* something by name.
+- Written to you: sorted as before.
+- You are in copy (or it greets someone else) and your name is asked something: one low-priority task called "Refine: ..." and no ping. You decide if it is really yours.
+- You are in copy and nothing is asked of you: FYI only. No task, no "reply owed", no ping.
+- A CRITICAL email ping now needs the email to come **from** a regulator's address. Before, the word "FSC" anywhere in the body ("receipt of the FSC payment") made it critical.
+- Replies in the same thread no longer each create a new task and a new ping: one open task per thread, one ping per thread a day.
+- New command `!tasks tidy` closes duplicate email tasks (keeps the newest per thread). `!undo <n>` puts one back.
+
+**Why:** SH was getting repeated CRITICAL reminders for the Vertex1 file review, Exante and Suryakumar threads, where SH was only copied.
+
+**What you'll notice:** far fewer red pings. FYI emails show "[FYI, you're in copy]" in `!email`.
+
+**One step for you (5 minutes, optional but recommended):** paste the new Google bridge **v8** (in the project files as `donna/google-bridge-v8.gs`, same steps as before: replace the code, Deploy > Manage deployments > pencil > New version > Deploy). v8 adds the To and Cc lines. Without it DONNA still works from the greeting, which catches most cases.
+
+**Recommendations:** type `!tasks tidy` once to clear the duplicates already on your list.
+
 ## 2026-11-10 · Inbox for the Market Toolkit (edgescore)
 
 **What was done:** DONNA now has an address that receives messages from your Market Toolkit (`edgescore\donna.py` on your PC): `POST http://localhost:8765/api/edgescore` with the header `X-Donna-Token: <token>` and a JSON object (or a list of objects, up to 256 KB) as the body. DONNA keeps every message (newest 5,000), notes the symbol, score, bias and regime when it finds them, and writes an audit line. `GET /api/edgescore/latest` shows the last ones.

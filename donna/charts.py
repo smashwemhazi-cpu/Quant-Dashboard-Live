@@ -204,6 +204,14 @@ def charts_agents() -> dict[str, Any]:
     return _section(build)
 
 
+@router.get("/api/charts/leads", dependencies=[Depends(console_api)])
+def charts_leads() -> dict[str, Any]:
+    """Every open lead with its link, score, quality verdict and how to contact it; which sources are on."""
+    from jarvis.agents import leadfinder
+
+    return _section(leadfinder.board)
+
+
 @router.get("/api/charts/data", dependencies=[Depends(console_api)])
 def charts_data() -> dict[str, Any]:
     from jarvis.agents import assistant

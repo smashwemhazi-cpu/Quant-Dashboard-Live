@@ -649,6 +649,71 @@ def stats_text(days: int = 90, now: datetime | None = None) -> str:
     return "\n".join(L)
 
 
+def contact_route(r: dict[str, Any]) -> str:
+    """How to reach this lead, in plain words. DONNA only sends after !leads send N and !leads confirm N."""
+    url = r.get("url") or ""
+    if telegram_handle(r):
+        return f"Telegram @{telegram_handle(r)}: DONNA can send your approved first message (!leads send {r['id']})"
+    if r["source"] in ("telegram", "telegram-group") or "t.me/" in url:
+        return "Telegram group/channel: open the link and message the admin yourself (groups can't be messaged by DONNA)"
+    if r["source"] == "youtube" or "youtube.com" in url:
+        return "YouTube: open the channel > About > 'View email address', or the links in its description"
+    if r["source"] == "linkedin" or "linkedin.com" in url:
+        return "LinkedIn: open the page and send a connection request or InMail yourself"
+    if url:
+        return "Website: open it and use its Contact page or listed email / WhatsApp"
+    return "No link saved: !leads add <link> to attach one"
+
+
+def counts() -> dict[str, Any]:
+    """How many leads DONNA holds, by step, plus which search sources are on (for the daily messages)."""
+    with _db() as db:
+        by = dict(db.execute("SELECT status, COUNT(*) FROM lead_prospects GROUP BY status").fetchall())
+        week = db.execute("SELECT COUNT(*) FROM lead_prospects WHERE first_seen >= ?",
+                          (_now(datetime.now(timezone.utc) - timedelta(days=7)),)).fetchone()[0]
+    src = sources()
+    return {"by_status": by, "active": sum(by.get(k, 0) for k in ACTIVE), "new_7d": week,
+            "sources_on": [k for k, v in src.items() if v.startswith("on")],
+            "sources_off": {k: v for k, v in src.items() if v.startswith("off")}, "countries": radar.permitted()}
+
+
+def summary_line() -> str:
+    """One line for the morning dispatch / wrap: where leads are and why there may be none."""
+    try:
+        c = counts()
+    except sqlite3.Error as e:
+        return f"Lead Finder: NO DATA ({type(e).__name__})"
+    if not c["countries"]:
+        return "Lead Finder: no countries cleared for marketing yet (!radar countries ZA,MU,KE)"
+    by = c["by_status"]
+    head = (f"Lead Finder: {c['active']} open leads ({by.get('new', 0)} new, {by.get('approved', 0)} approved, "
+            f"{by.get('contacted', 0)} contacted), {c['new_7d']} found this week. See them: !leads or Charts > Leads")
+    if c["sources_off"]:
+        head += ". Search sources off: " + "; ".join(f"{k} ({v.removeprefix('off - ')})" for k, v in c["sources_off"].items())
+    return head
+
+
+def board(limit: int = 60) -> dict[str, Any]:
+    """The Leads tab: every open lead with its link, score, quality verdict and how to contact it."""
+    from jarvis.agents import kpi
+
+    now = datetime.now(timezone.utc)
+    with _db() as db:
+        rows = [dict(r) for r in db.execute(
+            "SELECT * FROM lead_prospects WHERE status IN ('new','approved','contacted','replied','meeting') "
+            "ORDER BY CASE status WHEN 'meeting' THEN 0 WHEN 'replied' THEN 1 WHEN 'contacted' THEN 2 "
+            "WHEN 'approved' THEN 3 ELSE 4 END, score DESC LIMIT ?", (limit,))]
+    leads = []
+    for r in rows:
+        q, _, bad = kpi.qualify(r, now)
+        leads.append({"id": r["id"], "name": r["name"], "kind": r["kind"], "country": r["country"],
+                      "source": SOURCE_TAG.get(r["source"], r["source"]), "url": r["url"], "score": r["score"],
+                      "status": r["status"], "audience": r["audience"], "active": _ago(r.get("last_active"), now),
+                      "about": (r.get("about") or "")[:160], "flags": r.get("flags") or "",
+                      "qualified": q, "why_not": "; ".join(bad[:2]), "contact": contact_route(r)})
+    return {"leads": leads, "counts": counts(), "sources": sources(), "summary": summary_line()}
+
+
 def command(cmd: str, rest: str) -> str | None:
     if cmd == "!crm":
         from jarvis.agents import growth

@@ -64,7 +64,8 @@ DEDUPE_HOURS = float(os.getenv("JARVIS_ALERT_DEDUPE_HOURS", "24"))
 HOURS = os.getenv("JARVIS_ALERT_HOURS", "07:00-21:00")
 LOCAL_TZ = ZoneInfo(os.getenv("JARVIS_LOCAL_TZ", "UTC"))
 REGULATOR = re.compile(os.getenv("JARVIS_REGULATOR_DOMAINS", r"fscmauritius\.org|fsc\.mu|\.gov\b|fiu\.mu|"
-                                 r"fca\.org\.uk|esma\.europa\.eu|regulator"), re.I)
+                                 r"fca\.org\.uk|esma\.europa\.eu|fsca\.co\.za|cysec|asic\.gov|dfsa\.ae|vfsc\.vu|"
+                                 r"fic\.gov|fscs?\.gov|regulator"), re.I)
 
 
 def _db() -> sqlite3.Connection:
