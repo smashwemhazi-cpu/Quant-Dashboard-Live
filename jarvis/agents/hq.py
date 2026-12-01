@@ -81,6 +81,16 @@ DUTIES: list[dict[str, Any]] = [
      "jobs": [],
      "commands": "chat in #donna, !dump !think !idea !ideas !remember !memory !week",
      "proof": "Every decision you make in chat becomes a task; every idea lands on the board."},
+    {"key": "build", "name": "Build the institution with you",
+     "promise": "Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own "
+                "data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, "
+                "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
+                "pillars of the institution and reviews it all with you weekly, monthly and quarterly.",
+     "agents": ["house"],
+     "jobs": ["house"],
+     "commands": "!house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
+     "proof": "A review every Friday, monthly and quarterly; every rule in force checked daily; the institution "
+              "score rises as systems get owners, rules and a clean record."},
     {"key": "self", "name": "Keep herself honest and running",
      "promise": "Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are "
                 "emailed if she goes offline, backs herself up nightly, and tells you plainly what is "

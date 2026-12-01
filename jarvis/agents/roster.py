@@ -110,6 +110,10 @@ ROSTER: dict[str, dict[str, Any]] = {
     "pipeline": {"does": "Deal pipeline health and stale deals.", "jobs": ["pipeline"],
                  "next": "Now runs on the lead-finder pipeline and your Decide taps (!owndata); CRM deals with Syntellicore.",
                  "needs": "Syntellicore access"},
+    # ---- Build the institution with you
+    "house": {"does": "The firm's operating system: house rules she proposes and checks, habits, the growth & "
+                      "investment plan, the decision log, the systems register and the institution score.",
+              "jobs": ["house"], "next": "Working. Proposals on the Decide list; reviews Friday, monthly, quarterly (!house)."},
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},

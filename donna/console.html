@@ -145,6 +145,7 @@
 
 <section class="col">
   <div class="panel"><h2>Decide</h2><ul id="decide"><li class="empty">Loading…</li></ul></div>
+  <div class="panel"><h2>The house <button type="button" class="link" id="house-more" title="Institution score, rules, habits, plan, decisions">details</button></h2><ul id="house"><li class="empty">Loading…</li></ul></div>
   <div class="panel"><h2>Tasks</h2><ul id="tasks"><li class="empty">Loading…</li></ul></div>
   <div class="panel"><h2>Risk &amp; compliance</h2><ul id="risk"><li class="empty">Loading…</li></ul></div>
 </section>
@@ -202,6 +203,11 @@
       const openMsgs = new Set([...$("decide").querySelectorAll("details[open]")].map((d) => d.dataset.id));
       list($("decide"), s.decide, (i) => `<li><span class="tag ${i.late ? "high" : "medium"}">${esc(i.kind)}</span>${esc(i.title)}<div class="hint">${esc(i.detail)}</div>${i.message ? `<details class="leadmsg" data-id="${esc(i.id)}"><summary>Show message</summary><div class="hint">${esc(i.how || "")}</div><div class="draft">${esc(i.message)}</div><button type="button" data-copy="${esc(i.message)}">Copy message</button></details>` : ""}<div class="btns"><button type="button" class="yes" data-decide="${esc(i.id)} yes">${esc(i.yes)}</button><button type="button" data-decide="${esc(i.id)} no">${esc(i.no)}</button><button type="button" data-decide="${esc(i.id)} later">Later</button></div></li>`, "Nothing to decide. 🎉");
       $("decide").querySelectorAll("details.leadmsg").forEach((d) => { if (openMsgs.has(d.dataset.id)) d.open = true; });
+      const h = s.house || {};
+      $("house").innerHTML = h.error ? `<li class="empty">${esc(h.error)}</li>` : [
+        `<li><b>Institution ${Number(h.score) || 0}/100</b> <span class="hint">${esc((h.pillars || []).map((p) => p.name + " " + "●".repeat(p.level) + "○".repeat(4 - p.level)).join(" · "))}</span></li>`,
+        ...(h.habits || []).map((x) => `<li><span class="what">${esc(x.name)} <span class="hint">${x.done}/${x.target} this week${x.streak ? " · streak " + x.streak : ""}${x.auto ? " · auto" : ""}</span></span>${!x.auto && !x.today ? `<button type="button" class="done" data-habit="${Number(x.id)}" title="Done today">✓</button>` : x.today ? `<span class="hint">✓ today</span>` : ""}</li>`),
+        h.next ? `<li class="hint">Next: ${esc(h.next)}</li>` : ""].join("");
       const m = s.mail || {};
       const mail = m.error ? m : [].concat(
         (m.urgent || []).map((x) => ({ cls: "high", t: x.subject, d: x.summary, ref: x.ref })),
@@ -510,6 +516,12 @@
     const o = e.target.closest("[data-open]");
     if (o) say(o.dataset.open);
   });
+  // the house panel: tick a habit for today (the same as typing !habit done 3); details opens the overview
+  $("house").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-habit]");
+    if (b) { b.disabled = true; say("!habit done " + b.dataset.habit); }
+  });
+  $("house-more").addEventListener("click", () => say("!house"));
   // the Decide panel: one tap answers (the same as typing !decide c12 yes)
   $("decide").addEventListener("click", (e) => {
     const c = e.target.closest("[data-copy]");
