@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Locks the server door, safely. Run it yourself, as root, when you choose:
+#   vertex1-harden              step 1: fail2ban (blocks an address after 6 wrong logins in 10 minutes, for
+#                               30 minutes) and automatic security updates. Your password login is unchanged.
+#   vertex1-harden --status     what is on and what isn't
+#   vertex1-harden --keys-only  step 2 (optional): switch off password logins, so only your PC's own key gets
+#                               in. It REFUSES unless your PC already logs in with a full key (not the console
+#                               key), so you can't lock yourself out. Undo: vertex1-harden --passwords-on
+# If ever locked out anyway: DigitalOcean > your droplet > Access > Recovery / Droplet Console still works.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
+MODE=${1:-}
+AUTH=/root/.ssh/authorized_keys
+DROP=/etc/ssh/sshd_config.d/90-vertex1.conf
+JAIL=/etc/fail2ban/jail.d/vertex1.conf
+
+full_keys() {   # root keys that can open a shell (the DONNA console key is restricted and doesn't count)
+  [ -f "$AUTH" ] || { echo 0; return; }
+  grep -E '^(ssh-|ecdsa-|sk-)' "$AUTH" | grep -vc 'donna-console' || true
+}
+status() {
+  echo "fail2ban:          $(systemctl is-active fail2ban 2>/dev/null || echo 'not installed')"
+  echo "security updates:  $(systemctl is-enabled unattended-upgrades 2>/dev/null || echo 'not installed')"
+  echo "password logins:   $(sshd -T 2>/dev/null | awk '/^passwordauthentication/{print $2}')"
+  echo "full login keys:   $(full_keys)"
+}
+reload_ssh() {
+  sshd -t || { echo "SSH settings check failed - undoing."; rm -f "$DROP"; exit 1; }
+  systemctl reload ssh 2>/dev/null || systemctl reload sshd
+}
+
+case "$MODE" in
+  --status) status; exit 0 ;;
+  --keys-only)
+    if [ "$(full_keys)" -lt 1 ]; then
+      cat <<'EOF'
+Not changed: no full login key for root yet, so switching off passwords would lock you out.
+First, on your Windows PC (Command Prompt):
+  ssh-keygen -t ed25519            (press Enter three times)
+  type %USERPROFILE%\.ssh\id_ed25519.pub | ssh root@178.62.67.163 "cat >> /root/.ssh/authorized_keys"
+Then check `ssh root@178.62.67.163` logs in WITHOUT asking for a password, and run vertex1-harden --keys-only again.
+EOF
+      exit 2
+    fi
+    install -d -m 755 /etc/ssh/sshd_config.d
+    printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > "$DROP"
+    reload_ssh
+    echo "Done: password logins are off; your key (and the DONNA console key) still work."
+    echo "Keep this window open and test a NEW login from your PC now. If it fails: vertex1-harden --passwords-on"
+    exit 0 ;;
+  --passwords-on)
+    rm -f "$DROP"; reload_ssh; echo "Password logins are back on."; exit 0 ;;
+  "") ;;
+  *) echo "Usage: vertex1-harden [--status | --keys-only | --passwords-on]"; exit 1 ;;
+esac
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq fail2ban unattended-upgrades >/dev/null
+install -d -m 755 /etc/fail2ban/jail.d
+cat > "$JAIL" <<'EOF'
+# DONNA server: block an address after 6 wrong SSH logins within 10 minutes, for 30 minutes.
+[sshd]
+enabled = true
+maxretry = 6
+findtime = 10m
+bantime = 30m
+EOF
+systemctl enable -q --now fail2ban
+systemctl restart fail2ban
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
+  > /etc/apt/apt.conf.d/20auto-upgrades
+systemctl enable -q --now unattended-upgrades 2>/dev/null || true
+echo "Done: fail2ban and automatic security updates are on. Your password login works as before."
+echo "If you mistype your password 6 times, wait 30 minutes (or use the DigitalOcean console)."
+status

@@ -116,6 +116,12 @@ def text(today: date | None = None) -> str:
     moves = first_moves(f)
     if moves:
         L += ["Start next week with:"] + [f" {n}. {m}" for n, m in enumerate(moves, 1)]
+    try:   # DONNA reviews her own week too
+        from jarvis.agents import selfcare
+
+        L += [""] + selfcare.week_lines()
+    except Exception:  # noqa: BLE001 - the weekly message must still go out
+        pass
     L.append("The full page with charts: !weekly (PDF)")
     return "\n".join(L)
 
@@ -330,14 +336,21 @@ class WeeklyAgent(Agent):
             from donna.channels import send_discord_file, send_telegram_file
             from jarvis.agents.personal import PERSONAL_TARGETS
 
+            cap = "Your week on one page."
+            try:   # and DONNA's review of her own week, as the message under the PDF
+                from jarvis.agents import selfcare
+
+                cap = (cap + "\n\n" + "\n".join(selfcare.week_lines()))[:1800]
+            except Exception:  # noqa: BLE001
+                pass
             out = {}
             for t in PERSONAL_TARGETS:
                 kind, _, arg = t.partition(":")
                 try:
                     if kind == "discord":
-                        out[t] = send_discord_file(pdf, filename(today), "Your week on one page.", webhook=arg)
+                        out[t] = send_discord_file(pdf, filename(today), cap, webhook=arg)
                     elif kind == "telegram":
-                        out[t] = send_telegram_file(arg, pdf, filename(today), "Your week on one page.")
+                        out[t] = send_telegram_file(arg, pdf, filename(today), cap)
                 except Exception as e:  # noqa: BLE001 - one dead channel must not stop the other
                     out[t] = f"ERROR {type(e).__name__}"
             res["delivery"] = out
