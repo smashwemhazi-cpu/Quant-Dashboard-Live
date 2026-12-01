@@ -157,8 +157,45 @@ def items() -> list[dict[str, Any]]:
                             "message": leadfinder.draft_body(r), "how": leadfinder.contact_route(r)})
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "leads", "error": str(e)[:200]})
+    try:
+        p = campaign_proposal()
+        if p:
+            out.append(p)
+    except Exception as e:  # noqa: BLE001
+        audit.log("decide", "source_error", {"source": "campaigns", "error": str(e)[:200]})
     hidden = _snoozed()
     return [i for i in out if i["id"] not in hidden][:LIMIT]
+
+
+CAMPAIGN_GAP_DAYS = int(os.getenv("DONNA_CAMPAIGN_GAP_DAYS", "21"))   # one proposal per country per 3 weeks
+CAMPAIGN_MIN_LEADS = int(os.getenv("DONNA_CAMPAIGN_MIN_LEADS", "3"))
+
+
+def campaign_proposal(now: datetime | None = None) -> dict[str, Any] | None:
+    """The growth team proposes its own campaign: the cleared country where the lead finder found the most new
+    prospects in 14 days, if it had no campaign (or a 'no') in the last 3 weeks. Yes builds the drafts only."""
+    from jarvis.agents import campaigns, leadfinder, radar
+
+    now = now or _now()
+    since = (now - timedelta(days=CAMPAIGN_GAP_DAYS)).isoformat(timespec="seconds")
+    with campaigns._db() as c:
+        recent = {r[0] for r in c.execute("SELECT country FROM campaigns WHERE created >= ?", (since,))}
+    with _db() as c:
+        recent |= {r[0][2:] for r in c.execute("SELECT item FROM decide_log WHERE kind = 'campaign' AND ts >= ?",
+                                                (since,))}
+    with leadfinder._db() as c:
+        new = dict(c.execute("SELECT country, COUNT(*) FROM lead_prospects WHERE first_seen >= ? AND COALESCE(flags, '') = '' "
+                             "GROUP BY country", (leadfinder._now(now - timedelta(days=14)),)).fetchall())
+    best = sorted(((n, code) for code, n in new.items() if code in radar.permitted() and code not in recent
+                   and n >= CAMPAIGN_MIN_LEADS), reverse=True)
+    if not best:
+        return None
+    n, code = best[0]
+    return {"id": f"g:{code}", "kind": "campaign",
+            "title": f"Growth proposes: IB campaign in {radar.COUNTRIES[code][0]}",
+            "detail": f"{n} new prospects there in 14 days. Yes builds the 2-week plan, outreach message, follow-up "
+                      f"and posts as drafts (nothing is posted or sent).", "yes": "Build it", "no": "Not now"}
+
 
 
 # ------------------------------------------------------------------ acting on a choice
@@ -180,7 +217,18 @@ def decide(item: str, choice: str) -> str:
     item = item.strip().lstrip("#")
     if not choice:
         return "Say yes, no or later: !decide c12 yes"
-    kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead"}.get(item[:1], "")
+    kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign"}.get(item[:1], "")
+    if kind == "campaign":
+        code = item[2:].upper()
+        if choice == "later":
+            _snooze(item)
+            return "I'll ask again tomorrow."
+        _log(f"g:{code}", kind, choice, country=code)
+        if choice == "no":
+            return "OK, no campaign there for now. I won't propose it again for 3 weeks."
+        from jarvis.agents import campaigns
+
+        return campaigns.text(campaigns.build(code, "ib"))
     if kind == "rule":
         rule = item[2:].lower()
         if choice == "later":
@@ -298,7 +346,7 @@ def morning_lines() -> list[str]:
     for i in its:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"rule": "habit to confirm", "complaint": "complaint to confirm", "email": "email", "task": "overdue task",
-             "lead": "lead"}
+             "lead": "lead", "campaign": "campaign proposal"}
     return [f"DECIDE - {len(its)} quick decisions (console Decide panel, or !decide)",
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 

@@ -5,6 +5,12 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · DONNA can message channel admins, and Growth proposes its own campaigns
+
+**What was done:**
+- **Channel admins:** many Telegram channels name their admin in the description ("Contact admin: @name"). DONNA now picks that handle up, and bots are skipped. For those leads, `!leads send N` shows the exact message, and the lead-finder account only sends it after you confirm with `!leads confirm N`. The other limits still apply: one message per person, 10 a day, and spaced minutes apart.
+- **Campaign proposals:** the Growth team now proposes a campaign on the Decide list by itself. It picks the cleared country where the lead finder found the most new prospects in 14 days. **Build it** makes the 2-week plan, outreach message, follow-up and posts as drafts, with nothing posted or sent. **Not now** stops it asking about that country for 3 weeks.
+
 ## 2026-12-01 · Read the lead message before you approve
 
 **What was done:** each lead on the Decide list now has **Show message**. It opens the exact first message DONNA would use, how to reach that lead, and a **Copy message** button. `!leads messages` (or `!leads today messages`) shows today's three leads with their messages, and `!decide` points to it. Reading a message changes nothing: the lead stays "new", and nothing is sent.
