@@ -5,6 +5,28 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Audit, part 1: honest reports, less noise, the 1.618 check
+
+**What was done**
+- Daily wrap: the prediction track record now names a market only when its record beats a coin flip by more than luck
+  (20+ calls, a proper luck test). Tonight none did (best BTCUSD 65% of 26, which a coin does about 8% of the time), so it
+  is one line. The morning dispatch only makes a call where the model has proven skill.
+- News: a headline needs a real market term (Fed, CPI, jobs, oil, gold, BTC, yields...) to get in; wage disputes,
+  "analysts say" and small-cap stories count against it. With nothing qualifying the report says "nothing market-moving".
+- The empty "Business (back office)" box is gone (a layout bug); its missing reports stay in the "Not connected yet" line.
+- Updates no longer post one message each in #track-b-personal: the morning digest's SYSTEM line lists them in one line.
+  Failed or rolled-back updates still ping straight away. DONNA_UPDATE_PINGS=1 brings back the old way.
+- `!edge` has a new "THE 1.618 CHECK": win size vs loss size, money won vs lost, worst loss vs average loss, each against
+  1.618, and only counted after 30+ trades. Shown, not enforced.
+
+**Why:** SH asked for a full map of the system and to trim what doesn't give value back; then for DONNA to run on the
+law of averages and a 1.618 ratio. Audit doc: https://claude.ai/artifact/3e9upYU63pV2zeH6shNwCo
+
+**What you'll notice:** shorter, honest wraps; quieter #track-b-personal.
+
+**Recommendations:** the trim list in the audit doc (11 items) waits for SH's approval. The golden ratio is used as a
+design target for wins vs losses, never as a price forecast.
+
 ## 2026-12-01 · The situation room: DONNA as first lieutenant, eyes on every front
 
 **What was done:** DONNA now keeps a situation room. Every 30 minutes she looks at seven fronts: money & risk,
