@@ -186,6 +186,9 @@ def team_text() -> str:
     names = [t.name for t in all_tools()]
     rec = record()
     duties = _duties()
+    from jarvis.core import depth
+
+    lv = depth.levels()
     L = ["DONNA'S TEAM (last 7 days)", f"DONNA leads. Each chat message goes to the team lead it's about, with only "
          f"that team's tools ({len(names)} tools in all). No clear team = the whole team answers.", ""]
     for k, lead in LEADS.items():
@@ -194,9 +197,9 @@ def team_text() -> str:
         r = rec[k]
         passed = f", passed up {r['handoff']}" if r["handoff"] else ""
         L.append(f"- {lead['lead']} ({d.get('name', k)}): {len(team_tools(k, names))} tools, agents "
-                 f"{', '.join(agents)}. Took {r['asked']} question(s){passed}.")
+                 f"{', '.join(agents)}. Thinks at {lv.get(k, 'standard')}. Took {r['asked']} question(s){passed}.")
     L += ["", f"Whole team answered {rec['all']['asked']} question(s).",
-          "See where a message would go: !team why <your question>"]
+          "See where a message would go: !team why <your question>. Levels of thinking: !depth"]
     return "\n".join(L)
 
 

@@ -267,12 +267,14 @@ def job_daily_wrap() -> None:
 
 
 def job_morning_brief() -> None:
+    from jarvis.core import depth
     from jarvis.core.brain import Brain
 
     brief = Brain().ask([{"role": "user", "content":
         "Morning brief: dealing desk report (LP slippage episodes, toxic traders, exposure), "
         "market regime + macro, execution issues overnight, top 5 at-risk clients, "
-        "stale deals over 14 days, my overdue tasks. Max 250 words, bullets."}], user="scheduler")
+        "stale deals over 14 days, my overdue tasks. Max 250 words, bullets."}], user="scheduler",
+        level=depth.pick(["brief"])["level"], jobs=["brief"])
     notify("morning_brief", brief)
 
 

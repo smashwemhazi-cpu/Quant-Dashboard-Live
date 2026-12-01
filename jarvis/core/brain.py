@@ -55,8 +55,14 @@ class Brain:
 
     def ask(self, messages: list[dict[str, Any]], user: str = "user", allow_writes: bool = False,
             on_step: Callable[[str], None] | None = None, system: str | None = None,
-            only: list[str] | None = None) -> str:
-        """`only`: tool names to offer (a team lead's tools); None offers every tool."""
+            only: list[str] | None = None, level: str | None = None, jobs: list[str] | None = None) -> str:
+        """`only`: tool names to offer (a team lead's tools); None offers every tool.
+        `level`: how hard to think (depth.LEVELS: quick/standard/deep/deepest); None = settings.effort.
+        `jobs`: who is answering, for the !depth record of what thinking cost."""
+        from jarvis.core import depth
+
+        effort = depth.LEVELS.get(level or "", settings.effort)
+        used = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
         audit.log(user, "ask", {"prompt": messages[-1]["content"] if messages else ""})
         specs = all_tools()
         if only is not None:
@@ -71,13 +77,19 @@ class Brain:
                 tools=tools,
                 messages=messages,
                 max_iterations=settings.max_tool_turns,
-                output_config={"effort": settings.effort},
+                output_config={"effort": effort},
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
             final = None
             for msg in runner:
                 final = msg
+                u = getattr(msg, "usage", None)
+                if u is not None:
+                    used["input"] += getattr(u, "input_tokens", 0) or 0
+                    used["output"] += getattr(u, "output_tokens", 0) or 0
+                    used["cache_read"] += getattr(u, "cache_read_input_tokens", 0) or 0
+                    used["cache_write"] += getattr(u, "cache_creation_input_tokens", 0) or 0
                 if on_step:
                     for b in msg.content:
                         if b.type == "tool_use":
@@ -92,7 +104,9 @@ class Brain:
             if "credit balance" in str(e.message):
                 return NO_CREDIT
             return f"Claude API error {e.status_code}: {str(e.message)[:200]}"
-
+        finally:
+            if used["input"] or used["output"]:
+                depth.log_use(jobs or [], level or next((k for k, v in depth.LEVELS.items() if v == effort), effort), used)
         if final is None:
             return "No response."
         if final.stop_reason == "refusal":
