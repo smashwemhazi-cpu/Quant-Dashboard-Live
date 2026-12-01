@@ -13,7 +13,7 @@ def _bridge(monkeypatch, answers):
 
 
 def _seen(c, msg_id, received, domain, subject, needs_reply, category="client"):
-    c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
+    c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, needs_reply, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
               (msg_id, received, domain, subject, category, "medium", "x", needs_reply,
                datetime.now(timezone.utc).isoformat()))
 

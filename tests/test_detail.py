@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 
 def _seen(c, msg_id, domain, subject, category, urgency, summary, needs_reply):
-    c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
+    c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, needs_reply, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
               (msg_id, "2026-11-06T09:00:00+00:00", domain, subject, category, urgency, summary, needs_reply,
                datetime.now(timezone.utc).isoformat()))
 

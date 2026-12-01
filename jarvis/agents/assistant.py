@@ -81,6 +81,20 @@ def _db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS email_seen (msg_id TEXT PRIMARY KEY, received TEXT, sender_domain TEXT,
             subject TEXT, category TEXT, urgency TEXT, summary TEXT, needs_reply INTEGER, processed_at TEXT);
     """)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(email_seen)")}
+    for col, decl in (("opened", "INTEGER DEFAULT 0"), ("handled_at", "TEXT"), ("handled_why", "TEXT")):
+        if col not in cols:   # one state per email: opened by you, and handled (task done, answered, dismissed)
+            c.execute(f"ALTER TABLE email_seen ADD COLUMN {col} {decl}")
+    if "handled_at" not in cols:   # first run after the upgrade: tasks you already ticked clear their emails now
+        done = {thread_subject(str(t[0] or "").removeprefix("From email: "))
+                for t in c.execute("SELECT detail FROM tasks WHERE status = 'done' AND source = 'email'")}
+        replied = {r[0] for r in c.execute("SELECT msg_id FROM email_replied")} if c.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'email_replied'").fetchone() else set()
+        for rowid, msg_id, subject in c.execute("SELECT rowid, msg_id, subject FROM email_seen").fetchall():
+            if msg_id in replied or (thread_subject(subject) in done and thread_subject(subject)):
+                c.execute("UPDATE email_seen SET handled_at = ?, handled_why = 'closed before the upgrade', "
+                          "needs_reply = 0 WHERE rowid = ?", (_now(), rowid))
+        c.commit()
     return c
 
 
@@ -108,10 +122,16 @@ def list_tasks(include_done: bool = False) -> list[dict[str, Any]]:
 
 
 def reopen_task(task_id: int) -> bool:
-    """Undo a tick: put a task marked done back on the list."""
+    """Undo a tick: put a task marked done back on the list (and its email back in the inbox)."""
     with _db() as c:
-        return c.execute("UPDATE tasks SET status = 'open', done_at = NULL WHERE id = ? AND status = 'done'",
-                         (task_id,)).rowcount == 1
+        ok = c.execute("UPDATE tasks SET status = 'open', done_at = NULL WHERE id = ? AND status = 'done'",
+                       (task_id,)).rowcount == 1
+        if ok:
+            t = c.execute("SELECT source_ref FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if t and t[0]:
+                c.execute("UPDATE email_seen SET handled_at = NULL, handled_why = NULL, needs_reply = 1 WHERE msg_id = ?",
+                          (t[0],))
+        return ok
 
 
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -230,9 +250,68 @@ def tidy_tasks() -> str:
 
 
 def complete_task(task_id: int) -> bool:
+    """Tick a task done. If it came from an email, that email's whole conversation is handled too: it leaves the
+    inbox panel, replies owed and !waiting, and its alert stops repeating."""
     with _db() as c:
-        return c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ? AND status = 'open'",
-                         (_now(), task_id)).rowcount == 1
+        ok = c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ? AND status = 'open'",
+                       (_now(), task_id)).rowcount == 1
+        if ok:
+            t = c.execute("SELECT source, detail FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if t and t["source"] == "email":
+                close_thread(str(t["detail"] or "").removeprefix("From email: "), f"task {task_id} done", conn=c)
+        return ok
+
+
+def thread_alert_key(subject: str) -> str:
+    """The alert key for an email conversation: one ping per thread, and closing the thread silences it."""
+    import hashlib
+
+    return hashlib.sha1(f"email|{thread_subject(subject)}".encode()).hexdigest()[:16]
+
+
+def close_thread(subject: str, why: str, conn: sqlite3.Connection | None = None, close_tasks: bool = True,
+                 only_reply_tasks: bool = False) -> dict[str, int]:
+    """Mark every email in this conversation handled, everywhere at once: inbox panel, replies owed, !waiting,
+    open email tasks (all of them, or only 'Reply:' ones) and its repeating alert. Returns what changed."""
+    key = thread_subject(subject)
+    if not key:
+        return {"emails": 0, "tasks": 0, "alerts": 0}
+    out = {"emails": 0, "tasks": 0, "alerts": 0}
+    with (conn or _db()) as c:
+        rows = [r for r in c.execute("SELECT rowid, subject FROM email_seen WHERE handled_at IS NULL OR needs_reply = 1")
+                if thread_subject(r[1]) == key]
+        for r in rows:
+            c.execute("UPDATE email_seen SET handled_at = COALESCE(handled_at, ?), handled_why = COALESCE(handled_why, ?), "
+                      "needs_reply = 0 WHERE rowid = ?", (_now(), why[:60], r[0]))
+        out["emails"] = len(rows)
+        if close_tasks:
+            for t in c.execute("SELECT id, title, detail FROM tasks WHERE status = 'open' AND source = 'email'").fetchall():
+                if thread_subject(str(t[2] or "").removeprefix("From email: ")) == key and (
+                        not only_reply_tasks or str(t[1]).startswith("Reply")):
+                    c.execute("UPDATE tasks SET status = 'done', done_at = ? WHERE id = ?", (_now(), t[0]))
+                    out["tasks"] += 1
+    try:
+        from jarvis.agents import alerts
+
+        with alerts._db() as a:
+            out["alerts"] = a.execute("UPDATE alerts SET status = 'acked' WHERE key = ? AND status IN ('sent', 'held')",
+                                      (thread_alert_key(subject),)).rowcount
+    except sqlite3.Error:
+        pass
+    return out
+
+
+def handle_email(ref: int) -> str:
+    """!handled E14: you dealt with this email (or it needs nothing). Its conversation is cleared everywhere."""
+    with _db() as c:
+        row = c.execute("SELECT subject FROM email_seen WHERE rowid = ?", (ref,)).fetchone()
+        if not row:
+            return f"No email E{ref}."
+        r = close_thread(row[0], "you marked it handled", conn=c)
+    bits = [f"{r['emails']} email{'s' if r['emails'] != 1 else ''}"] + (
+        [f"{r['tasks']} task{'s' if r['tasks'] != 1 else ''}"] if r["tasks"] else []) + (
+        ["its alert"] if r["alerts"] else [])
+    return f"Done: E{ref} \"{row[0][:70]}\" is handled. Cleared {', '.join(bits)}."
 
 
 # ------------------------------------------------------------------ inbox
@@ -477,9 +556,14 @@ def _bridge_mail(c: sqlite3.Connection, max_messages: int) -> Iterator[dict[str,
     me = str(r.get("me") or "")                     # bridge v8 and later: your address, plus To / Cc per email
     for m in r.get("messages", []):
         raw_id = str(m.get("id") or "").strip()
+        if raw_id and m.get("unread") is False:   # you opened it (here, on your phone, anywhere): no longer "unread"
+            c.execute("UPDATE email_seen SET opened = 1 WHERE msg_id = ? AND opened = 0", (raw_id,))
         if raw_id and m.get("answered"):  # you replied after DONNA sorted it: it no longer counts as a reply owed
+            was = c.execute("SELECT 1 FROM email_seen WHERE msg_id = ? AND handled_at IS NULL", (raw_id,)).fetchone()
             c.execute("UPDATE email_seen SET needs_reply = 0 WHERE msg_id = ? AND needs_reply = 1", (raw_id,))
             c.execute("INSERT OR IGNORE INTO email_replied VALUES (?, ?)", (raw_id, _now()))   # for reply times
+            if was:   # your reply closes the conversation everywhere, and ticks its "Reply:" task
+                close_thread(str(m.get("subject", "")), "you replied", conn=c, only_reply_tasks=True)
         if raw_id and not c.execute("SELECT 1 FROM email_seen WHERE msg_id = ?", (raw_id,)).fetchone():
             # read mail counts too: an email you opened on your phone still gets its tasks and stays owed until
             # you answer it. Only one you've already answered is "handled". Opened mail never pings you.
@@ -524,10 +608,22 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                         r["category"] != "regulator" and looks_bulk(subject, body, m["from"])):
                     r["needs_reply"], r["tasks"] = False, []   # promos and mailing lists never wait on you
                 r = apply_addressing(r, who, subject)
-                c.execute("INSERT INTO email_seen VALUES (?,?,?,?,?,?,?,?,?)",
+                c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, "
+                          "summary, needs_reply, processed_at, opened, handled_at, handled_why) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                           (m["id"], m["received"], domain, subject[:300], r["category"], r["urgency"],
-                           r["summary"][:500], int(r["needs_reply"]), _now()))
+                           r["summary"][:500], int(r["needs_reply"]), _now(), int(bool(m.get("opened"))),
+                           _now() if (m.get("answered") or r.get("fyi")) else None,
+                           "answered" if m.get("answered") else r.get("fyi")))
                 thread = thread_subject(subject)
+                if thread and r["tasks"] and not who.get("asks_me") and who.get("greeting") != "me":
+                    week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+                    closed = [t for t in c.execute("SELECT detail FROM tasks WHERE status = 'done' AND source = 'email' "
+                                                   "AND done_at >= ?", (week,))
+                              if thread_subject(str(t[0] or "").removeprefix("From email: ")) == thread]
+                    if closed:   # you closed this conversation in the last week; a new reply only matters if it asks you
+                        r["tasks"], r["needs_reply"], r["urgency"], r["fyi"] = [], False, "low", "closed-thread"
+                        r["summary"] = "[FYI, a conversation you already closed] " + str(r["summary"])
                 open_same = [dict(t) for t in c.execute(
                     "SELECT id, detail FROM tasks WHERE status = 'open' AND source = 'email'")] if thread else []
                 same = next((t["id"] for t in open_same
@@ -703,12 +799,101 @@ def email_detail(ref: int, full: bool = True) -> str:
 
 
 def inbox_status(hours: int = 24) -> dict[str, Any]:
+    """What still needs you, one line per conversation (the newest email of each):
+    high = urgent and not yet opened; needs_reply = asks you something, not answered or handled (last 7 days).
+    Anything handled (task done, you replied, !handled, FYI) is left out everywhere."""
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     with _db() as c:
-        rows = [dict(r) for r in c.execute("SELECT rowid AS ref, * FROM email_seen WHERE processed_at >= ? ORDER BY "
-                                           "CASE urgency WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END", (since,))]
-    return {"emails": len(rows), "needs_reply": [r for r in rows if r["needs_reply"]],
-            "high": [r for r in rows if r["urgency"] == "high"]}
+        n = c.execute("SELECT COUNT(*) FROM email_seen WHERE processed_at >= ?", (since,)).fetchone()[0]
+        rows = [dict(r) for r in c.execute("SELECT rowid AS ref, * FROM email_seen WHERE processed_at >= ? AND "
+                                           "handled_at IS NULL ORDER BY received DESC", (week,))]
+    seen: set[str] = set()
+    newest = []
+    for r in rows:   # newest first: keep one per conversation
+        k = thread_subject(r["subject"]) or f"#{r['ref']}"
+        if k not in seen:
+            seen.add(k)
+            newest.append(r)
+    high = [r for r in newest if r["urgency"] == "high" and not r.get("opened") and r["processed_at"] >= since]
+    owed = [r for r in newest if r["needs_reply"] and r not in high]
+    return {"emails": n, "needs_reply": owed, "high": high}
+
+
+# ------------------------------------------------------------------ recall
+def recall(words: str, days: int = 90, limit: int = 12) -> str:
+    """!recall kene zimbabwe: everything DONNA has seen that mentions these words (emails, tasks, what you told her),
+    newest first. Plain search, no Claude credit."""
+    terms = [w for w in re.findall(r"[\w@.-]{2,}", words.lower()) if w not in ("the", "and", "of", "to", "a")]
+    if not terms:
+        return "Usage: !recall <words>   for example: !recall kene zimbabwe"
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    hits: list[tuple[str, str]] = []
+    with _db() as c:
+        for r in c.execute("SELECT rowid, received, sender_domain, subject, summary, handled_why FROM email_seen "
+                           "WHERE received >= ?", (since,)):
+            text = f"{r[3]} {r[4]} {r[2]}".lower()
+            if all(t in text for t in terms):
+                state = f" (handled: {r[5]})" if r[5] else ""
+                hits.append((str(r[1]), f"{str(r[1])[:10]}  E{r[0]} email from {r[2]}: {r[3][:70]}{state}\n"
+                                        f"      {str(r[4]).removeprefix('[rules] ')[:150]}"))
+        for r in c.execute("SELECT id, created, title, status, detail FROM tasks WHERE created >= ?", (since,)):
+            if all(t in f"{r[2]} {r[4]}".lower() for t in terms):
+                hits.append((str(r[1]), f"{str(r[1])[:10]}  task {r[0]} ({r[3]}): {r[2][:90]}"))
+    try:
+        from jarvis.agents import mind
+
+        with mind._db() as m:
+            for r in m.execute("SELECT * FROM memory"):
+                d = dict(r)
+                if all(t in str(d.get("fact", "")).lower() for t in terms):
+                    when = str(d.get("ts") or d.get("created") or "")
+                    hits.append((when, f"{when[:10]}  you told me: {str(d['fact'])[:140]}"))
+    except Exception:  # noqa: BLE001 - memory is optional here
+        pass
+    if not hits:
+        return f"Nothing in the last {days} days mentions: {' '.join(terms)}."
+    hits.sort(key=lambda h: h[0], reverse=True)
+    more = f"\n...and {len(hits) - limit} more. Add a word to narrow it." if len(hits) > limit else ""
+    return f"RECALL: {' '.join(terms)} ({len(hits)} found, newest first)\n" + "\n".join(h[1] for h in hits[:limit]) + more
+
+
+def brief(words: str) -> str:
+    """!brief exante: one request, several agents. Pulls together the next meeting that matches, open tasks,
+    replies still owed, the latest emails and what you told DONNA, then lists the next steps. No Claude credit."""
+    terms = [w for w in re.findall(r"[\w@.-]{2,}", words.lower())]
+    if not terms:
+        return "Usage: !brief <person, firm or topic>   for example: !brief exante"
+    match = lambda text: any(t in (text or "").lower() for t in terms)   # noqa: E731
+    L = [f"BRIEF: {' '.join(terms)}"]
+    steps: list[str] = []
+    cal = calendar_events(days=14)
+    if "error" not in cal:
+        ev = [e for e in cal.get("events", []) if match(e.get("title")) or any(match(g) for g in e.get("guests") or [])]
+        L += ["", "MEETINGS (next 14 days)"] + ([f" {e.get('day') or e['start'][:16].replace('T', ' ')}  {e['title']}"
+                                                + (f" with {', '.join(e.get('guests') or [])[:90]}" if e.get("guests") else "")
+                                                for e in ev[:4]] or [" none"])
+    tasks = [t for t in list_tasks() if match(f"{t['title']} {t['detail']}")]
+    L += ["", "OPEN TASKS"] + ([" " + task_line(t) for t in tasks[:6]] or [" none"])
+    steps += [f"!task {t['id']} to see it, !done {t['id']} when finished" for t in tasks[:2]]
+    ib = inbox_status()
+    owed = [r for r in ib["high"] + ib["needs_reply"] if match(f"{r['subject']} {r['summary']} {r['sender_domain']}")]
+    L += ["", "STILL NEEDS YOU (email)"] + ([f" E{r['ref']} {r['subject'][:80]} ({r['sender_domain']})" for r in owed[:6]]
+                                            or [" nothing"])
+    steps += [f"!email {r['ref']} to read it, !handled {r['ref']} if it's dealt with" for r in owed[:2]]
+    L += ["", recall(" ".join(terms[:1]) if len(terms) == 1 else words, days=45, limit=6)]
+    try:
+        from jarvis.agents import leadfinder
+
+        with leadfinder._db() as db:
+            leads = [dict(r) for r in db.execute("SELECT id, name, status, url FROM lead_prospects")
+                     if match(f"{r['name']} {r['url']}")]
+        if leads:
+            L += ["", "IN THE LEAD FINDER"] + [f" #{x['id']} {x['name']} ({x['status']}) {x['url']}" for x in leads[:4]]
+    except Exception:  # noqa: BLE001
+        pass
+    L += ["", "NEXT STEPS"] + ([f" {i}. {s}" for i, s in enumerate(steps, 1)] or [" Nothing outstanding. You're clear."])
+    return "\n".join(L)
 
 
 # ------------------------------------------------------------------ calendar

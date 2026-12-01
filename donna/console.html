@@ -33,6 +33,8 @@
   .when { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 6px; }
   #tasks li { display: flex; gap: 8px; align-items: flex-start; }
   #tasks li .what { flex: 1; min-width: 0; }
+  #mail li { display: flex; gap: 8px; align-items: flex-start; }
+  #mail li .what { flex: 1; min-width: 0; cursor: pointer; }
   [data-open] { cursor: pointer; }
   [data-open]:hover { color: var(--accent); }
   .msg a { color: var(--accent); }
@@ -195,7 +197,7 @@
       const mail = m.error ? m : [].concat(
         (m.urgent || []).map((x) => ({ cls: "high", t: x.subject, d: x.summary, ref: x.ref })),
         (m.reply || []).map((x) => ({ cls: "medium", t: x.subject, d: "reply needed · " + x.from, ref: x.ref })));
-      list($("mail"), mail, (x) => `<li data-open="!email ${Number(x.ref) || 0}" title="Click to read it and see the next step"><span class="tag ${x.cls}">${x.cls === "high" ? "urgent" : "reply"}</span>${esc(x.t)}<div class="hint">${esc(x.d)}</div></li>`,
+      list($("mail"), mail, (x) => `<li><span class="what" data-open="!email ${Number(x.ref) || 0}" title="Click to read it and see the next step"><span class="tag ${x.cls}">${x.cls === "high" ? "urgent" : "reply"}</span>${esc(x.t)}<div class="hint">${esc(x.d)}</div></span>${Number(x.ref) ? `<button type="button" class="done" data-handled="${Number(x.ref)}" title="Dealt with: clear this conversation everywhere">✓</button>` : ""}</li>`,
         m.connected === false ? "Inbox not connected" : brainOff ? "Email sorting is paused until Claude credit is topped up"
           : `Nothing urgent (${m.analysed_24h || 0} analysed in 24h)`);
       const k = s.kris || {};
@@ -342,7 +344,7 @@
       const r = await api("/api/console/say", { text });
       add("her", r.reply);
       speak(r.reply.replace(/https?:\/\/\S+/g, ""));   // links are for clicking, not reading out
-      if (/^[!#](done|add|tasks|undo|edit)/i.test(text)) refresh();
+      if (/^[!#](done|add|tasks|undo|edit|handled|dismiss|waiting)/i.test(text)) refresh();
     } catch (e) {
       add("her", "I couldn't reach the server: " + e.message);
       setMode("idle");
@@ -501,6 +503,8 @@
   });
   // clicking an email in the inbox panel opens it: what it says, the task from it and the next step
   $("mail").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-handled]");
+    if (b) { b.disabled = true; say("!handled " + b.dataset.handled); return; }
     const o = e.target.closest("[data-open]");
     if (o && !/ 0$/.test(o.dataset.open)) say(o.dataset.open);
   });
