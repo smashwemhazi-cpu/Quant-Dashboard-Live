@@ -35,7 +35,7 @@ DUTIES: list[dict[str, Any]] = [
      "promise": "Knows where everything is and coordinates it: sorts every email (read or not), keeps your task "
                 "list true and your diary, books meetings for your Approve, reminds you before meetings, opens and "
                 "closes each day with one message, and analyses your week every Friday.",
-     "agents": ["assistant", "workflow", "rhythm", "mind", "weekly", "desk", "meetings", "alerts"],
+     "agents": ["assistant", "decide", "workflow", "rhythm", "mind", "weekly", "desk", "meetings", "alerts"],
      "jobs": ["inbox_triage", "morning", "evening", "my_day", "shutdown", "nudges", "midday", "weekly_picture",
               "alert_repeat"],
      "commands": "!desk !today !tasks !task !add !done !draft !waiting !diary !meet !workflow !analysis !weekly "

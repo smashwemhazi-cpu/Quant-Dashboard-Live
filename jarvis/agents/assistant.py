@@ -615,6 +615,13 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                         r["category"] != "regulator" and looks_bulk(subject, body, m["from"])):
                     r["needs_reply"], r["tasks"] = False, []   # promos and mailing lists never wait on you
                 r = apply_addressing(r, who, subject)
+                try:   # a sender you taught DONNA is FYI (Decide list): no tasks, nothing owed
+                    from jarvis.agents import decide
+
+                    if decide.fyi_sender(domain) and not who.get("asks_me"):
+                        r["tasks"], r["needs_reply"], r["urgency"], r["fyi"] = [], False, "low", "learned-fyi"
+                except Exception:  # noqa: BLE001 - learning must never stop triage
+                    pass
                 c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, "
                           "summary, needs_reply, processed_at, opened, handled_at, handled_why) "
                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

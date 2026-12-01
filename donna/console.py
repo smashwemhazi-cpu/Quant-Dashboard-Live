@@ -55,7 +55,7 @@ def _section(fn: Any) -> Any:
 
 
 def state() -> dict[str, Any]:
-    from jarvis.agents import assistant, compliance, rhythm
+    from jarvis.agents import assistant, compliance, decide, rhythm
 
     def calendar() -> Any:
         c = assistant.calendar_events()
@@ -102,7 +102,9 @@ def state() -> dict[str, Any]:
             "tasks": _section(lambda: [{"id": t["id"], "title": t["title"][:90], "priority": t["priority"],
                                         "due": t["due"], "overdue": bool(t["due"] and t["due"] < today)}
                                        for t in assistant.list_tasks()[:12]]),
-            "mail": _section(mail), "kris": _section(kris), "risk": _section(rhythm.risk_lines)}
+            "mail": _section(mail), "kris": _section(kris), "risk": _section(rhythm.risk_lines),
+            "decide": _section(lambda: [{k: i.get(k) for k in ("id", "kind", "title", "detail", "yes", "no", "late")}
+                                        for i in decide.items()])}
 
 
 @router.get("/api/console/state", dependencies=[Depends(console_api)])
