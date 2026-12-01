@@ -59,6 +59,7 @@ HELP = ("D.O.N.N.A commands:\n"
         "!selfcare                  what DONNA fixed herself overnight (run / undo <alert kind>)\n"
         "!guard week                rules mirror: cool-offs kept or broken and what breaking them cost (also: month)\n"
         "!owndata                   what idle agents work out from your own data until firm reports arrive\n"
+        "!channel                   Vertex 1 Telegram channel: waiting posts (you approve each), !channel post <text>\n"
         "!meet jo@x.com | tomorrow | Intro call | 45m   book a meeting; the invitation goes only after you Approve\n"
         "!meet E14 | 2026-11-12 10:00 | Account opening   the same, with the sender of email 14; !meet = waiting ones\n"
         "!alerts  !alerts policy  !ack  !quiet 2h   what pinged you and what was held back; what deserves a ping\n"
@@ -374,6 +375,7 @@ def handle(text: str, channel: str = "") -> str | None:
         return mind.chat(rest, channel=f"discord:{channel.lower()}", allow_writes=False)
     from jarvis.agents import complaints, ib, str_pack
 
+    from jarvis.agents import channel as tg_channel
     from jarvis.agents import (alerts, attribution, campaigns, desk, edge, feeds, followup, guard, hq, kpi, leadfinder,
                                meetings, owndata, pad, policies, radar, review, roster, screening, selfcare, team, vsmarket, weekly,
                                workflow)
@@ -387,7 +389,7 @@ def handle(text: str, channel: str = "") -> str | None:
              or feeds.command(cmd, rest) or policies.command(cmd, rest) or weekly.command(cmd, rest)
              or alerts.command(cmd, rest) or meetings.command(cmd, rest) or desk.command(cmd, rest)
              or edge.command(cmd, rest) or vsmarket.command(cmd, rest)
-             or review.command(cmd, rest) or guard.command(cmd, rest) or owndata.command(cmd, rest))
+             or review.command(cmd, rest) or guard.command(cmd, rest) or owndata.command(cmd, rest) or tg_channel.command(cmd, rest))
     if reply is not None:
         return reply
     reply = compliance_commands(cmd, rest)

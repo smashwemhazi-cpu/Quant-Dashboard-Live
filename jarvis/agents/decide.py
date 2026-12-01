@@ -158,6 +158,16 @@ def items() -> list[dict[str, Any]]:
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "leads", "error": str(e)[:200]})
     try:
+        from jarvis.agents import channel
+
+        for p in channel.pending()[:3]:
+            out.append({"id": f"p{p['id']}", "kind": "post", "title": "Post to the Vertex 1 channel?",
+                        "detail": f"{p['source']} · {p['text'][:110]}", "yes": "Post it", "no": "Don't post",
+                        "message": p["text"], "how": f"Posts to {channel.channel_id() or 'the channel (not set up yet)'}"
+                                                     " through the DONNA bot, only when you tap Post it."})
+    except Exception as e:  # noqa: BLE001
+        audit.log("decide", "source_error", {"source": "channel", "error": str(e)[:200]})
+    try:
         p = campaign_proposal()
         if p:
             out.append(p)
@@ -217,7 +227,8 @@ def decide(item: str, choice: str) -> str:
     item = item.strip().lstrip("#")
     if not choice:
         return "Say yes, no or later: !decide c12 yes"
-    kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign"}.get(item[:1], "")
+    kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign",
+            "p": "post"}.get(item[:1], "")
     if kind == "campaign":
         code = item[2:].upper()
         if choice == "later":
@@ -290,6 +301,11 @@ def decide(item: str, choice: str) -> str:
             ok = c.execute("UPDATE tasks SET status = 'done', done_at = ?, closed_by = 'you: dropped' WHERE id = ? "
                            "AND status = 'open'", (assistant._now(), n)).rowcount
         return f"Task #{n} dropped. !undo {n} puts it back." if ok else f"No open task #{n}."
+    if kind == "post":
+        from jarvis.agents import channel
+
+        _log(item, kind, choice)
+        return channel.publish(n) if choice == "yes" else channel.reject(n)
     if kind == "lead":
         from jarvis.agents import leadfinder
 
@@ -346,7 +362,8 @@ def morning_lines() -> list[str]:
     for i in its:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     words = {"rule": "habit to confirm", "complaint": "complaint to confirm", "email": "email", "task": "overdue task",
-             "lead": "lead", "campaign": "campaign proposal"}
+             "lead": "lead", "campaign": "campaign proposal",
+             "post": "channel post to approve"}
     return [f"DECIDE - {len(its)} quick decisions (console Decide panel, or !decide)",
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 
