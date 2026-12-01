@@ -143,6 +143,7 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
   <button role="tab" data-tab="vs" aria-selected="false">Market vs me</button>
   <button role="tab" data-tab="markets" aria-selected="false">Markets</button>
   <button role="tab" data-tab="compliance" aria-selected="false">PAD &amp; KPIs</button>
+  <button role="tab" data-tab="leads" aria-selected="false">Leads</button>
   <button role="tab" data-tab="agents" aria-selected="false">Agents</button>
 </nav>
 
@@ -214,6 +215,11 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
   <div class="panel"><h2>Every KPI, by department</h2>
     <div class="filters" id="kpi-filter"><button data-f="all" aria-pressed="true">All</button><button data-f="not" aria-pressed="false">Not yet</button><button data-f="nodata" aria-pressed="false">No data yet</button><button data-f="ok" aria-pressed="false">Achieved</button></div>
     <div id="kpi-all"></div></div>
+</section>
+
+<section id="tab-leads" hidden>
+  <div class="panel" style="margin-bottom:14px"><h2>Where your leads are</h2><p class="sub" id="ld-sum">Loading…</p><div id="ld-src"></div></div>
+  <div class="panel"><h2>Open leads and how to reach them</h2><p class="sub">Public sources only. Nobody is contacted until you type <b>!leads send N</b> and then <b>!leads confirm N</b>. Mark progress with <b>!leads N contacted</b> (or replied, meeting, partner, funded, reject).</p><div class="jobs" id="ld-table"></div></div>
 </section>
 
 <section id="tab-agents" hidden>
@@ -638,13 +644,37 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
       return `<div class="panel duty"><h3><span>${esc(d.name)}</span><span class="pill ${DUTY[d.state] ?? ""}">${esc(d.state)}</span></h3>`
         + `<div class="lbl">Supposed to do</div><p>${esc(d.promise)}</p>`
         + `<div class="lbl">How you can tell</div><p>${esc(d.proof)}</p>`
-        + `<div class="lbl">Agents</div><p>${esc(d.agents.join(", "))} · <span style="color:var(--muted)">commands: ${esc(d.commands)}</span></p>`
+        + `<div class="lbl">Agents (each one's record)</div>` + (d.records && Object.keys(d.records).length
+          ? `<ul class="recs">${d.agents.filter((n) => d.records[n]).map((n) => { const r = d.records[n];
+              const c = r.state === "working" ? "up" : r.state === "needs a fix" ? "down" : r.state === "waiting on setup" ? "warn" : "";
+              return `<li><b>${esc(n)}</b> <span class="pill ${c}">${esc(r.state)}</span> · ${r.done_7d} done this week`
+                + `<div class="small">${esc(r.does)}</div>`
+                + (r.latest.length ? `<div class="small">Last: ${esc(r.latest[0].what)}, ${esc(when(r.latest[0].when))}</div>` : "")
+                + `<div class="small"><b>Next:</b> ${esc(r.next)}${r.needs ? ` <span class="warn">(needs ${esc(r.needs)})</span>` : ""}</div></li>`; }).join("")}</ul>`
+          : `<p>${esc(d.agents.join(", "))}</p>`)
+        + `<p style="color:var(--muted)">commands: ${esc(d.commands)} · !agent &lt;name&gt; for one agent's record</p>`
         + `<div class="lbl">KPIs</div><p>${(d.kpis || []).length ? `<span class="up">${k.GREEN || 0} achieved</span> · <span class="down">${(k.RED || 0) + (k.AMBER || 0)} not yet</span> · ${k["NO DATA"] || 0} no data yet` : "No KPIs for this duty yet."}</p>`
         + ((d.kpis || []).filter((r) => r.status !== "GREEN").length ? `<ul>${d.kpis.filter((r) => r.status !== "GREEN").slice(0, 5).map((r) => `<li><span class="st-${ST[r.status]}">${esc(r.word)}</span>: ${esc(r.name)}${r.status === "NO DATA" ? ` <span style="color:var(--muted)">(needs ${esc(r.needs)})</span>` : ` (now ${esc(r.value_text)}, target ${esc(r.target_text)})`}</li>`).join("")}</ul>` : "")
         + `<div class="lbl">Done in the last 7 days</div>` + (d.latest.length ? `<p>${d.done_7d} recorded action${d.done_7d === 1 ? "" : "s"}. Latest:</p><ul>${d.latest.map((e) => `<li>${esc(when(e.when))}: ${esc(e.agent)}, ${esc(e.what)}</li>`).join("")}</ul>` : `<p style="color:var(--muted)">Nothing recorded in the last 7 days${d.jobs.length ? "" : " (this duty works when you ask)"}.</p>`)
         + (d.jobs.length ? `<div class="lbl">Scheduled jobs</div><div class="jobs"><table><tr><th>Job</th><th>State</th><th>Last ran</th></tr>${d.jobs.map((j) => { const [w, c] = JOB[j.state] || [j.state, ""];
           return `<tr><td>${esc(j.name)}${j.why ? `<div class="small">${esc(j.why)}</div>` : ""}</td><td><span class="pill ${c}">${esc(w)}</span></td><td>${esc(j.last || "–")}</td></tr>`; }).join("")}</table></div>` : "")
         + `</div>`; }).join("");
+  }
+
+  // ------------------------------------------------------------ leads
+  function renderLeads(l) {
+    if (!l || l.error) { $("ld-sum").textContent = (l && l.error) || "No data"; $("ld-table").innerHTML = ""; return; }
+    $("ld-sum").textContent = l.summary;
+    $("ld-src").innerHTML = `<ul style="margin:6px 0;padding-left:18px;font-size:13px">${Object.entries(l.sources).map(([k, v]) => `<li><b>${esc(k)}:</b> <span class="${String(v).startsWith("on") ? "up" : "warn"}">${esc(v)}</span></li>`).join("")}</ul>`;
+    $("ld-table").innerHTML = l.leads.length ? `<table><tr><th>#</th><th>Lead</th><th>Score</th><th>Step</th><th>How to reach</th></tr>${l.leads.map((r) =>
+      `<tr><td>${r.id}</td><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a> <span class="small">${esc(r.kind === "ib" ? "IB / partner" : "trader")} · ${esc(r.country)} · ${esc(r.source)}${r.audience ? " · " + Number(r.audience).toLocaleString() + " followers" : ""}${r.active ? " · " + esc(r.active) : ""}</span>`
+      + (r.about ? `<div class="small">${esc(r.about)}</div>` : "") + `<div class="small ${r.qualified ? "up" : ""}">${r.qualified ? "Qualified" : "Not counted: " + esc(r.why_not)}</div></td>`
+      + `<td>${r.score ?? "–"}</td><td><span class="pill">${esc(r.status)}</span></td><td class="small">${esc(r.contact)}</td></tr>`).join("")}</table>`
+      : empty("No open leads yet. The line above says which search sources are off; turning one on (for example the Brave web search) is what fills this list.");
+  }
+  async function loadLeads() {
+    try { renderLeads(await api("/api/charts/leads")); }
+    catch (e) { $("ld-sum").textContent = "Could not load the leads (" + e.message + ")"; }
   }
 
   function renderBanners(r) {
@@ -709,10 +739,11 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
     document.querySelectorAll("section").forEach((s) => { s.hidden = s.id !== "tab-" + b.dataset.tab; });
     if (b.dataset.tab === "markets" && !marketsLoaded) loadMarkets(); else if (b.dataset.tab === "vs" && !vsLoaded) loadVs(); else redraw();
     if (b.dataset.tab === "agents") loadAgents();
+    if (b.dataset.tab === "leads") loadLeads();
     try { localStorage.setItem("donna-charts-tab", b.dataset.tab); } catch (e) { /* private window */ }
   }));
   $("reload").addEventListener("click", () => { load(); if (marketsLoaded) loadMarkets(true); if (vsLoaded) loadVs();
-    if (current() === "agents") loadAgents(); });
+    if (current() === "agents") loadAgents(); if (current() === "leads") loadLeads(); });
   let saved = null; try { saved = localStorage.getItem("donna-charts-tab"); } catch (e) { /* private window */ }
   const start = saved && document.querySelector(`nav button[data-tab="${saved}"]`); if (start) start.click();
   load(); setInterval(load, 5 * 60 * 1000);

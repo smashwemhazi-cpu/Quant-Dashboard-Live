@@ -333,6 +333,12 @@ def board() -> list[dict[str, Any]]:
     """The agent map for the console: each duty with its state, agents and every job's state."""
     now = time.time()
     states = job_states(now)
+    try:
+        from jarvis.agents import roster
+
+        recs = roster.records(states)
+    except Exception:  # noqa: BLE001 - the map must draw even if a record can't be built
+        recs = {}
     out = []
     for d in DUTIES:
         jobs = []
@@ -342,7 +348,8 @@ def board() -> list[dict[str, Any]]:
                 jobs.append({"name": j, "state": st["state"], "why": str(st.get("why") or "")[:140],
                              "last": _ago(st["last"], now) if st.get("last") else None})
         out.append({"key": d["key"], "name": d["name"], "state": duty_state(d, states), "promise": d["promise"],
-                    "agents": d["agents"], "commands": d["commands"], "proof": d["proof"], "jobs": jobs})
+                    "agents": d["agents"], "commands": d["commands"], "proof": d["proof"], "jobs": jobs,
+                    "records": {a: recs[a] for a in d["agents"] if a in recs}})
     return out
 
 

@@ -27,9 +27,14 @@ from jarvis.core import audit
 from jarvis.core.registry import Agent, agents, register, tool
 
 FEEDS = {
+    # several independent free feeds: the old search.cnbc.com address started refusing the server (HTTPError),
+    # so one blocked source no longer empties the Macro section
     "macro": os.getenv("JARVIS_MACRO_FEEDS",
-                       "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258,"
-                       "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664").split(","),
+                       "https://www.cnbc.com/id/20910258/device/rss/rss.html,"
+                       "https://feeds.content.dowjones.io/public/rss/mw_topstories,"
+                       "https://www.fxstreet.com/rss/news,"
+                       "https://feeds.bbci.co.uk/news/business/rss.xml,"
+                       "https://www.federalreserve.gov/feeds/press_all.xml").split(","),
     "crypto": os.getenv("JARVIS_CRYPTO_FEEDS",
                         "https://www.coindesk.com/arc/outboundfeeds/rss/,https://cointelegraph.com/rss").split(","),
 }
@@ -147,15 +152,23 @@ def telemetry() -> dict[str, Any]:
 
 def crm() -> list[str]:
     lines = []
+    try:   # the Lead Finder (!leads) is where leads live now; the old CRM table only held leads sent from the web form
+        from jarvis.agents import leadfinder
+
+        lines.append(leadfinder.summary_line())
+    except Exception as e:  # noqa: BLE001 - one section must never stop the dispatch
+        lines.append(f"Lead Finder: NO DATA ({type(e).__name__})")
     db = os.getenv("DONNA_DB_PATH")
     if db and os.path.exists(db):
         import sqlite3
 
-        with sqlite3.connect(db) as c:
-            by = dict(c.execute("SELECT status, COUNT(*) FROM leads GROUP BY status").fetchall())
-        lines.append("Leads: " + (", ".join(f"{k.lower()} {v}" for k, v in sorted(by.items())) or "none"))
-    else:
-        lines.append("Leads: NO DATA (DONNA_DB_PATH not set)")
+        try:
+            with sqlite3.connect(db) as c:
+                by = dict(c.execute("SELECT status, COUNT(*) FROM leads GROUP BY status").fetchall())
+        except sqlite3.Error:
+            by = {}
+        if by:
+            lines.append("CRM backlog (!crm): " + ", ".join(f"{k.lower()} {v}" for k, v in sorted(by.items())))
     try:
         p = agents()["pipeline"].analyse()
         lines.append(f"Pipeline: {p['open_deals']} open deals, weighted forecast {p['weighted_forecast']:,.0f}, "

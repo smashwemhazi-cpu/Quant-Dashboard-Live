@@ -83,6 +83,9 @@
   #map .card li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
   #map .chip { display: inline-block; font-size: 11.5px; padding: 1px 8px; border: 1px solid var(--line);
     border-radius: 10px; margin: 2px 4px 2px 0; color: var(--text); }
+  #map button.chip { cursor: pointer; background: transparent; font: inherit; font-size: 11.5px; }
+  #map button.chip:hover { color: var(--accent); border-color: var(--accent); }
+  #map .rec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
   #map .close { position: absolute; top: 0; right: 0; padding: 5px 12px; font-size: 13px; }
   #map .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
   .duty { cursor: pointer; }
@@ -296,9 +299,20 @@
     const c = STATE_CLS[d.state] || "demand";
     $("map-card").innerHTML = `<h3><span class="dot ${c}"></span>${esc(d.name)}</h3><p class="hint">${esc(d.state)}</p>
       <p>${esc(d.promise)}</p><p><b>How you can tell:</b> ${esc(d.proof)}</p>
-      <div>${d.agents.map((a) => `<span class="chip">${esc(a)}</span>`).join("")}</div>
+      <div>${d.agents.map((a) => `<button type="button" class="chip agent-chip" data-agent="${esc(a)}" title="This agent's record">${esc(a)}</button>`).join("")}</div>
+      <div id="agent-rec"></div>
       <ul>${d.jobs.map((j) => `<li><span class="dot ${JOB_CLS[j.state] || "demand"}"></span>${esc(j.name)} <span class="hint">${esc(JOB_TXT[j.state] || j.state)}${j.last ? " · last ran " + esc(j.last) : ""}</span>${j.why ? `<div class="hint">${esc(j.why)}</div>` : ""}</li>`).join("") || `<li class="empty">Runs when you ask</li>`}</ul>
       <p class="hint">Commands: ${esc(d.commands)}</p>`;
+    const recs = d.records || {};
+    $("map-card").querySelectorAll(".agent-chip").forEach((b) => b.addEventListener("click", () => {
+      const r = recs[b.dataset.agent];
+      if (!r) { $("agent-rec").innerHTML = `<p class="hint">No record yet.</p>`; return; }
+      const rc = r.state === "working" ? "running" : r.state === "needs a fix" ? "fix" : r.state === "waiting on setup" ? "waiting" : "demand";
+      $("agent-rec").innerHTML = `<div class="rec"><h3><span class="dot ${rc}"></span>${esc(r.name)} <span class="hint">${esc(r.state)}</span></h3>
+        <p>${esc(r.does)}</p><p><b>This week:</b> ${r.done_7d} things done</p>
+        ${r.latest.length ? `<ul>${r.latest.map((x) => `<li>${esc(x.when)} UTC · ${esc(x.what)}</li>`).join("")}</ul>` : ""}
+        <p><b>Next:</b> ${esc(r.next)}</p>${r.needs ? `<p><b>Needs:</b> ${esc(r.needs)}</p>` : ""}</div>`;
+    }));
   }
   function openMap() { $("map").hidden = false; drawMap(); $("map-close").focus(); }
   function closeMap() { $("map").hidden = true; $("map-open").focus(); }

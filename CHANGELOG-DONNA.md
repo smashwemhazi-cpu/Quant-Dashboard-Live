@@ -5,6 +5,18 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Every agent has its own record; leads are visible; Macro headlines back
+
+**What was done:**
+- **Agent records.** `!agents` now lists every agent (35 of them) under its duty with its state (working / waiting on setup / needs a fix / on demand), how many things it did this week, its last piece of work and what it needs next. `!agent <name>` (for example `!agent leadfinder`) shows one agent's full record. In the Console's Agent map, click an agent's name under a duty to open its record; the Charts page > Agents tab shows the same. The old job-timing view is `!agents jobs`. At the bottom, "What would unlock more agents" lists each missing item and the agents it would switch on.
+- **Leads tab.** Charts page > **Leads**: every open lead with its link, score, whether it meets the quality bar, its step, and **how to reach it** (Telegram handle DONNA can message after your confirm, YouTube "View email address", website Contact page, or LinkedIn yourself). The top line says which search sources are off.
+- **"Leads: none" explained and fixed.** The morning dispatch was reading an old CRM table that only filled from the website form, not the Lead Finder. It now shows the Lead Finder: open leads by step, found this week, and which search sources are off.
+- **Macro headlines.** CNBC's old feed address started refusing the server ("search.cnbc.com HTTPError"). DONNA now reads five free feeds (CNBC, MarketWatch, FXStreet, BBC Business, Federal Reserve), so one blocked source no longer empties the section.
+
+**What "Not connected yet: Book, Trading Activity, Price Streams" means:** these are three broker-level reports from cTrader for Brokers (the End of day book, Active Accounts, Price Streams). They are firm-wide back-office data, not your own account. They arrive only if the back office emails them to your mailbox daily (or you drop them in Discord). Until then the dealing and execution agents have nothing to read. Nothing is broken.
+
+**Recommendations:** (1) Ask back office to schedule those three reports to your email daily. (2) Turn on the Brave web search (`vertex1-connect leads`, free $5 monthly credit, needs a card: your call) and the free YouTube key (`vertex1-connect radar`) so the Lead Finder has more than Telegram.
+
 ## 2026-12-01 · Emails where you are only in copy are FYI, not critical tasks
 
 **What was done:** Before turning an email into a task, DONNA now checks who it is written to: the To and Cc lines, the greeting ("Dear Jessica", "Hello Kene") and whether the email asks *you* something by name.
