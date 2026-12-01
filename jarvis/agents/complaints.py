@@ -106,6 +106,13 @@ def from_email(subject: str, summary: str, category: str, sender_domain: str, ms
     if REGULATOR.search(sender_domain or ""):
         return None
     try:
+        from jarvis.agents import decide
+
+        if decide.complaints_off(sender_domain):   # you taught DONNA this sender's mail isn't complaints
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         day = date.fromisoformat(received[:10]) if received else None
     except ValueError:
         day = None

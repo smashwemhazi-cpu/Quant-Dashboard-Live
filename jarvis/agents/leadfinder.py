@@ -702,9 +702,16 @@ def today_picks(n: int = 3, now: datetime | None = None) -> list[dict[str, Any]]
     with _db() as db:
         rows = [dict(r) for r in db.execute(
             "SELECT * FROM lead_prospects WHERE status IN ('approved', 'new') AND (flags IS NULL OR flags = '')")]
+    try:   # what you approved before (Decide list) lifts similar leads: same source and country first
+        from jarvis.agents import decide
+
+        pref = decide.lead_preference()
+    except Exception:  # noqa: BLE001
+        pref = {}
     for r in rows:
         r["qualified"] = kpi.qualify(r, now)[0]
-    rows.sort(key=lambda r: (not r["qualified"], r["status"] != "approved", -(r["score"] or 0),
+    rows.sort(key=lambda r: (not r["qualified"], r["status"] != "approved",
+                             -round(pref.get((r["source"], r["country"]), 0.5), 1), -(r["score"] or 0),
                              -(r["audience"] or 0)))
     return rows[:n]
 

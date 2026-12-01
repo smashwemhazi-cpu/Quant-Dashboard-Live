@@ -5,6 +5,19 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · The Decide list, and DONNA learning from your choices
+
+**What was done:** everything only you can decide now sits in one list, with three buttons on each item. It shows in the console's new **Decide** panel, as a line in the morning message, and with `!decide`.
+- Complaint DONNA logged from email: **Real** (acknowledge it) / **Not a complaint** / Later
+- Email waiting on you: **Needs me** (makes it a task) / **Dealt with** / Later
+- Overdue task: **Done** / **Drop it** / Later (moves it to tomorrow)
+- One of today's leads: **Contact** (approves it and shows the message) / **Not a fit** / Later
+- A habit DONNA noticed: **Yes, from now on** / **No**
+
+**Learning:** every choice is remembered.
+- If you say an email sender didn't need you 3 times, she suggests treating its mail as FYI. If you dismiss a sender's "complaints" twice, she suggests no longer logging its mail as complaints. Each suggestion is a Decide item, so nothing changes until you tap Yes. `!decide rules` lists the rules and `!decide forget <rule>` switches one off.
+- The leads you approve teach her which sources and countries to put first in tomorrow's three. This only changes the order, so she doesn't ask.
+
 ## 2026-12-01 · Self-care: DONNA checks and fixes her own work every night
 
 **What was done:** a new nightly job, `selfcare` (03:00 UTC, before the morning message). Every step is safe, logged and undoable. Nothing trades, moves money, messages anyone or costs money.
