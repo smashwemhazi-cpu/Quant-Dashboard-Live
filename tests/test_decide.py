@@ -116,3 +116,30 @@ def test_lead_items_carry_the_exact_first_message_and_leads_messages_shows_it(tm
     msgs = leadfinder.command("!leads", "messages")
     assert "Accra FX Academy" in msgs and "nothing is sent" in msgs and f"!decide l{pid} yes" in msgs
     assert leadfinder._prospect(pid)["status"] == "new"          # reading the message changes nothing
+
+
+def test_growth_proposes_its_own_campaign_and_yes_builds_drafts_only(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    from jarvis.agents import campaigns, decide, leadfinder, radar
+
+    monkeypatch.setattr(radar, "permitted", lambda: ["GH", "ZA"])
+    for i in range(4):
+        leadfinder.add({"source": "web", "ext_id": f"g{i}", "kind": "ib", "country": "GH", "name": f"Accra FX {i}",
+                        "url": f"https://accrafx{i}.com", "about": "forex academy", "audience": 2000})
+    p = decide.campaign_proposal()
+    assert p and p["id"] == "g:GH" and "Ghana" in p["title"]
+    out = decide.decide("g:GH", "yes")
+    assert "Nothing has been posted or sent" in out
+    with campaigns._db() as c:
+        assert c.execute("SELECT country FROM campaigns").fetchone()[0] == "GH"
+    assert decide.campaign_proposal() is None           # not again for 3 weeks
+
+
+def test_channel_admin_from_the_description_can_be_messaged_after_confirm(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    from jarvis.agents import leadfinder
+
+    ch = {"id": 1, "source": "telegram", "url": "https://t.me/Dr_Fx_Ghana", "about": "Contact admin: @DrFxAdmin. "
+          "Signals via @FxSignalBot", "name": "Dr FX", "country": "GH", "kind": "ib"}
+    assert leadfinder.telegram_handle(ch) == "DrFxAdmin" and "admin named" in leadfinder.contact_route(ch)
+    assert leadfinder.telegram_handle({**ch, "about": "Daily signals @FxSignalBot"}) is None

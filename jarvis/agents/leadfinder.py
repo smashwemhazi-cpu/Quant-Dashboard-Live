@@ -465,11 +465,32 @@ def _outbox() -> sqlite3.Connection:
     return db
 
 
-def telegram_handle(r: dict[str, Any]) -> str | None:
-    """A Telegram username DONNA can message: a trader's handle, or a person's t.me link you added yourself.
-    Public channels and groups can't receive a direct message, so those are sent by you."""
-    if r["source"] == "telegram":
+_HANDLE = re.compile(r"(?:@|(?:https?://)?(?:t\.me|telegram\.me)/)([A-Za-z][A-Za-z0-9_]{4,31})\b")
+_CONTACT_WORDS = re.compile(r"\b(admin|contact|dm|inbox|message|manager|owner|support|enquir\w*|inquir\w*|"
+                            r"talk to|reach|whatsapp|ceo|founder|mentor|coach)\b", re.I)
+
+
+def admin_handle(r: dict[str, Any]) -> str | None:
+    """The admin's @username from a channel's own description ("Contact admin: @x"), so DONNA can message a
+    person instead of the channel. Bots and the channel itself are skipped; with several handles, the one next to
+    a contact word wins, and a lone handle counts only if the text invites contact."""
+    about = r.get("about") or ""
+    own = (re.search(r"t\.me/([A-Za-z0-9_]+)", r.get("url") or "") or [None, ""])[1].lower()
+    found = [(m.group(1), m.start()) for m in _HANDLE.finditer(about)
+             if not m.group(1).lower().endswith("bot") and m.group(1).lower() not in (own, "joinchat", "s")]
+    if not found:
         return None
+    near = [h for h, at in found if _CONTACT_WORDS.search(about[max(0, at - 40):at])]
+    if near:
+        return near[0]
+    return found[0][0] if len({h.lower() for h, _ in found}) == 1 and _CONTACT_WORDS.search(about) else None
+
+
+def telegram_handle(r: dict[str, Any]) -> str | None:
+    """A Telegram username DONNA can message: a trader's handle, a person's t.me link you added yourself, or the
+    admin named in a channel's description. A channel or group itself can't receive a direct message."""
+    if r["source"] == "telegram":
+        return admin_handle(r)
     m = re.match(r"https?://(?:t\.me|telegram\.me)/([A-Za-z0-9_]{5,32})/?$", r.get("url") or "")
     return m.group(1) if m else None
 
@@ -653,7 +674,9 @@ def contact_route(r: dict[str, Any]) -> str:
     """How to reach this lead, in plain words. DONNA only sends after !leads send N and !leads confirm N."""
     url = r.get("url") or ""
     if telegram_handle(r):
-        return f"Telegram @{telegram_handle(r)}: DONNA can send your approved first message (!leads send {r['id']})"
+        who = "the admin named in the channel description" if r["source"] == "telegram" else "this person"
+        return (f"Telegram @{telegram_handle(r)} ({who}): DONNA can send your approved first message from the "
+                f"lead-finder account once you confirm it (!leads send {r['id']})")
     if r["source"] in ("telegram", "telegram-group") or "t.me/" in url:
         return "Telegram group/channel: open the link and message the admin yourself (groups can't be messaged by DONNA)"
     if r["source"] == "youtube" or "youtube.com" in url:
