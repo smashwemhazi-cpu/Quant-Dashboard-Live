@@ -56,6 +56,7 @@ HELP = ("D.O.N.N.A commands:\n"
         "!discipline  !streak       your trading days against your own rules: clean days, streak, what they made\n"
         "!guard                     live discipline guard: cool-off after a loss, trades used today, losses in a row\n"
         "!decide                    everything only you can decide, Yes / No / Later (rules, forget <rule>)\n"
+        "!sitrep  !sitrep orders    where we are and what we're up to: seven fronts, standing orders, crew log\n"
         "!house                     the firm's operating system: institution score, rules, habits, plan, decisions\n"
         "!rules !habits !goals !decided !systems   the rulebook, habits, growth plan, decision log, systems register\n"
         "!house review week|month|quarter   the review; !house help for every rule/habit/goal/system command\n"
@@ -380,12 +381,12 @@ def handle(text: str, channel: str = "") -> str | None:
 
     from jarvis.agents import channel as tg_channel
     from jarvis.agents import (alerts, attribution, campaigns, desk, edge, feeds, followup, guard, hq, kpi, leadfinder,
-                               house, meetings, owndata, pad, policies, radar, review, roster, screening, selfcare, team,
+                               house, meetings, sitroom, owndata, pad, policies, radar, review, roster, screening, selfcare, team,
                                vsmarket, weekly, workflow)
 
     from jarvis.agents import decide as decide_list
 
-    reply = (house.command(cmd, rest) or roster.command(cmd, rest) or team.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
+    reply = (house.command(cmd, rest) or sitroom.command(cmd, rest) or roster.command(cmd, rest) or team.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
              or leadfinder.command(cmd, rest) or radar.command(cmd, rest) or campaigns.command(cmd, rest) or attribution.command(cmd, rest)
              or screening.command(cmd, rest) or workflow.command(cmd, rest) or followup.command(cmd, rest)
              or hq.command(cmd, rest) or pad.command(cmd, rest) or kpi.command(cmd, rest)

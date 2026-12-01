@@ -5,6 +5,18 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · The situation room: DONNA as first lieutenant, eyes on every front
+
+**What was done:** DONNA now keeps a situation room. Every 30 minutes she looks at seven fronts: money & risk,
+discipline, work, compliance, growth, systems and the house. Each has a named team lead and a state (green, amber, red, or
+dark when a feed isn't connected). Each team lead has **standing orders**, and she checks them as carried out or missed.
+When a front gets worse or an order is missed, she escalates it to you.
+**What you'll notice:** `!sitrep` (or "where are we?" in the console), a *Situation room* panel at the top left of the console,
+the seven fronts in one line in the morning message, and `drift` alerts when something slips. In chat she now speaks
+as your first lieutenant and right hand.
+**Recommendations:** the money front stays dark until the live account feed sends positions. Connect it to give that front
+eyes.
+
 ## 2026-12-01 · The House: DONNA helps build the firm's rules, habits, plan and systems
 
 **What was done:** DONNA now runs an operating system for Vertex 1 (`!house`), not only the admin. It has five parts: a

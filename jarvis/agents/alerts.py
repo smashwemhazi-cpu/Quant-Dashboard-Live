@@ -43,6 +43,8 @@ POLICY: dict[str, tuple[str, str]] = {
     "deadline": (IMPORTANT, "a compliance deadline or obligation due within 2 days"),
     "discipline": (IMPORTANT, "your own trading as it happens: cool-off after a loss, trades used today, losses in a row, "
                               "PAD flags; sent at any hour you are trading"),
+    "drift": (IMPORTANT, "the situation room: a front got worse (money, discipline, work, compliance, growth, systems, "
+                         "the house) or a team lead's standing order wasn't carried out"),
     "approval": (IMPORTANT, "something waiting for your OK (a meeting invitation, a reply)"),
     "desk_risk": (IMPORTANT, "execution or LP slippage outside limits"),
     "bots": (IMPORTANT, "a cBot on your account stopped"),

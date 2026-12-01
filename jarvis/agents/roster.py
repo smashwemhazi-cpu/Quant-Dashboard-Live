@@ -114,6 +114,9 @@ ROSTER: dict[str, dict[str, Any]] = {
     "house": {"does": "The firm's operating system: house rules she proposes and checks, habits, the growth & "
                       "investment plan, the decision log, the systems register and the institution score.",
               "jobs": ["house"], "next": "Working. Proposals on the Decide list; reviews Friday, monthly, quarterly (!house)."},
+    "sitroom": {"does": "The situation room: seven fronts every 30 minutes, standing orders per team lead, what the "
+                        "crew did, and an escalation when anything gets worse.",
+                "jobs": ["sitroom"], "next": "Working. !sitrep, console Situation room panel."},
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},

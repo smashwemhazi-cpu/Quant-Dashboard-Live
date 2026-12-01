@@ -93,6 +93,11 @@ def state() -> dict[str, Any]:
 
         return house.console_state()
 
+    def sitroom_state() -> dict[str, Any]:
+        from jarvis.agents import sitroom
+
+        return sitroom.console_state()
+
     def agents() -> list[dict[str, Any]]:
         if isinstance(board, dict):
             return board
@@ -109,6 +114,7 @@ def state() -> dict[str, Any]:
                                        for t in assistant.list_tasks()[:12]]),
             "mail": _section(mail), "kris": _section(kris), "risk": _section(rhythm.risk_lines),
             "house": _section(house_state),
+            "sitroom": _section(sitroom_state),
             "decide": _section(lambda: [{k: i.get(k) for k in ("id", "kind", "title", "detail", "yes", "no", "late", "message", "how")}
                                         for i in decide.items()])}
 
@@ -138,6 +144,8 @@ INTENTS = [
     (re.compile(r"\b(positions?|exposure|my risk)\b", re.I), "!risk"),
     (re.compile(r"\b(how fresh|data fresh|my data|feeds?|exports?|reports? (?:up to date|fresh|old))\b", re.I), "!feeds"),
     (re.compile(r"\b(status|what(?:'s| is) (?:broken|not working|connected))\b", re.I), "!status"),
+    (re.compile(r"\b(sitrep|situation|where (?:are|do) we stand|where are we|what are we up to|eyes on)\b", re.I),
+     "!sitrep"),
     (re.compile(r"\b(house rules?|rulebook|our rules|institution|the house)\b", re.I), "!house"),
     (re.compile(r"\b(my habits?|habits?)\b", re.I), "!habits"),
     (re.compile(r"\b(my goals?|our goals?|the plan|growth plan)\b", re.I), "!goals"),
