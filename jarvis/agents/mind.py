@@ -455,6 +455,15 @@ class MindAgent(Agent):
         Delivers to JARVIS_PERSONAL_TARGETS."""
         meetings = meeting_nudges()
         mid = [m] if midday and (m := midday_check()) else []
+        if midday:
+            try:
+                from jarvis.agents import decide
+
+                d = decide.nudge_text()
+                if d and _once(f"decide-nudge:{_today()}"):
+                    mid.append(d)
+            except Exception:  # noqa: BLE001 - a nudge must never stop the meeting reminders
+                pass
         msgs = meetings + mid
         res: dict[str, Any] = {"nudges": msgs}
         if msgs:

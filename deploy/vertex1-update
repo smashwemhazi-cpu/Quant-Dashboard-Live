@@ -8,7 +8,8 @@
 # First time on a server that doesn't have it yet:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/smashwemhazi-cpu/Quant-Dashboard-Live/main/deploy/vertex1-update)
 # If the repository is made private, put a read-only GitHub token in /etc/vertex1/vertex1.env as
-# VERTEX1_UPDATE_TOKEN=... (fine-grained token, this repository only, Contents: read).
+# VERTEX1_UPDATE_TOKEN=... (fine-grained token, this repository only, Contents + Actions: read).
+# Easiest: vertex1-connect update (asks for it hidden, tests it, says when it is safe to go private).
 set -euo pipefail
 REPO=${VERTEX1_REPO:-smashwemhazi-cpu/Quant-Dashboard-Live}
 BRANCH=${VERTEX1_BRANCH:-main}
@@ -50,10 +51,21 @@ DRIFT=0
 [ -f "$WORK/installed_sum" ] && [ "$(cat "$WORK/installed_sum")" != "$(tree_sum)" ] && DRIFT=1
 
 # tests must have passed on GitHub for this exact commit
-TESTS=$(api "commits/$SHA/check-runs?per_page=100" | field '
+# (a fine-grained token may not be allowed to read check runs; then the Actions run for the commit is read)
+if CHECKS=$(api "commits/$SHA/check-runs?per_page=100" 2>/dev/null); then
+TESTS=$(printf '%s' "$CHECKS" | field '
 "pending" if any(r["status"] != "completed" for r in d["check_runs"]) else
 "failed" if any(r["conclusion"] not in ("success", "skipped", "neutral") for r in d["check_runs"]) else
 "passed" if any(r["name"] == "pytest" and r["conclusion"] == "success" for r in d["check_runs"]) else "missing"')
+elif RUNS=$(api "actions/runs?head_sha=$SHA&per_page=20" 2>/dev/null); then
+TESTS=$(printf '%s' "$RUNS" | field '
+(lambda rs: "missing" if not rs else "pending" if any(r["status"] != "completed" for r in rs) else
+ "passed" if all(r["conclusion"] == "success" for r in rs) else "failed")(
+ [r for r in d["workflow_runs"] if r["name"] == "tests" and r["event"] == "push"])')
+else
+  echo "Can't read the test results on GitHub (token missing or without Actions: read) - will try again next run."
+  exit 0
+fi
 
 if [ "$MODE" = --status ]; then
   echo "Installed: $CURRENT$([ $DRIFT = 1 ] && echo '  (files changed since - will be reinstalled)')"

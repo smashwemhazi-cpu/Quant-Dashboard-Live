@@ -635,7 +635,7 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
   }));
 
   // ------------------------------------------------------------ agents
-  const DUTY = { running: "up", "partly waiting on setup": "warn", "needs a fix": "down", "on demand": "", "not started yet": "warn" };
+  const DUTY = { running: "up", "running on partial data": "up", "partly waiting on setup": "warn", "needs a fix": "down", "on demand": "", "not started yet": "warn" };
   const JOB = { ok: ["OK", "up"], waiting: ["waiting for setup", "warn"], failing: ["failing", "down"], resting: ["resting, market closed", ""], not_run: ["not run yet", ""] };
   function renderAgents(a) {
     if (!a || a.error) { $("ag-purpose").innerHTML = empty((a && a.error) || "No data"); $("ag-duties").innerHTML = ""; return; }
@@ -646,7 +646,7 @@ Trade ideas, bias and signals stay in your Market Toolkit on your PC.</p>
         + `<div class="lbl">How you can tell</div><p>${esc(d.proof)}</p>`
         + `<div class="lbl">Agents (each one's record)</div>` + (d.records && Object.keys(d.records).length
           ? `<ul class="recs">${d.agents.filter((n) => d.records[n]).map((n) => { const r = d.records[n];
-              const c = r.state === "working" ? "up" : r.state === "needs a fix" ? "down" : r.state === "waiting on setup" ? "warn" : "";
+              const c = r.state === "working" || r.state === "partial data" ? "up" : r.state === "needs a fix" ? "down" : r.state === "waiting on setup" ? "warn" : "";
               return `<li><b>${esc(n)}</b> <span class="pill ${c}">${esc(r.state)}</span> · ${r.done_7d} done this week`
                 + `<div class="small">${esc(r.does)}</div>`
                 + (r.latest.length ? `<div class="small">Last: ${esc(r.latest[0].what)}, ${esc(when(r.latest[0].when))}</div>` : "")

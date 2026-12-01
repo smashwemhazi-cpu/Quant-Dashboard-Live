@@ -128,7 +128,8 @@ def _ago(ts: float, now: float) -> str:
 
 
 def job_states(now: float | None = None) -> dict[str, dict[str, Any]]:
-    """State of every scheduled job: ok / waiting / failing / resting / not_run, with when it last ran.
+    """State of every scheduled job: ok / partial / waiting / failing / resting / not_run, with when it last ran.
+    partial = it runs on DONNA's own data (inbox, lead finder, your fills) until the firm reports arrive.
     resting = a market job (cTrader) whose failures are explained by the market being closed (weekend, holiday)."""
     from jarvis import scheduler
 
@@ -136,6 +137,7 @@ def job_states(now: float | None = None) -> dict[str, dict[str, Any]]:
     last = scheduler.load_last()
     waiting = scheduler.waiting_jobs()
     failing = scheduler.failing_jobs()
+    partial = scheduler.partial_jobs()
     errors: dict[str, str] = {}
     since = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
     for r in audit.since(since, limit=20000):
@@ -157,6 +159,8 @@ def job_states(now: float | None = None) -> dict[str, dict[str, Any]]:
                       or "the market has only just reopened; it reconnects by itself")
         elif name in failing:
             st.update(state="failing", since=failing[name], why=errors.get(name, ""))
+        elif name in partial:
+            st.update(state="partial", why=partial[name][0])
         elif name not in last:
             st["state"] = "not_run"
         else:
@@ -165,7 +169,7 @@ def job_states(now: float | None = None) -> dict[str, dict[str, Any]]:
     return out
 
 
-ICON = {"ok": "OK", "waiting": "WAITING", "failing": "FAILING", "resting": "RESTING", "not_run": "not run yet"}
+ICON = {"ok": "OK", "partial": "PARTIAL", "waiting": "WAITING", "failing": "FAILING", "resting": "RESTING", "not_run": "not run yet"}
 
 
 def _job_line(name: str, st: dict[str, Any], now: float) -> str:
@@ -176,6 +180,8 @@ def _job_line(name: str, st: dict[str, Any], now: float) -> str:
     line = f" {ICON[st['state']]:<8} {name} ({when}{last})"
     if st["state"] == "waiting":
         line += f"\n           waiting for: {st['why']}"
+    elif st["state"] == "partial":
+        line += f"\n           partial: {st['why']}"
     elif st["state"] == "resting":
         line += f"\n           resting: {st['why']}"
     elif st["state"] == "failing":
@@ -193,6 +199,8 @@ def duty_state(d: dict[str, Any], states: dict[str, dict[str, Any]]) -> str:
         return "partly waiting on setup"
     if all(s == "not_run" for s in sts):
         return "not started yet"
+    if "partial" in sts:
+        return "running on partial data"
     return "running"
 
 

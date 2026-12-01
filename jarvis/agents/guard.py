@@ -9,6 +9,10 @@ places, changes or closes a trade; it only tells you, on your phone and in Disco
   Big loss      a single loss bigger than DONNA_GUARD_LOSS_PCT (default 1) % of the balance.
   Trade count   a heads-up 2 trades before the PAD limit (s.6.2, 10 a day), and a stop when it is reached.
   Losing run    DONNA_GUARD_STREAK (default 3) losses in a row today: stop for the day.
+  Bigger after  a trade opened inside a cool-off that is BIGGER than the loss before it (revenge size).
+  Broken twice  a second cool-off broken on the same day: a firmer "stop for today".
+  Over limit    every trade past the PAD limit gets its own tap (each one is a PAD breach to record).
+  Day loss cap  today's closed losses past DONNA_GUARD_DAY_LOSS_PCT (default 2) % of the balance: stop for today.
   PAD flag      any new PAD policy flag (no stop, risk over 2%, restricted symbol...) as soon as it is seen.
 
 Each tap goes out once (a restart never repeats it) and only for trades from the last 30 minutes, so a history
@@ -31,6 +35,7 @@ ON = os.getenv("DONNA_GUARD", "1") not in ("0", "off", "false", "no")
 COOLOFF_MIN = float(os.getenv("DONNA_COOLOFF_MIN", "15"))
 LOSS_PCT = float(os.getenv("DONNA_GUARD_LOSS_PCT", "1"))
 STREAK = int(os.getenv("DONNA_GUARD_STREAK", "3"))
+DAY_LOSS_PCT = float(os.getenv("DONNA_GUARD_DAY_LOSS_PCT", "2"))
 FRESH_MIN = 30          # only trades opened or closed this recently can trigger a tap
 
 
@@ -89,24 +94,41 @@ def assess(rows: list[dict[str, Any]], balance: float | None, now: datetime, tz:
                         f"{last['symbol']} lost {_money(last['net'])}, {-last['net'] / balance * 100:.1f}% of the "
                         f"balance (your rule: {LOSS_PCT:g}%). Put a hard stop on every trade."))
 
-    # a trade opened inside a cool-off
+    # a trade opened inside a cool-off (and, worse, bigger than the loss before it, or the 2nd break today)
+    broken_today: set[str] = set()
     for o in opens:
         t = _dt(o["opened_utc"])
+        before = [r for r in losses if _dt(r["closed_utc"]) <= t and r["position_id"] != o["position_id"]]
+        if not before or (t - _dt(before[-1]["closed_utc"])).total_seconds() / 60 >= COOLOFF_MIN:
+            continue
+        loss = before[-1]
+        if t.astimezone(tz).date() == today:
+            broken_today.add(loss["position_id"])
         if t < fresh:
             continue
-        before = [r for r in losses if _dt(r["closed_utc"]) <= t and r["position_id"] != o["position_id"]]
-        if before:
-            gap = (t - _dt(before[-1]["closed_utc"])).total_seconds() / 60
-            if gap < COOLOFF_MIN:      # one tap per cool-off, however many trades follow
-                out.append((f"toosoon:{before[-1]['position_id']}",
-                            f"You opened {o['symbol']} {gap:.0f} min after a loss, inside the {COOLOFF_MIN:g}-min "
-                            f"cool-off. This is the pattern that costs you most. Check the stop is in, or step away."))
+        gap = (t - _dt(loss["closed_utc"])).total_seconds() / 60
+        # one tap per cool-off, however many trades follow
+        out.append((f"toosoon:{loss['position_id']}",
+                    f"You opened {o['symbol']} {gap:.0f} min after a loss, inside the {COOLOFF_MIN:g}-min "
+                    f"cool-off. This is the pattern that costs you most. Check the stop is in, or step away."))
+        if (o.get("units") or 0) > (loss.get("units") or 0) > 0:
+            out.append((f"bigger:{o['position_id']}",
+                        f"{o['symbol']} was opened BIGGER ({o['units']:g} vs {loss['units']:g} units) right after a "
+                        f"loss. Sizing up to win it back is revenge trading: cut it back to your normal size."))
+        if len(broken_today) >= 2:
+            out.append((f"broken2:{today}", f"Second cool-off broken today. Stop for today: close the platform, "
+                                            f"the guard and your own record say the rest of today costs money."))
 
     # trades used today (PAD s.6.2)
     n = sum(1 for o in opens if _dt(o["opened_utc"]).astimezone(tz).date() == today)
     if n >= limit:
         out.append((f"limit:{today}", f"{n} trades today: the PAD limit of {limit} is reached (s.6.2). "
                                       f"Stop for today; tomorrow is a fresh day."))
+        today_opens = [o for o in opens if _dt(o["opened_utc"]).astimezone(tz).date() == today]
+        for i, o in enumerate(today_opens[limit:], start=limit + 1):
+            if _dt(o["opened_utc"]) >= fresh:
+                out.append((f"over:{o['position_id']}", f"Trade {i} today ({o['symbol']}) is past the PAD limit of "
+                                                        f"{limit}: a breach of s.6.2 to note in your PAD record."))
     elif limit > 3 and n >= limit - 2:
         out.append((f"near:{today}", f"{n} of {limit} trades used today (PAD s.6.2). Make the last ones count."))
 
@@ -117,6 +139,12 @@ def assess(rows: list[dict[str, Any]], balance: float | None, now: datetime, tz:
         run = sum(r["net"] for r in today_closes[-STREAK:])
         out.append((f"streak:{today}", f"{STREAK} losses in a row today ({_money(run)}). Stop for the day: in your "
                                        f"rule replay, stopping after {STREAK} losses in a row made money (!edge)."))
+    # day loss cap: today's closed losses as a share of the balance
+    day_net = sum(r["net"] for r in closes if _dt(r["closed_utc"]).astimezone(tz).date() == today)
+    if balance and balance > 0 and day_net < 0 and -day_net / balance * 100 >= DAY_LOSS_PCT \
+            and closes and _dt(closes[-1]["closed_utc"]) >= fresh:
+        out.append((f"dayloss:{today}", f"Today is down {_money(day_net)}, {-day_net / balance * 100:.1f}% of the "
+                                        f"balance (your cap: {DAY_LOSS_PCT:g}%). Stop for today."))
     return list(dict(reversed(out)).items())[::-1]   # one message per key, the first one found
 
 
@@ -126,7 +154,7 @@ def _rows(login: str, now: datetime) -> list[dict[str, Any]]:
     since = (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
     with pad._db() as c:
         return [dict(r) for r in c.execute(
-            "SELECT position_id, symbol, opened_utc, closed_utc, net FROM pad_positions WHERE login = ? AND "
+            "SELECT position_id, symbol, units, opened_utc, closed_utc, net FROM pad_positions WHERE login = ? AND "
             "(opened_utc >= ? OR closed_utc >= ?)", (login, since, since))]
 
 
@@ -221,7 +249,7 @@ def scorecard_lines(login: str = "", now: datetime | None = None, days: int = 7)
     since = (now - timedelta(days=days + 1)).strftime("%Y-%m-%d %H:%M:%S")
     with pad._db() as c:
         rows = [dict(r) for r in c.execute(
-            "SELECT position_id, symbol, opened_utc, closed_utc, net FROM pad_positions WHERE login = ? AND "
+            "SELECT position_id, symbol, units, opened_utc, closed_utc, net FROM pad_positions WHERE login = ? AND "
             "(opened_utc >= ? OR closed_utc >= ?)", (login, since, since))]
     s = scorecard(rows, now, days, _tz(), _limit())
     if not s["trades"] and not s["losses"]:
@@ -262,7 +290,8 @@ def status_lines(login: str = "", now: datetime | None = None) -> list[str]:
         run += 1
     L.append(f" Trades today: {n} of {limit}. Losses in a row today: {run} (stop at {STREAK}).")
     L.append(f" Rules: {COOLOFF_MIN:g}-min cool-off after a loss; a single loss over {LOSS_PCT:g}% of the balance; "
-             f"{limit} trades a day; stop after {STREAK} losses in a row; every PAD flag.")
+             f"{limit} trades a day (each one past it tapped); stop after {STREAK} losses in a row or a "
+             f"{DAY_LOSS_PCT:g}% down day; bigger size after a loss; every PAD flag.")
     return L
 
 

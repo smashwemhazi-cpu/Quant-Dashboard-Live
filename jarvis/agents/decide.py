@@ -299,6 +299,28 @@ def morning_lines() -> list[str]:
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 
 
+NUDGE_MIN_ITEMS = int(os.getenv("DONNA_DECIDE_NUDGE_MIN", "3"))
+
+
+def nudge_text() -> str | None:
+    """One gentle midday line when the list has NUDGE_MIN_ITEMS+ things and nothing was decided today.
+    Once a day at most (the caller's once-key); None when there is nothing to say."""
+    from jarvis.agents.mind import _local_day, _today
+
+    its = items()
+    if len(its) < NUDGE_MIN_ITEMS:
+        return None
+    today = _today()
+    with _db() as c:
+        last = c.execute("SELECT MAX(ts) FROM decide_log").fetchone()[0]
+    if last and _local_day(last) == today:
+        return None
+    late = sum(1 for i in its if i.get("late"))
+    return (f"{len(its)} quick decisions waiting" + (f" ({late} late)" if late else "") +
+            ". Two minutes on the Decide panel (or !decide) and they're off your plate; "
+            "'later' is a fine answer too.")
+
+
 def command(cmd: str, rest: str) -> str | None:
     if cmd not in ("!decide", "!decisions"):
         return None

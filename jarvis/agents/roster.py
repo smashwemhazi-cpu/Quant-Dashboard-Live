@@ -64,11 +64,11 @@ ROSTER: dict[str, dict[str, Any]] = {
     # ---- Watch the desk and the markets
     "dealing": {"does": "Dealing desk: LP slippage root cause, trader toxicity, A/B book, desk report.",
                 "jobs": ["lp_slippage", "desk_report"],
-                "next": "Needs broker-level data feeds (the 'Book, Trading Activity, Price Streams' in the wrap). "
-                        "Only possible with back-office / LP data access.",
+                "next": "Now on your own data: your stop fills (slippage) and a market + account desk report. Firm-wide LP "
+                        "and book view switch on by themselves with back-office / LP data.",
                 "needs": "broker data feed (back office / LP)"},
     "execution": {"does": "Fill quality, slippage and failed orders.", "jobs": ["execution"],
-                  "next": "Same broker-level feed as dealing.", "needs": "broker data feed (back office / LP)"},
+                  "next": "Now on your own fills (stop-outs, stop slippage); requested-vs-filled needs the firm report.", "needs": "broker data feed (back office / LP)"},
     "market": {"does": "Market regime, volatility and macro context for the morning brief.",
                "jobs": ["morning_brief"], "next": "Working."},
     "briefing": {"does": "Morning dispatch (06:00 UTC) and daily wrap: prices, big moves, headlines, odds.",
@@ -105,9 +105,10 @@ ROSTER: dict[str, dict[str, Any]] = {
     "attribution": {"does": "Which source brings funded clients.", "jobs": [],
                     "next": "Needs CRM data (Syntellicore off).", "needs": "Syntellicore access"},
     "clients": {"does": "Clients at risk of leaving and retention actions.", "jobs": ["retention"],
-                "next": "Needs CRM data (Syntellicore off).", "needs": "Syntellicore access"},
+                "next": "Now on your own data: inbox contacts and lead-finder partners who went quiet (!owndata).",
+                "needs": "Syntellicore access"},
     "pipeline": {"does": "Deal pipeline health and stale deals.", "jobs": ["pipeline"],
-                 "next": "Needs CRM data (Syntellicore off); lead-finder pipeline is in !leads stats.",
+                 "next": "Now runs on the lead-finder pipeline and your Decide taps (!owndata); CRM deals with Syntellicore.",
                  "needs": "Syntellicore access"},
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
@@ -168,7 +169,11 @@ def records(states: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[s
         js = [j["state"] for j in jobs]
         if "failing" in js:
             state = "needs a fix"
-        elif "waiting" in js or (r.get("needs") and not act[name]["count"]):
+        elif "waiting" in js:
+            state = "waiting on setup"
+        elif "partial" in js:
+            state = "partial data"
+        elif r.get("needs") and not act[name]["count"]:
             state = "waiting on setup"
         elif act[name]["count"] or (js and all(s in ("ok", "resting") for s in js)):
             state = "working"
