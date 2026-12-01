@@ -5,6 +5,10 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-01 · Read the lead message before you approve
+
+**What was done:** each lead on the Decide list now has **Show message**. It opens the exact first message DONNA would use, how to reach that lead, and a **Copy message** button. `!leads messages` (or `!leads today messages`) shows today's three leads with their messages, and `!decide` points to it. Reading a message changes nothing: the lead stays "new", and nothing is sent.
+
 ## 2026-12-01 · Idle agents work on your own data, a firmer guard, private-repo ready
 
 **What was done:**

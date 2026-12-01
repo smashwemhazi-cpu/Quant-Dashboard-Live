@@ -152,7 +152,9 @@ def items() -> list[dict[str, Any]]:
             if r["status"] == "new":
                 out.append({"id": f"l{r['id']}", "kind": "lead", "title": f"Lead #{r['id']}: {r['name'][:60]}",
                             "detail": f"{r['country']} · {leadfinder.contact_route(r).split(':')[0]} · {r['url']}",
-                            "yes": "Contact: approve", "no": "Not a fit"})
+                            "yes": "Contact: approve", "no": "Not a fit",
+                            # the first message exactly as it would go out, so it can be read before approving
+                            "message": leadfinder.draft_body(r), "how": leadfinder.contact_route(r)})
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "leads", "error": str(e)[:200]})
     hidden = _snoozed()
@@ -281,6 +283,8 @@ def text() -> str:
     for i in its:
         L.append(f" [{i['id']}] {i['title']}" + (" (late)" if i.get("late") else ""))
         L.append(f"     {i['detail'][:160]}")
+        if i.get("message"):
+            L.append(f"     message: !leads draft {i['id'][1:]}  (or all three: !leads messages)")
         L.append(f"     yes = {i['yes']} | no = {i['no']} | later")
     L.append("Answer: !decide <id> yes / no / later")
     return "\n".join(L)

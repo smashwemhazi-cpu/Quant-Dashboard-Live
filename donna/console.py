@@ -103,7 +103,7 @@ def state() -> dict[str, Any]:
                                         "due": t["due"], "overdue": bool(t["due"] and t["due"] < today)}
                                        for t in assistant.list_tasks()[:12]]),
             "mail": _section(mail), "kris": _section(kris), "risk": _section(rhythm.risk_lines),
-            "decide": _section(lambda: [{k: i.get(k) for k in ("id", "kind", "title", "detail", "yes", "no", "late")}
+            "decide": _section(lambda: [{k: i.get(k) for k in ("id", "kind", "title", "detail", "yes", "no", "late", "message", "how")}
                                         for i in decide.items()])}
 
 
