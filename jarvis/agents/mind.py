@@ -253,8 +253,10 @@ def chat(text: str, channel: str = "default", brain: Any = None, allow_writes: b
         from jarvis.core.brain import Brain
 
         brain = Brain()
-    msgs = history(channel) + [{"role": "user", "content": text}]
-    reply = brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=persona())
+    past = history(channel)
+    msgs = past + [{"role": "user", "content": text}]
+    reply = _team_ask(brain, msgs, text, next((m["content"] for m in reversed(past) if m["role"] == "user"), ""),
+                      channel, allow_writes)
     if reply.startswith(FAILED_REPLIES):  # an outage message isn't conversation - don't make it context
         return reply
     with _db() as c:
@@ -263,6 +265,32 @@ def chat(text: str, channel: str = "default", brain: Any = None, allow_writes: b
         c.execute("DELETE FROM conversation WHERE channel = ? AND id NOT IN (SELECT id FROM conversation "
                   "WHERE channel = ? ORDER BY id DESC LIMIT ?)", (channel, channel, KEEP_TURNS))
     return reply
+
+
+def _team_ask(brain: Any, msgs: list[dict[str, str]], text: str, previous: str, channel: str,
+              allow_writes: bool) -> str:
+    """DONNA passes the message to the right team lead (its brief + only its tools); whole team if unclear
+    or if the lead says it needs another team."""
+    import inspect
+
+    from jarvis.agents import team
+
+    base = persona()
+    if "only" not in inspect.signature(brain.ask).parameters:       # a stand-in brain (tests): no routing
+        return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
+    from jarvis.core.registry import all_tools
+
+    p = team.plan(text, previous, [t.name for t in all_tools()])
+    if not p["teams"]:
+        team.log_route([], False)
+        return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
+    reply = brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base + p["brief"],
+                      only=p["tools"])
+    handed = team.needs_handoff(reply) and not reply.startswith(FAILED_REPLIES)
+    team.log_route(p["teams"], handed)
+    if handed:   # the lead needs another team: DONNA answers with everyone
+        return brain.ask(msgs, user=f"donna:{channel}", allow_writes=allow_writes, system=base)
+    return team.strip_handoff(reply)
 
 
 # ------------------------------------------------------------------ brain dump
