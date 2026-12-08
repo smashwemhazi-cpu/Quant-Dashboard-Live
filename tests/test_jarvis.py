@@ -1066,8 +1066,9 @@ def test_lead_finder_web_search_keeps_business_pages_and_drops_personal_profiles
     assert "Added #" in leadfinder.command("!leads", "add https://www.linkedin.com/company/mombasa-pips KE runs a 3k academy")
     assert "isn't cleared" in leadfinder.command("!leads", "add https://x.com/y ZA note")
     assert "LEADS" in leadfinder.command("!crm", "")                                    # the CRM backlog moved here
-    # retention: never-actioned prospects go after 180 days; the approved one stays
-    assert leadfinder.purge(datetime(2027, 6, 1, tzinfo=timezone.utc)) == 2
+    # retention: never-actioned prospects go after 180 days; the approved one stays. Measured from today, so the
+    # test doesn't expire as the calendar moves on (it broke after 3 Dec 2026 with a fixed date).
+    assert leadfinder.purge(datetime.now(timezone.utc) + __import__("datetime").timedelta(days=200)) == 2
     assert [p["id"] for p in leadfinder.shortlist("ib")] == [pid]
 
 

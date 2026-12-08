@@ -87,10 +87,12 @@ DUTIES: list[dict[str, Any]] = [
                 "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
                 "pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first "
                 "lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its "
-                "standing orders and escalates anything that gets worse.",
-     "agents": ["house", "sitroom"],
-     "jobs": ["house", "sitroom"],
-     "commands": "!sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
+                "standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead "
+                "one goal a week from its worst KPI, and every morning one page: what came in, what went out "
+                "(only what you approved) and what needs your yes.",
+     "agents": ["house", "sitroom", "ceo"],
+     "jobs": ["house", "sitroom", "ceo"],
+     "commands": "!page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
      "proof": "!sitrep always answers where we are and what we're up to; a front that gets worse reaches you "
               "within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises."},
     {"key": "self", "name": "Keep herself honest and running",

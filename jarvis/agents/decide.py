@@ -11,6 +11,8 @@ tasks, approvals) and mostly sat there. Now they are one list, in the console an
   house       a house rule or habit DONNA proposes for the firm (jarvis/agents/house.py)
                                             Yes = adopt / start it     No = not for us
   verdict     a logged decision whose check date came   Yes = it worked   No = it didn't
+  action      a message staged to go out (meeting invitation, reply, outreach) with the exact text
+                                            Yes = approve and send   No = reject   (the same as its Approve button)
 
 Later hides an item for a day. Every choice is remembered, and DONNA learns from them:
   - an email sender you said No to 3 times (and never Yes) -> she suggests treating its mail as FYI
@@ -171,6 +173,10 @@ def items() -> list[dict[str, Any]]:
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "channel", "error": str(e)[:200]})
     try:
+        out.extend(action_items())
+    except Exception as e:  # noqa: BLE001
+        audit.log("decide", "source_error", {"source": "actions", "error": str(e)[:200]})
+    try:
         from jarvis.agents import house
 
         out.extend(house.decide_items())
@@ -184,6 +190,46 @@ def items() -> list[dict[str, Any]]:
         audit.log("decide", "source_error", {"source": "campaigns", "error": str(e)[:200]})
     hidden = _snoozed()
     return [i for i in out if i["id"] not in hidden][:LIMIT]
+
+
+ACTION_TITLES = {"SEND_INVITE": "Send this meeting invitation?", "SEND_REPLY": "Send this reply?",
+                 "BROADCAST_SIGNAL": "Broadcast this signal?", "DISPATCH_OUTREACH": "Send this outreach message?",
+                 "DEPLOY_STRATEGY": "Copy this strategy to the DEMO server?"}
+
+
+def action_items() -> list[dict[str, Any]]:
+    """Messages staged with Approve / Reject buttons (donna.app actions): the same approval, on the one list."""
+    from donna import app
+
+    app.init_db()
+    out = []
+    for r in app.list_pending("decide-list")[:4]:
+        out.append({"id": "a:" + r["action_id"][:10], "kind": "action",
+                    "title": ACTION_TITLES.get(r["action_type"], f"Approve {r['action_type']}?"),
+                    "detail": f"to {r['destination'] or '-'} · waiting since {str(r['created_at'])[:16].replace('T', ' ')}",
+                    "yes": "Approve: send", "no": "Reject", "message": r["preview_text"] or "",
+                    "how": "Goes out only when you approve this exact text; the record keeps who approved and when."})
+    return out
+
+
+def _decide_action(prefix: str, choice: str) -> str:
+    from donna import app
+
+    app.init_db()
+    full = [r["action_id"] for r in app.list_pending("decide-list") if r["action_id"].startswith(prefix)]
+    if len(full) != 1:
+        return f"No waiting message a:{prefix}. Type !decide to see the list."
+    if choice == "later":
+        _snooze("a:" + prefix)
+        return "I'll ask again tomorrow (it still expires at its own time)."
+    _log("a:" + prefix, "action", choice)
+    try:
+        r = app.decide(full[0], choice == "yes", "SH (Decide list)")
+    except Exception as e:  # noqa: BLE001 - e.g. someone answered on the phone a second earlier
+        return f"Couldn't: {getattr(e, 'detail', e)}"
+    if r["status"] == "REJECTED":
+        return "Rejected: nothing was sent."
+    return f"{r['status'].title()}: {r.get('result', '')}".strip()
 
 
 CAMPAIGN_GAP_DAYS = int(os.getenv("DONNA_CAMPAIGN_GAP_DAYS", "21"))   # one proposal per country per 3 weeks
@@ -236,6 +282,8 @@ def decide(item: str, choice: str) -> str:
     item = item.strip().lstrip("#")
     if not choice:
         return "Say yes, no or later: !decide c12 yes"
+    if item.startswith("a:"):
+        return _decide_action(item[2:], choice)
     kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign",
             "p": "post", "h": "house", "v": "verdict"}.get(item[:1], "")
     if kind in ("house", "verdict"):
@@ -383,7 +431,7 @@ def morning_lines() -> list[str]:
     words = {"rule": "habit to confirm", "complaint": "complaint to confirm", "email": "email", "task": "overdue task",
              "lead": "lead", "campaign": "campaign proposal",
              "post": "channel post to approve", "house": "house rule or habit proposed",
-             "verdict": "decision to check"}
+             "verdict": "decision to check", "action": "message to approve"}
     return [f"DECIDE - {len(its)} quick decisions (console Decide panel, or !decide)",
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 
