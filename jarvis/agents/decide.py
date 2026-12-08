@@ -11,6 +11,8 @@ tasks, approvals) and mostly sat there. Now they are one list, in the console an
   house       a house rule or habit DONNA proposes for the firm (jarvis/agents/house.py)
                                             Yes = adopt / start it     No = not for us
   verdict     a logged decision whose check date came   Yes = it worked   No = it didn't
+  followup    a partner lead with no reply, day 3 / day 7 (jarvis/agents/leadchase.py), with the exact text
+                                            Yes = send it (Telegram) or approve it for you to send   No = stop chasing
   action      a message staged to go out (meeting invitation, reply, outreach) with the exact text
                                             Yes = approve and send   No = reject   (the same as its Approve button)
 
@@ -173,6 +175,12 @@ def items() -> list[dict[str, Any]]:
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "channel", "error": str(e)[:200]})
     try:
+        from jarvis.agents import leadchase
+
+        out.extend(leadchase.decide_items())
+    except Exception as e:  # noqa: BLE001
+        audit.log("decide", "source_error", {"source": "followups", "error": str(e)[:200]})
+    try:
         out.extend(action_items())
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "actions", "error": str(e)[:200]})
@@ -284,6 +292,14 @@ def decide(item: str, choice: str) -> str:
         return "Say yes, no or later: !decide c12 yes"
     if item.startswith("a:"):
         return _decide_action(item[2:], choice)
+    if item.startswith("f:"):
+        if choice == "later":
+            _snooze(item)
+            return "I'll ask again tomorrow."
+        from jarvis.agents import leadchase
+
+        _log(item, "followup", choice)
+        return leadchase.answer(item, choice)
     kind = {"r": "rule", "c": "complaint", "e": "email", "t": "task", "l": "lead", "g": "campaign",
             "p": "post", "h": "house", "v": "verdict"}.get(item[:1], "")
     if kind in ("house", "verdict"):
@@ -431,7 +447,7 @@ def morning_lines() -> list[str]:
     words = {"rule": "habit to confirm", "complaint": "complaint to confirm", "email": "email", "task": "overdue task",
              "lead": "lead", "campaign": "campaign proposal",
              "post": "channel post to approve", "house": "house rule or habit proposed",
-             "verdict": "decision to check", "action": "message to approve"}
+             "verdict": "decision to check", "action": "message to approve", "followup": "lead follow-up"}
     return [f"DECIDE - {len(its)} quick decisions (console Decide panel, or !decide)",
             " " + ", ".join(f"{n} {words[k]}{'s' if n != 1 else ''}" for k, n in kinds.items())]
 

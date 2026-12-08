@@ -142,6 +142,12 @@ def outbound(days: float = 30, now: datetime | None = None) -> list[dict[str, An
     except Exception as e:  # noqa: BLE001
         audit.log("ceo", "source_error", {"source": "lead_outbox", "error": str(e)[:200]})
     try:
+        from jarvis.agents import leadchase
+
+        rows += leadchase.outbound(since)
+    except Exception as e:  # noqa: BLE001
+        audit.log("ceo", "source_error", {"source": "followups", "error": str(e)[:200]})
+    try:
         from donna import app
 
         app.init_db()

@@ -558,15 +558,24 @@ def confirm_send(pid: int, now: datetime | None = None) -> str:
 
 
 def outbox_queue() -> list[dict[str, Any]]:
+    """First messages, then follow-ups (jarvis.agents.leadchase), each confirmed by SH one by one."""
     with _outbox() as db:
-        return [dict(r) for r in db.execute("SELECT prospect, handle, text FROM lead_outbox WHERE status = 'queued' "
-                                            "ORDER BY confirmed LIMIT 5")]
+        first = [dict(r) for r in db.execute("SELECT prospect, handle, text FROM lead_outbox WHERE status = 'queued' "
+                                             "ORDER BY confirmed LIMIT 5")]
+    from jarvis.agents import leadchase
+
+    return first + leadchase.queue()[:max(0, 5 - len(first))]
 
 
 def outbox_result(pid: int, ok: bool, detail: str = "", now: datetime | None = None) -> None:
     with _outbox() as db:
-        db.execute("UPDATE lead_outbox SET status = ?, sent = ?, detail = ? WHERE prospect = ? AND status = 'queued'",
-                   ("sent" if ok else "failed", _now(now), detail[:200], pid))
+        n = db.execute("UPDATE lead_outbox SET status = ?, sent = ?, detail = ? WHERE prospect = ? AND status = 'queued'",
+                       ("sent" if ok else "failed", _now(now), detail[:200], pid)).rowcount
+    if not n:   # not a first message: a follow-up for a lead already contacted
+        from jarvis.agents import leadchase
+
+        leadchase.result(pid, ok, detail, now)
+        return
     if ok:
         update(pid, "contacted", "first message sent by DONNA after your confirmation", now)
 
@@ -804,6 +813,10 @@ def command(cmd: str, rest: str) -> str | None:
     sub = parts[0].lower()
     if sub == "crm":
         return command("!crm", "")
+    if sub in ("chase", "followup", "followups", "follow-up"):
+        from jarvis.agents import leadchase
+
+        return leadchase.chase_text()
     if sub in ("today", "next"):
         if len(parts) > 1 and parts[1].lower() in ("messages", "msgs", "full"):
             return today_messages(3)

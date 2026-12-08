@@ -5,6 +5,24 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-08 · Lead follow-up: day 3 and day 7, only with your yes
+
+**What was done**
+- A partner (IB) lead you contacted who hasn't replied gets a short follow-up draft on day 3, and a last one on day 7.
+  Each one waits on the Decide list with its exact text. Yes on a Telegram lead (first message sent by DONNA): the lead
+  monitor sends it within about 5 minutes. Yes on any other route: approved for you to copy and send yourself.
+  No: DONNA stops following up that lead.
+- A reply, STOP or any other step stops the chase at once, even a follow-up already queued.
+- Traders are never chased: their first message only asked for consent, and no answer means no consent.
+- Follow-ups count toward the same daily send cap, and every one is in `!outbox` with who approved it and when.
+- `!leads chase` shows what is due and what went out.
+
+**Why:** SH asked that no lead goes cold (the AI CRO idea), with nothing going out without approval.
+
+**What you'll notice:** "Follow up lead #N, day 3?" items on the Decide list and the morning page.
+
+**Recommendations:** next is the weekly content calendar (marketing) from the growth lead's goal.
+
 ## 2026-12-08 · The CEO desk: one page, one approval list, weekly goals per team lead
 
 **What was done**
