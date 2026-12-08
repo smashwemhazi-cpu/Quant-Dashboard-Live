@@ -173,8 +173,9 @@ def items() -> list[dict[str, Any]]:
         for p in [p for p in channel.pending() if p["id"] not in later][:3]:
             out.append({"id": f"p{p['id']}", "kind": "post", "title": "Post to the Vertex 1 channel?",
                         "detail": f"{p['source']} · {p['text'][:110]}", "yes": "Post it", "no": "Don't post",
-                        "message": p["text"], "how": f"Posts to {channel.channel_id() or 'the channel (not set up yet)'}"
-                                                     " through the DONNA bot, only when you tap Post it."})
+                        "message": p["text"], "how": f"Post it: to {channel.channel_id() or 'Telegram (channel not set up yet)'}"
+                                                     " through the DONNA bot, plus LinkedIn and Facebook versions"
+                                                     " for you to paste (!social)."})
     except Exception as e:  # noqa: BLE001
         audit.log("decide", "source_error", {"source": "channel", "error": str(e)[:200]})
     try:

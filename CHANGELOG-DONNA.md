@@ -5,6 +5,20 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-08 · Ready-to-paste LinkedIn and Facebook copies of every approved post
+
+**What was done**
+- "Post it" on a channel post now also makes a LinkedIn and a Facebook version: the same approved words, a tracked link
+  to the website, a few hashtags and the risk warning. No new claims are added.
+- The copies are sent to your DONNA channel (Discord / phone), shown in the console reply, and kept under `!social`.
+  After you post one: `!social pasted <copy number>`.
+- Without the Telegram channel set up, "Post it" still makes the copies (the post is marked approved, nothing goes to
+  Telegram).
+- `!outbox` lists each copy: ready for you to paste, or pasted by you, with your approval.
+
+**Why:** SH wants the content on LinkedIn and Facebook too, picked up from DONNA. DONNA can't log in to those platforms,
+so SH pastes; the record stays complete.
+
 ## 2026-12-08 · Weekly content calendar: a post every weekday, each with your yes
 
 **What was done**

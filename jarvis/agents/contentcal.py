@@ -9,7 +9,8 @@ How it works (no Claude credit needed, no paid service):
            check (no promised returns, no account management, no tips to copy, no prop-challenge passing) and carries
            the risk warning, exactly like every other channel post.
   Each day that day's post appears on the Decide list as "Post to the Vertex 1 channel?" with its exact text.
-           Post it = published through the DONNA bot. Don't post = dropped. Future days stay hidden until their day.
+           Post it = published through the DONNA bot, plus LinkedIn and Facebook versions to paste (!social).
+           Don't post = dropped. Future days stay hidden until their day.
   Next Monday last week's unanswered posts are withdrawn (marked "expired"), so nothing stale goes out late.
 
 The library rotates by week number and skips any text already used, so the channel doesn't repeat itself.
@@ -250,7 +251,8 @@ def text(now: datetime | None = None) -> str:
     L = [f"CONTENT CALENDAR - week of {wk} (each post waits for your 'Post it' on its day)"]
     for r in rows:
         p = channel.get(r["post"]) if r["post"] else None
-        state = {"proposed": "waiting for you", "posted": "posted", "declined": "not posted",
+        state = {"proposed": "waiting for you", "posted": "posted", "approved": "approved, copies to paste (!social)",
+                 "declined": "not posted",
                  "expired": "expired"}.get((p or {}).get("status", ""), "not available")
         L.append(f" {r['day']}  {r['theme']} ({r['why']}) - {state}")
         if p:

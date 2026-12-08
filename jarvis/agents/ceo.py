@@ -128,6 +128,11 @@ def outbound(days: float = 30, now: datetime | None = None) -> list[dict[str, An
                                (since,)):
                 rows.append({"ts": r["decided"], "what": f"Channel post #{r['id']}", "to": channel.channel_id() or "channel",
                              "approved_by": "you (Post it)", "result": "posted", "text": r["text"]})
+            for r in c.execute("SELECT s.id, s.platform, s.text, s.created, s.pasted, p.decided FROM social_copies s "
+                               "JOIN channel_posts p ON p.id = s.post WHERE s.created >= ?", (since,)):
+                rows.append({"ts": r["pasted"] or r["created"], "what": f"{r['platform'].title()} copy #{r['id']}",
+                             "to": r["platform"], "approved_by": f"you (Post it, {str(r['decided'])[:16]})",
+                             "result": "pasted by you" if r["pasted"] else "ready for you to paste", "text": r["text"]})
     except Exception as e:  # noqa: BLE001
         audit.log("ceo", "source_error", {"source": "channel", "error": str(e)[:200]})
     try:
