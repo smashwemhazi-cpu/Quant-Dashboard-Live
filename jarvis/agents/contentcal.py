@@ -9,7 +9,7 @@ How it works (no Claude credit needed, no paid service):
            check (no promised returns, no account management, no tips to copy, no prop-challenge passing) and carries
            the risk warning, exactly like every other channel post.
   Each day that day's post appears on the Decide list as "Post to the Vertex 1 channel?" with its exact text.
-           Post it = published through the DONNA bot, plus LinkedIn and Facebook versions to paste (!social).
+           Post it = published through the DONNA bot, plus LinkedIn and Instagram versions to paste (!social).
            Don't post = dropped. Future days stay hidden until their day.
   Next Monday last week's unanswered posts are withdrawn (marked "expired"), so nothing stale goes out late.
 

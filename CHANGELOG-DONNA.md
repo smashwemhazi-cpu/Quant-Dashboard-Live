@@ -5,6 +5,12 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-08 · Instagram copy instead of Facebook
+
+Vertex 1 uses a LinkedIn page, Instagram and the Telegram channel (no Facebook). The second ready-to-paste copy is now
+for Instagram: same approved words, "Link in bio" (Instagram captions don't make links clickable), hashtags and the risk
+warning.
+
 ## 2026-12-08 · Ready-to-paste LinkedIn and Facebook copies of every approved post
 
 **What was done**
