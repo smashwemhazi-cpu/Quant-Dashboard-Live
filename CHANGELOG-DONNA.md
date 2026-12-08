@@ -5,6 +5,19 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-09 · Decide on the phone with buttons; plain fix for the Google bridge error
+
+**What was done**
+- `!decide` (or /decide) in the DONNA Telegram bot now sends one message per item: the topic, the details, the exact
+  text of anything that would go out, and buttons under it: Yes / No / Later. A tap decides it and the buttons change to
+  what you chose. Before, it was one long wall of text with no buttons.
+- The Google bridge error ("answered with a web page (خطأ)") now says what Google's page said and how to fix it:
+  open the script, Run, allow permissions, then Deploy > Manage deployments > New version > Deploy.
+- The content calendar plans the week on any weekday if it wasn't planned yet (days already past are skipped), so the
+  first week starts without waiting for Monday.
+
+**Why:** SH found !decide on the phone unusable (no topics, no buttons) and the bridge error unreadable.
+
 ## 2026-12-08 · Instagram copy instead of Facebook
 
 Vertex 1 uses a LinkedIn page, Instagram and the Telegram channel (no Facebook). The second ready-to-paste copy is now

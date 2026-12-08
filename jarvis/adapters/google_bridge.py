@@ -54,8 +54,18 @@ def web_page_reason(url: str, page: str) -> str:
                 "Version: New version > Deploy")
     if "unable to open the file" in page or "not found" in page.lower()[:3000]:
         return "the bridge link is wrong or the deployment was archived - copy the Web app URL again (Deploy > Manage deployments)"
+    if re.search(r"authori[sz]ation is required|needs your permission|requires authori", page, re.I):
+        return ("the Google script needs your permission again: open script.google.com > Donna bridge > Run "
+                "(any function) > Review permissions > Allow, then Deploy > Manage deployments > edit > New version > Deploy")
     m = re.search(r"<title>(.*?)</title>", page, re.IGNORECASE | re.DOTALL)
-    return f"Google bridge answered with a web page ({(m.group(1).strip() if m else 'no title')[:80]}) instead of data"
+    title = (m.group(1).strip() if m else "no title")[:80]
+    body = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.I | re.S)
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+    said = said.replace(title, "", 1).strip()[:160]
+    return (f"Google bridge answered with an error page ({title}{': ' + said if said else ''}) instead of data. "
+            "Usual fix: open script.google.com > Donna bridge > Run (any function) and allow the permissions it asks "
+            "for, then Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy (the link stays "
+            "the same). Check 'Execute as: Me' and 'Who has access: Anyone'")
 
 
 BACKUP_MAX_BYTES = 20 * 1024 * 1024

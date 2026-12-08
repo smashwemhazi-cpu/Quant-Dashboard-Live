@@ -228,13 +228,15 @@ def hidden(today: date | None = None) -> set[int]:
 
 
 def job(now: datetime | None = None) -> dict[str, Any] | None:
-    """Scheduler (daily): plans the week on Monday, or the first day after a missed Monday (up to Wednesday)."""
+    """Scheduler (daily): plans the week on Monday, or on the first weekday after that if it hasn't been planned yet
+    (the days already past are skipped)."""
     now = now or _now()
     with _db() as c:
         have = c.execute("SELECT COUNT(*) FROM content_calendar WHERE week = ?",
                          (week_of(now.date()).isoformat(),)).fetchone()[0]
-    if have or now.weekday() > 2 or (now.weekday() < CONTENT_WEEKDAY):
-        return None
+    if have or now.weekday() > 4:
+        return None   # planned already, or the weekend: next Monday
+
     return plan(now)
 
 

@@ -87,6 +87,56 @@ def approval_keyboard(action_id: str) -> dict[str, Any]:
                                  {"text": "✖ Reject", "callback_data": f"reject:{action_id}"}]]}
 
 
+# ------------------------------------------------------------------ the Decide list, one card per item
+def _key(item_id: str) -> str:
+    """A short, stable button key for a Decide item (Telegram allows 64 bytes of button data)."""
+    import hashlib
+
+    return hashlib.sha1(item_id.encode()).hexdigest()[:12]
+
+
+def _short(label: str) -> str:
+    return label if len(label) <= 28 else label[:27] + "…"
+
+
+def decide_cards() -> list[tuple[str, dict[str, Any] | None]]:
+    """!decide on the phone: a short header, then one message per item with its own Yes / No / Later buttons,
+    the full topic, and the exact text of anything that would go out."""
+    from jarvis.agents import decide as decide_list
+
+    items = decide_list.items()
+    if not items:
+        return [("DECIDE: nothing waiting on you. 🎉", None)]
+    out: list[tuple[str, dict[str, Any] | None]] = [
+        (f"DECIDE - {len(items)} thing(s) only you can decide. One message each: tap a button under it.", None)]
+    for n, i in enumerate(items, 1):
+        lines = [f"{n}/{len(items)}  {i['title']}" + ("  (late)" if i.get("late") else ""), "", i["detail"]]
+        if i.get("message"):
+            lines += ["", "EXACT TEXT:", i["message"]]
+        if i.get("how"):
+            lines += ["", i["how"]]
+        k = _key(i["id"])
+        markup = {"inline_keyboard": [[{"text": "✅ " + _short(i["yes"]), "callback_data": f"dk:y:{k}"},
+                                       {"text": "✖ " + _short(i["no"]), "callback_data": f"dk:n:{k}"}],
+                                      [{"text": "⏰ Later", "callback_data": f"dk:l:{k}"}]]}
+        out.append(("\n".join(lines), markup))
+    return out
+
+
+def decide_tap(arg: str) -> tuple[str, dict[str, Any] | None]:
+    """A Yes / No / Later tap on a Decide card -> the result, and the card's buttons replaced by what you chose."""
+    from jarvis.agents import decide as decide_list
+
+    choice, _, k = arg.partition(":")
+    word = {"y": "yes", "n": "no", "l": "later"}.get(choice)
+    item = next((i for i in decide_list.items() if _key(i["id"]) == k), None)
+    if not word or not item:
+        return "Already answered (or no longer waiting).", {"inline_keyboard": []}
+    msg = decide_list.decide(item["id"], word)
+    label = {"yes": "✅ " + _short(item["yes"]), "no": "✖ " + _short(item["no"]), "later": "⏰ Later"}[word]
+    return msg, {"inline_keyboard": [[{"text": label, "callback_data": "noop"}]]}
+
+
 def decide(action_id: str, approve: bool, who: str) -> str:
     """Approve or reject a waiting action (the same as the console and /approve)."""
     from fastapi import HTTPException
@@ -114,6 +164,8 @@ def on_callback(cb: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
         new = [[{"text": f"✅ {arg}", "callback_data": "noop"} if b.get("callback_data") == f"done:{arg}" else b
                 for b in row] for row in rows]
         return msg, {"inline_keyboard": new}
+    if kind == "dk":
+        return decide_tap(arg)
     if kind in ("approve", "reject") and re.fullmatch(r"[0-9a-f]{32}", arg):
         return decide(arg, kind == "approve", who), {"inline_keyboard": []}
     return "", None
@@ -152,6 +204,10 @@ def handle_update(u: dict[str, Any]) -> None:
     chat = str(m["chat"]["id"])
     if user not in allowed:
         log.warning("ignored a message from Telegram user %s", user)   # strangers get no answer at all
+        return
+    if to_command(text).lower().strip() in ("!decide", "!decisions"):   # one card per item, with buttons
+        for body, markup in decide_cards():
+            send(chat, body, markup)
         return
     if to_command(text).lower().strip() == "!weekly":      # the one-page PDF, as a file on the phone
         try:
