@@ -68,11 +68,12 @@ DUTIES: list[dict[str, Any]] = [
      "proof": "A position without a stop or a hit daily-loss limit is flagged within 15 minutes."},
     {"key": "growth", "name": "Grow the business",
      "promise": "Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns "
-                "and compliant post drafts, tracks which source brings funded clients, flags clients at risk "
+                "and compliant post drafts, plans a week of channel posts every Monday (each waits for your yes), tracks which source brings funded clients, flags clients at risk "
                 "of leaving and runs one growth experiment a week.",
-     "agents": ["growth", "copilot", "leadfinder", "radar", "campaigns", "attribution", "clients", "pipeline"],
-     "jobs": ["marketing_drafts", "growth_review", "partner_radar", "retention", "pipeline"],
-     "commands": "!leads !crm !campaign !drafts !review !attribution !growth !exp",
+     "agents": ["growth", "copilot", "leadfinder", "radar", "campaigns", "contentcal", "attribution", "clients",
+                "pipeline"],
+     "jobs": ["marketing_drafts", "growth_review", "partner_radar", "retention", "pipeline", "content"],
+     "commands": "!content !leads !crm !campaign !drafts !review !attribution !growth !exp",
      "proof": "A fresh lead shortlist each week; nothing is sent to a lead without your confirm."},
     {"key": "mind", "name": "Think with you",
      "promise": "Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against "

@@ -133,6 +133,7 @@ INTENTS = [
     (re.compile(r"\b(one page|came in|went out|needs my yes|what needs (?:my )?(?:yes|approval))\b", re.I), "!page"),
     (re.compile(r"\b(outbox|what (?:did we|have we) sen[dt]|what was sent)\b", re.I), "!outbox"),
     (re.compile(r"\b(weekly goals|week'?s goals|team goals|ceo)\b", re.I), "!ceo"),
+    (re.compile(r"\b(content calendar|content plan|this week'?s posts|marketing calendar)\b", re.I), "!content"),
     (re.compile(r"\b(what (?:can|do) you do|your (?:job|mandate|duties)|who are you|how can you help)\b", re.I),
      "!mandate"),
     (re.compile(r"\b(brief(?:ing)? me|wake up|good morning|catch me up|what did i miss|sitrep)\b", re.I), "!wake"),

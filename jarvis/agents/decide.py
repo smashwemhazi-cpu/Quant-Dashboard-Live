@@ -167,7 +167,10 @@ def items() -> list[dict[str, Any]]:
     try:
         from jarvis.agents import channel
 
-        for p in channel.pending()[:3]:
+        from jarvis.agents import contentcal
+
+        later = contentcal.hidden()      # calendar posts wait for their own day
+        for p in [p for p in channel.pending() if p["id"] not in later][:3]:
             out.append({"id": f"p{p['id']}", "kind": "post", "title": "Post to the Vertex 1 channel?",
                         "detail": f"{p['source']} · {p['text'][:110]}", "yes": "Post it", "no": "Don't post",
                         "message": p["text"], "how": f"Posts to {channel.channel_id() or 'the channel (not set up yet)'}"
