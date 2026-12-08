@@ -8,10 +8,10 @@
   !channel            the channel, what's waiting and what was posted
   !channel post <text>  propose a post (it lands on the Decide list)
   !channel check      is the bot an admin of the channel?
-  !social             ready-to-paste LinkedIn and Facebook versions of your approved posts
+  !social             ready-to-paste LinkedIn and Instagram versions of your approved posts
   !social pasted 12   you posted copy #12 on its platform (kept in the record)
 
-Every post you approve also becomes a LinkedIn and a Facebook version, ready to paste by hand (DONNA can't log in to
+Every post you approve also becomes a LinkedIn and an Instagram version, ready to paste by hand (DONNA can't log in to
 those platforms). They are sent to your DONNA channel (Discord / phone) and kept under !social and in the console;
 !outbox records them with your approval. Without a Telegram channel set up, "Post it" still makes the copies.
 Setup on the server: vertex1-connect channel (the channel's @name; the DONNA phone bot must be an admin of it).
@@ -105,7 +105,7 @@ def get(pid: int) -> dict[str, Any] | None:
 
 
 def publish(pid: int) -> str:
-    """Your "Post it": sends this one post to the channel through the DONNA bot, and makes the LinkedIn and Facebook
+    """Your "Post it": sends this one post to the channel through the DONNA bot, and makes the LinkedIn and Instagram
     copies for you to paste. With no channel set up, only the copies are made."""
     p = get(pid)
     if not p:
@@ -133,8 +133,9 @@ def publish(pid: int) -> str:
     return f"Posted to {channel_id()}.\n\n" + social_text(make_copies(pid), deliver=True)
 
 
-# ------------------------------------------------------------------ LinkedIn / Facebook copies (pasted by you)
-HASHTAGS = {"linkedin": "#TradingEducation #RiskManagement #Forex", "facebook": "#TradingEducation #TradeResponsibly"}
+# ------------------------------------------------------------------ LinkedIn / Instagram copies (pasted by you)
+HASHTAGS = {"linkedin": "#TradingEducation #RiskManagement #Forex",
+            "instagram": "#TradingEducation #RiskManagement #Forex #cTrader #TradeResponsibly"}
 
 
 def _body_and_risk(text: str) -> tuple[str, str]:
@@ -151,8 +152,9 @@ def versions(text: str, pid: int = 0) -> dict[str, str]:
     body, risk = _body_and_risk(text)
     tag = f"post{pid}" if pid else "post"
     li = (f"{body}\n\nMore from {campaigns.FIRM}: {campaigns._link(tag, 'linkedin')}\n\n{HASHTAGS['linkedin']}\n\n{risk}")
-    fb = f"{body}\n\n{campaigns._link(tag, 'facebook')}\n\n{HASHTAGS['facebook']}\n\n{risk}"
-    return {"linkedin": li, "facebook": fb}
+    # Instagram captions don't make links clickable: point to the link in the profile instead
+    ig = f"{body}\n\nLink in bio: {campaigns.SITE.removeprefix('https://')}\n\n{HASHTAGS['instagram']}\n\n{risk}"
+    return {"linkedin": li, "instagram": ig}
 
 
 def make_copies(pid: int) -> list[dict[str, Any]]:
@@ -211,7 +213,7 @@ def social_command(rest: str) -> str:
         return mark_pasted(int(parts[1].lstrip("#")))
     w = list(reversed(copies(6, waiting_only=True)))
     if not w:
-        return "Nothing waiting to paste. Approved posts (Post it on the Decide list) get LinkedIn and Facebook copies."
+        return "Nothing waiting to paste. Approved posts (Post it on the Decide list) get LinkedIn and Instagram copies."
     return social_text(w)
 
 
