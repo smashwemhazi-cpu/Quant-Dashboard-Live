@@ -117,6 +117,9 @@ ROSTER: dict[str, dict[str, Any]] = {
     "sitroom": {"does": "The situation room: seven fronts every 30 minutes, standing orders per team lead, what the "
                         "crew did, and an escalation when anything gets worse.",
                 "jobs": ["sitroom"], "next": "Working. !sitrep, console Situation room panel."},
+    "ceo": {"does": "The CEO desk: one goal a week per team lead from its worst KPI (scored on Monday), the one "
+                    "morning page (came in / went out / needs your yes) and the record of everything that went out.",
+            "jobs": ["ceo"], "next": "Working. !page, !ceo, !outbox."},
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},

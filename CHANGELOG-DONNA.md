@@ -5,6 +5,30 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-08 · The CEO desk: one page, one approval list, weekly goals per team lead
+
+**What was done**
+- `!page` (also the top of the morning message, replacing the old DECIDE block): CAME IN in the last 24 hours (emails and
+  how many need you, new leads, lead replies, complaints, back-office reports, closed trades), WENT OUT (every message
+  that left the firm, each with who approved it), NEEDS YOUR YES (the Decide list), THIS WEEK'S GOALS.
+- One approval list: messages staged with Approve / Reject buttons (meeting invitations, replies, outreach) now also sit
+  on the Decide list with their exact text. Yes sends, No rejects; the record says "SH (Decide list)" and when.
+- `!outbox [days]`: the record of everything DONNA sent out (channel posts, first messages to leads, invitations,
+  replies): when, to where, who approved it, and the text. This is the evidence a regulator asks for on financial
+  promotions and client communications.
+- `!ceo`: every Monday (job `ceo`, 03:00 UTC) last week's goals are scored on their KPI (met = green), then each team
+  lead gets one goal from its worst KPI, red before amber. Leads with everything green get none. `!ceo plan`, `!ceo drop G3`.
+- Console understands "what came in", "what went out", "this week's goals".
+
+**Why:** SH wants the agents to run the business (marketing, sales, support, invoices, numbers) with nothing going live
+until SH approves it, an AI CEO setting weekly goals, and one morning page.
+
+**What you'll notice:** the morning message starts with the one page; Monday mornings name one goal per team lead.
+
+**Recommendations:** next free builds: lead follow-up drafts on day 3 and 7 (on the Decide list), a weekly content
+calendar driven by the goals, firm cash watch once the back office emails a daily bank export. Paid (SH decides):
+video (Higgsfield), voice (ElevenLabs), ad spend, Claude credit.
+
 ## 2026-12-01 · Audit, part 1: honest reports, less noise, the 1.618 check
 
 **What was done**
