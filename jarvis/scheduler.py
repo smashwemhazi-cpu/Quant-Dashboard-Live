@@ -387,6 +387,15 @@ def job_ceo() -> None:
         notify("ceo_week", {"week": r["week"], "goals": len(r["set"]), "closed": len(r["closed"])})
 
 
+def job_content() -> None:
+    """Monday: plan the week's five channel posts; each waits for SH's 'Post it' on its day."""
+    from jarvis.agents import contentcal
+
+    r = contentcal.job()
+    if r and r["planned"]:
+        notify("content_calendar", {"week": r["week"], "posts": len(r["planned"])})
+
+
 def job_sitroom() -> None:
     """The situation room: picture of the seven fronts, escalate drift and missed standing orders."""
     from jarvis.agents import sitroom
@@ -436,6 +445,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("sitroom", 30, None, job_sitroom),                                                    # eyes on every front
     ("house", 60 * 24, int(os.getenv("DONNA_HOUSE_UTC_HOUR", "14")), job_house),          # rules audit, reviews
     ("ceo", 60 * 24, int(os.getenv("DONNA_CEO_UTC_HOUR", "3")), job_ceo),                 # Monday: goals per team lead
+    ("content", 60 * 24, int(os.getenv("DONNA_CONTENT_UTC_HOUR", "4")), job_content),     # Monday: the week's posts
     ("sanctions_lists", 60 * 24, int(os.getenv("JARVIS_SANCTIONS_UTC_HOUR", "3")), job_sanctions_lists),
     ("partner_radar", 60 * 24, int(os.getenv("JARVIS_RADAR_UTC_HOUR", "6")), job_partner_radar),  # on DONNA_RADAR_WEEKDAY
 ]

@@ -5,6 +5,24 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-08 · Weekly content calendar: a post every weekday, each with your yes
+
+**What was done**
+- Every Monday (job `content`, 04:00 UTC, after the weekly goals) DONNA plans five channel posts, one theme per day:
+  start the week with a plan, know your risk, using the platform, partners (or the basics, following the growth goal),
+  trader habits. They come from a pre-written library of plain educational pieces, so no Claude credit is needed.
+- Each post passes the red-flag check and carries the risk warning. It shows on the Decide list only on its own day;
+  "Post it" publishes it to the Vertex 1 channel, "Don't post" drops it. Unanswered posts expire the next Monday.
+- The library rotates and never repeats a text already used. Every published post is in `!outbox` with your approval.
+- `!content` shows the week; `!content plan` builds it now.
+
+**Why:** the marketing part of the AI company plan (show up every day), with nothing going live without SH's yes.
+
+**What you'll notice:** one "Post to the Vertex 1 channel?" item a day on the Decide list.
+
+**Recommendations:** the channel needs `vertex1-connect channel` on the server once if it isn't set. Video, voice and
+paid ads stay off until SH decides (paid). Have the library read once by marketing compliance and adjust wording.
+
 ## 2026-12-08 · Lead follow-up: day 3 and day 7, only with your yes
 
 **What was done**

@@ -100,6 +100,9 @@ ROSTER: dict[str, dict[str, Any]] = {
                "jobs": ["marketing_drafts"], "next": "Post drafts need Claude credit.", "needs": "Claude credit"},
     "copilot": {"does": "Weekly growth review and one growth experiment a week.", "jobs": ["growth_review"],
                 "next": "Works on rules; richer with Claude credit."},
+    "contentcal": {"does": "The weekly content calendar: five educational channel posts planned each Monday, each "
+                           "waiting for your 'Post it' on its day; unanswered ones expire.",
+                   "jobs": ["content"], "next": "Working. !content; the channel needs vertex1-connect channel."},
     "campaigns": {"does": "Country campaign plans and compliant post drafts.", "jobs": [],
                   "next": "On demand: !campaign <country>."},
     "attribution": {"does": "Which source brings funded clients.", "jobs": [],
