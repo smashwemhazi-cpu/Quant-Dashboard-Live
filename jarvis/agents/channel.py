@@ -8,6 +8,12 @@
   !channel            the channel, what's waiting and what was posted
   !channel post <text>  propose a post (it lands on the Decide list)
   !channel check      is the bot an admin of the channel?
+  !social             ready-to-paste LinkedIn and Facebook versions of your approved posts
+  !social pasted 12   you posted copy #12 on its platform (kept in the record)
+
+Every post you approve also becomes a LinkedIn and a Facebook version, ready to paste by hand (DONNA can't log in to
+those platforms). They are sent to your DONNA channel (Discord / phone) and kept under !social and in the console;
+!outbox records them with your approval. Without a Telegram channel set up, "Post it" still makes the copies.
 Setup on the server: vertex1-connect channel (the channel's @name; the DONNA phone bot must be an admin of it).
 """
 from __future__ import annotations
@@ -40,6 +46,8 @@ def _db() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("CREATE TABLE IF NOT EXISTS channel_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, created TEXT, "
               "source TEXT, text TEXT UNIQUE, status TEXT DEFAULT 'proposed', decided TEXT, detail TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS social_copies (id INTEGER PRIMARY KEY AUTOINCREMENT, post INTEGER, "
+              "platform TEXT, text TEXT, created TEXT, pasted TEXT, UNIQUE (post, platform))")
     return c
 
 
@@ -97,14 +105,20 @@ def get(pid: int) -> dict[str, Any] | None:
 
 
 def publish(pid: int) -> str:
-    """Your "Post it": sends this one post to the channel through the DONNA bot."""
+    """Your "Post it": sends this one post to the channel through the DONNA bot, and makes the LinkedIn and Facebook
+    copies for you to paste. With no channel set up, only the copies are made."""
     p = get(pid)
     if not p:
         return f"No channel post #{pid}."
     if p["status"] != "proposed":
         return f"Post #{pid} is already {p['status']}."
     if not channel_id():
-        return "The channel isn't set up yet: on the server run  vertex1-connect channel"
+        with _db() as c:
+            c.execute("UPDATE channel_posts SET status = 'approved', decided = ?, detail = ? WHERE id = ?",
+                      (_now(), "approved for pasting; no Telegram channel set up", pid))
+        audit.log("growth", "channel_post_approved", {"post": pid})
+        return ("The Telegram channel isn't set up (on the server: vertex1-connect channel), so nothing went to Telegram.\n\n"
+                + social_text(make_copies(pid), deliver=True))
     from donna.channels import send_telegram
 
     try:
@@ -116,7 +130,89 @@ def publish(pid: int) -> str:
         c.execute("UPDATE channel_posts SET status = 'posted', decided = ?, detail = ? WHERE id = ?",
                   (_now(), res[:200], pid))
     audit.log("growth", "channel_posted", {"post": pid, "channel": channel_id()})
-    return f"Posted to {channel_id()}."
+    return f"Posted to {channel_id()}.\n\n" + social_text(make_copies(pid), deliver=True)
+
+
+# ------------------------------------------------------------------ LinkedIn / Facebook copies (pasted by you)
+HASHTAGS = {"linkedin": "#TradingEducation #RiskManagement #Forex", "facebook": "#TradingEducation #TradeResponsibly"}
+
+
+def _body_and_risk(text: str) -> tuple[str, str]:
+    """Split a post into its message and the risk warning at its end."""
+    risk = _risk()
+    body = text.replace(risk, "").strip()
+    return body, risk
+
+
+def versions(text: str, pid: int = 0) -> dict[str, str]:
+    """The same approved words, shaped for each platform: no new claims, the risk warning kept, a tracked link."""
+    from jarvis.agents import campaigns
+
+    body, risk = _body_and_risk(text)
+    tag = f"post{pid}" if pid else "post"
+    li = (f"{body}\n\nMore from {campaigns.FIRM}: {campaigns._link(tag, 'linkedin')}\n\n{HASHTAGS['linkedin']}\n\n{risk}")
+    fb = f"{body}\n\n{campaigns._link(tag, 'facebook')}\n\n{HASHTAGS['facebook']}\n\n{risk}"
+    return {"linkedin": li, "facebook": fb}
+
+
+def make_copies(pid: int) -> list[dict[str, Any]]:
+    p = get(pid)
+    if not p:
+        return []
+    out = []
+    with _db() as c:
+        for platform, t in versions(p["text"], pid).items():
+            c.execute("INSERT OR IGNORE INTO social_copies (post, platform, text, created) VALUES (?,?,?,?)",
+                      (pid, platform, t, _now()))
+            out.append(dict(c.execute("SELECT * FROM social_copies WHERE post = ? AND platform = ?",
+                                      (pid, platform)).fetchone()))
+    audit.log("growth", "social_copies", {"post": pid, "copies": [o["id"] for o in out]})
+    return out
+
+
+def social_text(copies: list[dict[str, Any]], deliver: bool = False) -> str:
+    if not copies:
+        return "No copies."
+    L = ["READY TO PASTE (approved by you; DONNA does not post these herself)"]
+    for c in copies:
+        L += ["", f"--- {c['platform'].upper()} (copy #{c['id']}) ---", c["text"]]
+    L += ["", f"After posting: !social pasted {copies[0]['id']} (and the same for the other copy)"]
+    text = "\n".join(L)
+    if deliver:
+        try:
+            from jarvis.agents.personal import PERSONAL_TARGETS
+
+            if PERSONAL_TARGETS:
+                from donna.channels import broadcast
+
+                broadcast(text, PERSONAL_TARGETS, title="D.O.N.N.A ready to paste")
+        except Exception as e:  # noqa: BLE001 - the copies are kept under !social either way
+            audit.log("growth", "social_deliver_error", {"error": str(e)[:200]})
+    return text
+
+
+def copies(limit: int = 10, waiting_only: bool = False) -> list[dict[str, Any]]:
+    with _db() as c:
+        q = "SELECT * FROM social_copies" + (" WHERE pasted IS NULL" if waiting_only else "") + " ORDER BY id DESC LIMIT ?"
+        return [dict(r) for r in c.execute(q, (limit,))]
+
+
+def mark_pasted(cid: int) -> str:
+    with _db() as c:
+        n = c.execute("UPDATE social_copies SET pasted = ? WHERE id = ? AND pasted IS NULL", (_now(), cid)).rowcount
+    if n:
+        audit.log("officer", "social_pasted", {"copy": cid})
+    return f"Copy #{cid} marked as posted." if n else f"No copy #{cid} waiting. !social lists them."
+
+
+def social_command(rest: str) -> str:
+    parts = rest.split()
+    if len(parts) >= 2 and parts[0].lower() in ("pasted", "posted", "done") and parts[1].lstrip("#").isdigit():
+        return mark_pasted(int(parts[1].lstrip("#")))
+    w = list(reversed(copies(6, waiting_only=True)))
+    if not w:
+        return "Nothing waiting to paste. Approved posts (Post it on the Decide list) get LinkedIn and Facebook copies."
+    return social_text(w)
 
 
 def reject(pid: int) -> str:
@@ -161,6 +257,8 @@ def text() -> str:
 
 
 def command(cmd: str, rest: str) -> str | None:
+    if cmd in ("!social", "!paste"):
+        return social_command(rest)
     if cmd != "!channel":
         return None
     sub, _, arg = rest.strip().partition(" ")
