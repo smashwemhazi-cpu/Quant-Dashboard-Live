@@ -75,3 +75,15 @@ def test_golden_ratio_check_uses_sample_size():
     assert all(r["status"] == "MEETS" for r in edge.ratio_check(edge.stats(good)))
     few = edge.ratio_check(edge.stats(pd.Series([3.3, -2.0])))
     assert all(r["status"] == "not enough trades yet" for r in few)
+
+
+def test_version_shows_the_release_and_the_last_updates(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
+    from jarvis.agents import hq
+    from jarvis.core import audit
+    from donna import console
+
+    audit.log("updater", "installed", {"text": "Updated to c7a969a: DONNA: decide on the phone (#95)"})
+    t = hq.command("!version", "")
+    assert "DONNA VERSION" in t and "(#95)" in t and "30 minutes" in t
+    assert console.intent("did it update yet?") == "!version"
