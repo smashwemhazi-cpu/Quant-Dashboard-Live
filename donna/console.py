@@ -130,6 +130,7 @@ class Say(BaseModel):
 
 # everyday spoken questions answered straight from DONNA's own data - they work without Claude credit
 INTENTS = [
+    (re.compile(r"\b(which version|what version|latest update|did (?:the|it) update|updated yet)\b", re.I), "!version"),
     (re.compile(r"\b(one page|came in|went out|needs my yes|what needs (?:my )?(?:yes|approval))\b", re.I), "!page"),
     (re.compile(r"\b(outbox|what (?:did we|have we) sen[dt]|what was sent)\b", re.I), "!outbox"),
     (re.compile(r"\b(weekly goals|week'?s goals|team goals|ceo)\b", re.I), "!ceo"),

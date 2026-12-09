@@ -5,6 +5,12 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-09 · !version: see whether a change has reached the server
+
+`!version` (or "did it update yet?" in the console) shows which version DONNA is running and the last five updates the
+server installed, with times. Changes arrive within about 30 minutes of being merged, once their tests pass, so a
+screenshot taken before that still shows the old behaviour.
+
 ## 2026-12-09 · Decide on the phone with buttons; plain fix for the Google bridge error
 
 **What was done**

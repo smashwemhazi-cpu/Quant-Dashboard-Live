@@ -429,7 +429,35 @@ def run_job(name: str) -> str:
     return f"{name} ran. Anything it reports has gone to its usual channel."
 
 
+def version_text() -> str:
+    """Which version of DONNA is running, and the last updates the server installed: the quick way to see whether
+    a change has arrived (the server checks GitHub every 30 minutes and installs only after the tests passed)."""
+    import json
+    from pathlib import Path
+
+    from jarvis.core import audit
+
+    root = Path(__file__).resolve().parents[2]
+    release = (root / "RELEASE").read_text().strip() if (root / "RELEASE").exists() else "unknown (not installed by the updater)"
+    L = [f"DONNA VERSION: {release}"]
+    try:
+        with audit._conn() as c:
+            rows = c.execute("SELECT ts, payload FROM audit WHERE actor = 'updater' AND event = 'installed' "
+                             "ORDER BY id DESC LIMIT 5").fetchall()
+    except Exception:  # noqa: BLE001
+        rows = []
+    if rows:
+        L.append("Last updates installed (newest first, UTC):")
+        L += [f" {ts[:16].replace('T', ' ')}  {json.loads(p).get('text', '')[:110]}" for ts, p in rows]
+    else:
+        L.append("No updates recorded yet.")
+    L.append("New changes arrive within about 30 minutes of being merged, once their tests pass on GitHub.")
+    return "\n".join(L)
+
+
 def command(cmd: str, rest: str) -> str | None:
+    if cmd in ("!version", "!updates"):
+        return version_text()
     if cmd in ("!mandate", "!what", "!donna"):
         return mandate_text()
     if cmd == "!agents":
