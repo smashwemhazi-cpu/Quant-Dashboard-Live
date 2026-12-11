@@ -173,7 +173,7 @@ def items() -> list[dict[str, Any]]:
         for p in [p for p in channel.pending() if p["id"] not in later][:3]:
             out.append({"id": f"p{p['id']}", "kind": "post", "title": "Post to the Vertex 1 channel?",
                         "detail": f"{p['source']} · {p['text'][:110]}", "yes": "Post it", "no": "Don't post",
-                        "message": p["text"], "how": f"Post it: to {channel.channel_id() or 'Telegram (channel not set up yet)'}"
+                        "message": p["text"], "source": p["source"], "how": f"Post it: to {channel.channel_id() or 'Telegram (channel not set up yet)'}"
                                                      " through the DONNA bot, plus LinkedIn and Instagram versions"
                                                      " for you to paste (!social)."})
     except Exception as e:  # noqa: BLE001
@@ -426,6 +426,16 @@ def rules_text() -> str:
         "\n!decide forget <rule> switches one off."
 
 
+def _post_when(source: str) -> str:
+    """'calendar 2026-12-07 Wed' (week start + weekday) -> 'planned for Wed 9 Dec'. Anything else: ''."""
+    m = re.match(r"calendar (\d{4}-\d{2}-\d{2}) (Mon|Tue|Wed|Thu|Fri)$", source or "")
+    if not m:
+        return ""
+    from datetime import date, timedelta
+    d = date.fromisoformat(m.group(1)) + timedelta(days=["Mon", "Tue", "Wed", "Thu", "Fri"].index(m.group(2)))
+    return f"planned for {d.strftime('%a')} {d.day} {d.strftime('%b')}" + (" (that day has passed)" if d < _now().date() else "")
+
+
 def text() -> str:
     its = items()
     if not its:
@@ -433,8 +443,14 @@ def text() -> str:
     L = [f"DECIDE - {len(its)} thing(s) only you can decide"]
     for i in its:
         L.append(f" [{i['id']}] {i['title']}" + (" (late)" if i.get("late") else ""))
-        L.append(f"     {i['detail'][:160]}")
-        if i.get("message"):
+        if i.get("kind") == "post" and i.get("message"):
+            # a post is approved by its exact words, so show all of them (not the 110-character teaser)
+            when = _post_when(i.get("source", ""))
+            L.append(f"     {when}" if when else "     (post)")
+            L.extend("     | " + ln for ln in str(i["message"]).strip().splitlines()[:14])
+        else:
+            L.append(f"     {i['detail'][:160]}")
+        if i.get("message") and i.get("kind") == "lead":
             L.append(f"     message: !leads draft {i['id'][1:]}  (or all three: !leads messages)")
         L.append(f"     yes = {i['yes']} | no = {i['no']} | later")
     L.append("Answer: !decide <id> yes / no / later")

@@ -5,6 +5,19 @@ SH gave Claude autonomy to make and ship changes without asking on 2026-10-23. S
 does not cover: DONNA never trades or moves money, never messages clients, Claude never handles your passwords
 or keys, and nothing paid is signed up for without your OK.
 
+## 2026-12-11 · !decide: post items show their full text and the right date
+
+**What was done**
+- A post on the Decide list now shows the whole post, not only its first 110 characters, because you approve the exact
+  words. Before, the end of the post was cut off.
+- The line "message: !leads draft N" no longer appears under posts and sent-item approvals. It is only for leads (for a
+  post it pointed at the wrong thing).
+- A content-calendar post now says the real day ("planned for Wed 9 Dec"), and "(that day has passed)" when it has,
+  instead of the week's Monday next to a weekday name.
+
+**Why:** SH's screenshot of `!decide` showed three posts cut off mid-sentence, a lead command under each, and a date
+that didn't match the weekday.
+
 ## 2026-12-09 · !version: see whether a change has reached the server
 
 `!version` (or "did it update yet?" in the console) shows which version DONNA is running and the last five updates the

@@ -143,3 +143,16 @@ def test_channel_admin_from_the_description_can_be_messaged_after_confirm(tmp_pa
           "Signals via @FxSignalBot", "name": "Dr FX", "country": "GH", "kind": "ib"}
     assert leadfinder.telegram_handle(ch) == "DrFxAdmin" and "admin named" in leadfinder.contact_route(ch)
     assert leadfinder.telegram_handle({**ch, "about": "Daily signals @FxSignalBot"}) is None
+
+
+def test_post_items_show_their_full_text_and_no_leads_command(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    from jarvis.agents import channel, decide
+
+    body = "Fewer, better trades: overtrading adds cost and fatigue. " * 4 + "ENDMARK"
+    r = channel.propose(body, "calendar 2026-12-07 Wed")
+    shown = decide.text()
+    assert "ENDMARK" in shown                       # the whole post is on screen, not its first 110 characters
+    assert "!leads draft" not in shown              # that command is for leads, never for a post
+    assert "planned for Wed 9 Dec" in shown         # the real date, not the week's Monday
+    assert r.get("id")
