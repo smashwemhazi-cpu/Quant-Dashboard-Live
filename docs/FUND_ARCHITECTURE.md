@@ -1,0 +1,214 @@
+# Automated fund: architecture
+
+**Status:** design plus first working modules (`fund/`). Nothing here has been backtested yet. Every threshold is a starting assumption, to be replaced with evidence from walk-forward tests and live logs before real money relies on it.
+
+## 1. Goal and principles
+
+Build a group of specialist trading bots that together are profitable, where no bot's result depends on another's. The system should be able to run the firm's own money first and client money later.
+
+1. **One specialist per job.** Each bot has one archetype (range, breakout, trend, scalp or index reversion), on one market, in one session, with its own broker account.
+2. **Different bots must not be the same bet.** Separate accounts stop one bot's failure from spreading. They do *not* stop five bots buying the same thing at the same moment. That needs the firm-level controls in §6.
+3. **ML filters, sizes and allocates. It does not invent strategies.** Each strategy has a hand-written market reason. ML decides *when* the strategy is allowed to trade and *how big* (§8).
+4. **Risk sits above the strategies.** The firm-level risk layer can refuse or shrink any order from any bot.
+5. **Fail safe.** If data is missing, stale or broken, the system stops opening new trades instead of guessing.
+6. **Evidence decides.** A bot moves up a stage only by passing statistical gates (§10).
+
+## 2. Path to client money
+
+| Stage | Structure | Money |
+|---|---|---|
+| 0 | The firm's own accounts, one per bot, all trades logged | Own capital |
+| 1 | cTrader Copy strategy provider | Followers. The broker holds the funds. Check the local rules on giving investment advice. |
+| 2 | MAM/PAMM at a regulated broker | Clients, under the firm's own licence or as an appointed representative of a licensed firm |
+| 3 | Fund vehicle, possibly on a fund-hosting platform | Professional and qualified investors |
+
+Allocators expect 12–24 months of live, verifiable results. Stage 0 is that track record. DONNA's compliance work (AML/KYC, registers, screening) carries straight into stages 2–3.
+
+## 3. System layers
+
+```
+ DATA            bars/ticks per venue · spreads · VIX complex (VIX, VIX3M, VIX9D, VXN) · news calendar
+   │
+ RESEARCH        features → triple-barrier labels → models → purged CV → walk-forward → DSR/PBO
+   │  publishes: model files + parameters + VIX policy table (versioned)
+ REGIME          fund/vix.py ............ VIX regime → risk multiplier per archetype
+   │             news gate .............. fund/news_gate.py, 2-hour post-release blackout
+ STRATEGY PODS   one bot = one account = one archetype × market × session (fund/bots.py)
+   │             each emits: signal, ML win-probability, proposed risk
+ FIRM RISK       fund/independence.py ... factor caps across all accounts, gross cap
+   │             per-bot limits ......... daily/weekly loss in R, drawdown breaker (in each cBot)
+ EXECUTION       cTrader (FX, metals, index CFDs) · IBKR (US stocks, micro futures)
+   │
+ MONITORING      JARVIS Bot lab: live vs backtest, correlation report, herding report
+ CLIENTS         allocation, high-water-mark fees, reporting (stage 2+)
+```
+
+An order passes these checks in this order. A bot only trades when all of them say yes:
+
+1. The bot's own signal and ML filter: a probability above that bot's threshold.
+2. The news gate: no high-impact release from 15 min before to 120 min after, if the bot is exposed to it.
+3. The VIX policy: risk × the multiplier for the bot's archetype. If that multiplier is 0, no trade.
+4. The bot's own limits: daily and weekly loss in R, drawdown breaker, max trades per day.
+5. The firm exposure guard: the order is shrunk or refused if it would push a factor past its cap.
+6. Execution: market-range order with a slippage cap, and a check that the stop is attached.
+
+## 4. Using the VIX to the firm's advantage (`fund/vix.py`)
+
+The VIX is the S&P 500 options market's 30-day volatility forecast. The firm never trades it directly. It is used as a **regime signal, a sizing input and an ML feature**:
+
+| What | How it's measured | How the firm uses it |
+|---|---|---|
+| **Term structure** | VIX ÷ VIX3M. Below 1 means calm (contango). 1 or above means stress (backwardation). | Backwardation → STRESS: range and scalp bots off, everything else cut. This is the most reliable "danger" reading in the VIX complex. |
+| **Level percentile** | Today's VIX against its past year | Low and steep contango → CALM: ranges hold and breakouts fail more often, so range bots get full size and breakout bots half. |
+| **Spike** | VIX up ≥25% in 5 days | Treated as ELEVATED even if the level still looks normal. |
+| **Recovery** | Backwardation has flipped back below 0.95 within 10 days, with VIX ≥15% off its 10-day high | Window for the NAS100 index-reversion bot (buying dips after fear peaks). This is a candidate edge only. It must be proven walk-forward. |
+| **Implied daily move** | VIX ÷ √252 (VXN ÷ √252 for the Nasdaq-100) | The market's own 1-sigma daily move. Index bots size stops and targets from it (with ATR as a cross-check). |
+| **Event fear** | VIX9D ÷ VIX above 1 | A big event inside the next 9 days. Fed into the ML filter. |
+
+Starting multipliers (`DEFAULT_POLICY`, to be replaced with evidence):
+
+| Regime | range | breakout | trend | scalp | index reversion |
+|---|---|---|---|---|---|
+| CALM | 1.0 | 0.5 | 0.75 | 1.0 | 1.0 |
+| NORMAL | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| ELEVATED | 0.5 | 1.0 | 1.0 | 0.5 | 0.5 |
+| STRESS | 0 | 0.25 | 0.5 | 0 | 0 |
+| RECOVERY | 0.5 | 0.75 | 0.75 | 0.5 | 1.0 |
+
+Rules built into the code:
+- **No look-ahead.** The VIX closes after the US cash session, so trading day D uses the close of D−1 (`policy_for`).
+- **Stale-data safety.** If the latest VIX close is more than 5 days old, the policy falls back to STRESS.
+- **Replace the priors with evidence.** `regime_performance(trades, vix)` splits every bot's results in R by the regime known at entry. The multiplier table is updated only from that evidence, once each regime/archetype cell has enough trades (target 30+ per cell).
+
+Data: Yahoo tickers `^VIX ^VIX3M ^VIX9D ^VXN` (the dashboard already uses yfinance). Cboe also publishes the official daily history for free. Daily data is enough, because the VIX here sets the regime and doesn't trigger entries.
+
+## 5. Nasdaq and Dow, and which stocks
+
+The two indices behave differently, so they get different bots:
+
+| | Nasdaq-100 (NAS100 / MNQ) | Dow Jones 30 (US30 / MYM) |
+|---|---|---|
+| Weighting | By company size (market cap) | By **share price**: the highest-priced stocks move it most |
+| Character | Tech-heavy, higher volatility, cleaner opening-range breakouts | Slower, more mean-reverting intraday, smoother trends after the open |
+| Volatility index | VXN | VIX (a separate Cboe Dow index exists but is little used) |
+| Bot in roster | `NY-ORB-NAS` (open breakout), `NAS-VIX-REVERSION` (daily) | `NY-TREND-US30` (trend pullback after 10:30 NY) |
+
+**Stocks that drive them** (check current index membership and weights before use, as they change):
+- Nasdaq-100 leaders: NVDA, MSFT, AAPL, AMZN, META, GOOGL, AVGO, TSLA, NFLX, AMD, COST.
+- Dow movers (high share price): GS, MSFT, CAT, HD, V, AMGN, SHW, MCD, AXP, JPM, IBM, plus NVDA and AMZN as newer members.
+
+How the stocks are used:
+1. **Leader breadth as a filter on index bots.** `NY-ORB-NAS` only takes a long breakout when most of NVDA, MSFT, AAPL, AMZN and META are also above their opening range (shorts the reverse). A breakout led by one stock while the others lag is a common false move. This feeds the ML filter.
+2. **"Stocks in play" opening-range breakout** (`US-STOCKS-IN-PLAY`, IBKR). Each morning, rank the universe by relative volume (today's pre-market volume vs normal) and gap size. Trade a 5-minute opening-range breakout on only the top 3–5. Published research on US stocks finds the opening-range breakout works mainly on high relative-volume names and not on the average stock. It gets its own account and lower risk per trade (0.25%), because several names can open at once.
+3. **Earnings blackout per stock.** Earnings dates are loaded into the news gate as symbol events with a long blackout (`post_minutes`), so the stock bot never holds through or trades straight into a report.
+4. **Concentration warning.** NVDA, MSFT and AAPL sit in *both* indices and in the stock universe. That is exactly the hidden shared bet §6 is designed to catch.
+
+## 6. Keeping the bots independent
+
+Your rule: the bots are different, run in separate accounts, don't depend on each other's patterns, and none trades until 2 hours after a major release. The design enforces this in five layers:
+
+| Layer | What it stops | Where |
+|---|---|---|
+| 1. **One account per bot** | One bot's bug, margin call or drawdown hitting another; mixed-up results | `validate_roster`: shared account = error |
+| 2. **Distinct specialisation** | Two bots running the same archetype on the same symbol (error); bots sharing a symbol in overlapping sessions (warning). Checked across daylight-saving dates. | `validate_roster` |
+| 3. **2-hour news blackout** | Every USD bot entering the CPI/NFP/FOMC spike in the same second | `NewsGate`: 15 min before → 120 min after, chained events extend it, earnings per symbol |
+| 4. **Firm factor caps** | Separate accounts quietly stacking the same bet (long NAS100 + long US30 + long NVDA = one US-equity bet) | `FirmExposureGuard`: net risk per factor ≤ 2% of firm equity, gross ≤ 6% |
+| 5. **Monitoring** | Bots that drift into the same behaviour over time | `correlation_report` (full sample and worst-10%-days), `entry_clusters` (herding) |
+
+**Why the blackout alone isn't enough:** at 15:30 UTC on CPI day, all USD bots come out of the blackout together. Layer 4 makes sure that only the first bot to signal gets full size on a factor. Later bots on the same factor are shrunk or refused until earlier trades close.
+
+**What "not co-dependent" means in numbers:**
+- Pairwise correlation of daily R below 0.4, both overall and on the firm's worst 10% of days. If a pair goes over, cut the weaker bot's allocation.
+- At most 3 bots carrying the same factor. The current roster check warns that 4 bots carry US_EQUITY. That's acceptable only because the factor cap limits it, and the cap should be reviewed once results exist.
+- **Allocation:** each bot gets a risk budget sized by inverse volatility and its correlation to the rest (hierarchical risk parity on daily R) once there are 60+ trading days of results. Before that, use equal risk.
+
+Note that a profitable *system* comes from adding several weakly related positive-expectancy bots together. The diversification only works if each bot is profitable on its own and they stay uncorrelated. Nothing in this design guarantees profit. The gates in §10 are there to stop unproven bots from reaching real size.
+
+## 7. News blackout rule (`fund/news_gate.py`)
+
+- Window: **15 minutes before → 120 minutes after** every high-impact event the bot is exposed to. FOMC gets a per-event override (e.g. 150 min) to cover the press conference.
+- Exposure: FX pairs → both currencies. Metals → the quote currency. US indices and US stocks → USD. Earnings → that symbol only.
+- **Chained events extend the window.** Example: CPI at 13:30 and a Fed speaker at 15:00 → blocked until 17:00.
+- Optional `flatten_before_minutes` closes open positions before a release (the silver bot already does this for US data).
+- **No calendar, no trading.** If the calendar is older than 7 days, every entry is refused.
+- Calendar input: a CSV (`time_utc,title,impact,currency,symbol,post_minutes`) exported weekly from the firm's calendar provider. It's loaded strictly: one bad row rejects the file.
+
+## 8. Machine-learning pipeline
+
+For each bot:
+1. **Primary signal:** the hand-written setup, e.g. "price breaks the 08:00–08:30 London range".
+2. **Labels:** triple-barrier. Did the trade hit target, stop or time limit first, with real spread, commission and slippage included.
+3. **Features:** VIX regime features (`vix.features`), session range vs ATR, Asian-range compression, leader breadth, spread percentile, time to the next event, day of week, the bot's own recent hit rate.
+4. **Model:** gradient-boosted trees or logistic regression, kept small. Output is P(win).
+5. **Validation:** purged k-fold cross-validation with an embargo, then walk-forward. Report the deflated Sharpe ratio and the probability of backtest overfitting (PBO). A model that doesn't beat "take every signal" out of sample is not used.
+6. **Use:** trade only if P(win) is above a threshold, and size by confidence (fractional Kelly, capped at the bot's base risk).
+7. **Retraining:** on a fixed schedule (monthly), never after a losing streak. Every model is versioned with the dataset it was trained on.
+
+The pilot is `SilverScalperBot`. It already writes RLOG2 trade logs, so it's the cheapest place to prove the ML filter adds value.
+
+## 9. Platforms and cost
+
+| Need | Recommended | Cost (check current prices) | Why |
+|---|---|---|---|
+| FX, metals, index CFDs | **cTrader** at a raw-spread broker (already in use) | Platform free; raw spread plus about $3 per lot per side | Existing bots, Open API, separate sub-accounts per bot are easy to open |
+| US stocks, micro index futures (MNQ, MYM) | **Interactive Brokers (IBKR Pro)** | About $0.0035/share (min $0.35); micro futures about $0.25/contract plus exchange fees; API free; market data around $10–15/month | Real exchange prices and volume, no overnight CFD financing on futures, low cost, and it offers multi-account and adviser structures for stage 2 |
+| Free paper trading / development | **Alpaca** | $0 commission on US stocks, free paper account, IEX data free (full-market data paid) | Cheapest way to test the stock bot end to end |
+| Research and backtesting | Own Python stack (pandas, scikit-learn/LightGBM); QuantConnect LEAN (open source) if a full event-driven engine is needed | Free | Full control, no lock-in |
+| Data | Yahoo/Cboe for daily VIX (free); broker history for bars; a paid tick source (e.g. Databento) only once a bot needs it | Free → pay-as-you-go | Don't pay for data before a strategy has earned it |
+| Hosting | One VPS near the broker servers (London / New York) | About $20–40/month | Low latency, and it already runs JARVIS/DONNA |
+
+Index CFDs vs micro futures: CFDs allow finer position sizes on small accounts. Micro futures are cheaper all-in once size grows and have no financing charge. Start on CFDs in cTrader, and move the NAS/Dow bots to MNQ/MYM at IBKR once each account is big enough for at least 1 contract at ≤0.5% risk.
+
+## 10. Bot stages and promotion gates
+
+`research → demo → incubation (0.25× risk, live) → full → probation → retired`
+
+| Gate | Requirement |
+|---|---|
+| Research → demo | Walk-forward expectancy > 0 after costs; deflated Sharpe > 0; PBO < 0.3; ≥ 200 out-of-sample trades |
+| Demo → incubation | ≥ 50 demo trades; live costs and slippage within 25% of the backtest |
+| Incubation → full | ≥ 100 live trades; bootstrap 95% CI of expectancy above 0; correlation to every other live bot < 0.4 |
+| Full → probation | Rolling 100-trade expectancy below the backtest's 5th percentile, or max drawdown more than 1.5× the backtest's |
+| Probation → retired | No recovery within 50 trades at half risk |
+
+## 11. Risk limits
+
+| Level | Limit |
+|---|---|
+| Per trade | 0.25–0.5% of that bot's account (dynamic size from equity and stop distance; hard stop always attached) |
+| Per bot | Daily loss 3R, weekly loss 6R, drawdown breaker 15% from peak (stored across restarts), max trades per day |
+| Firm | Net risk per factor ≤ 2% of firm equity; gross open risk ≤ 6%; VIX STRESS cuts every multiplier |
+| Execution | Slippage cap on every order, spread filter by percentile, a check that the stop is attached (close the position if it can't be), feed watchdog |
+
+## 12. Resilience
+
+- Every module is a pure function or dataclass with no network calls, so it's testable and safe to restart.
+- Data feeds have staleness limits (VIX 5 days, calendar 7 days). Stale data blocks new risk but never forces a panic close.
+- Disconnects: cBots re-check open positions and stops on reconnect. The Python services rebuild their state from the broker and never from memory alone.
+- Every decision (gate, guard, regime) returns a reason string for the audit log and DONNA's `!status`.
+
+## 13. Architecture review: gaps and decisions
+
+| Gap found | Decision |
+|---|---|
+| Separate accounts were treated as enough for independence | Added the firm factor guard and correlation/herding monitoring (§6) |
+| Session times defined in UTC drift by an hour around daylight-saving changes (US and UK change on different weeks) | Sessions are defined in exchange-local time with a time zone and checked across 4 reference dates |
+| VIX "close" used for the same day's trades would be look-ahead | `policy_for` reads only the previous close |
+| Blackout ends at the same moment for every USD bot | The factor guard serialises re-entry after the blackout |
+| NVDA/MSFT/AAPL appear in both indices and the stock universe | Single-name factors tracked alongside US_EQUITY |
+| No live market data inside the research sandbox | Modules take data as input. Fetching happens on the server (yfinance, broker APIs). |
+
+## 14. Build order
+
+| # | Step | Status |
+|---|---|---|
+| 1 | VIX regime engine, news gate, roster validation, firm exposure guard, correlation/herding reports (`fund/`, `tests/test_fund.py`) | **Done** |
+| 2 | Run `regime_performance` on SilverScalper's RLOG2 history with real VIX data | Next |
+| 3 | Research pipeline: triple-barrier labels, purged CV, walk-forward, DSR/PBO | Next |
+| 4 | Pilot ML filter on SilverScalper; demo | |
+| 5 | Build `NY-ORB-NAS` and `LDN-ORB-GBP` cBots with the gate checks; demo | |
+| 6 | Python execution hub on cTrader Open API: applies VIX policy, news gate and firm guard before relaying orders to each account | |
+| 7 | `US-STOCKS-IN-PLAY` on Alpaca paper, then IBKR | |
+| 8 | JARVIS Bot lab: weekly correlation and herding report, promotion gate checks | |
+| 9 | Live with firm capital, investor-style reporting | |
+| 10 | Client layer (stage 1–3 per §2) | |

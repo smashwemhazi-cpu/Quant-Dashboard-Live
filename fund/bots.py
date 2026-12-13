@@ -1,0 +1,38 @@
+"""The proposed starting roster. Each bot is a specialist with its own account.
+
+Account ids are placeholders: replace them with the real cTrader / IBKR account numbers.
+Sessions are in exchange-local time so they stay correct through daylight-saving changes.
+Run `python -m fund.bots` to print the roster check.
+"""
+from __future__ import annotations
+
+from fund.roster import BotSpec, validate_roster
+
+ROSTER: list[BotSpec] = [
+    BotSpec("LDN-ORB-GBP", "breakout", ["GBPUSD"], "08:00-10:30", "CT-001", tz="Europe/London",
+            timeframe="M5", risk_pct=0.5,
+            notes="London open range breakout; ML filter on Asian-range compression and ATR"),
+    BotSpec("NY-ORB-NAS", "breakout", ["NAS100"], "09:30-11:00", "CT-002", tz="America/New_York",
+            timeframe="M5", risk_pct=0.5,
+            notes="Nasdaq cash-open range breakout; confirmed by leader breadth (NVDA, MSFT, AAPL, AMZN, META)"),
+    BotSpec("ASIA-RANGE-AUDNZD", "range", ["AUDNZD"], "08:00-15:00", "CT-003", tz="Asia/Tokyo",
+            timeframe="M15", risk_pct=0.4,
+            notes="Asian-session mean reversion; trades only when the regime model says 'range'"),
+    BotSpec("LDN-TREND-XAG", "trend", ["XAGUSD"], "08:00-12:00", "CT-004", tz="Europe/London",
+            timeframe="M5", risk_pct=0.5,
+            notes="Existing SilverScalperBot v2: H1 trend pullback, gold confirmation"),
+    BotSpec("NY-TREND-US30", "trend", ["US30"], "10:30-15:00", "CT-005", tz="America/New_York",
+            timeframe="M15", risk_pct=0.5,
+            notes="Dow intraday trend pullback after the open settles"),
+    BotSpec("NAS-VIX-REVERSION", "index_reversion", ["NAS100"], "15:00-15:55", "CT-006",
+            tz="America/New_York", timeframe="D1", risk_pct=0.5,
+            notes="Buys short-term oversold NAS100 only in VIX contango or RECOVERY; daily bars"),
+    BotSpec("US-STOCKS-IN-PLAY", "breakout", ["NVDA", "TSLA", "AMD", "META", "AMZN"], "09:30-10:30",
+            "IB-001", tz="America/New_York", platform="ibkr", timeframe="M5", risk_pct=0.25,
+            notes="5-min ORB on the day's top relative-volume stocks; universe rebuilt daily"),
+]
+
+
+if __name__ == "__main__":
+    for i in validate_roster(ROSTER):
+        print(f"[{i.level}] {i.message}")
