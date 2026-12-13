@@ -133,18 +133,41 @@ Note that a profitable *system* comes from adding several weakly related positiv
 - **No calendar, no trading.** If the calendar is older than 7 days, every entry is refused.
 - Calendar input: a CSV (`time_utc,title,impact,currency,symbol,post_minutes`) exported weekly from the firm's calendar provider. It's loaded strictly: one bad row rejects the file.
 
-## 8. Machine-learning pipeline
+## 8. Machine-learning pipeline (`fund/research/`)
 
 For each bot:
-1. **Primary signal:** the hand-written setup, e.g. "price breaks the 08:00–08:30 London range".
-2. **Labels:** triple-barrier. Did the trade hit target, stop or time limit first, with real spread, commission and slippage included.
-3. **Features:** VIX regime features (`vix.features`), session range vs ATR, Asian-range compression, leader breadth, spread percentile, time to the next event, day of week, the bot's own recent hit rate.
-4. **Model:** gradient-boosted trees or logistic regression, kept small. Output is P(win).
-5. **Validation:** purged k-fold cross-validation with an embargo, then walk-forward. Report the deflated Sharpe ratio and the probability of backtest overfitting (PBO). A model that doesn't beat "take every signal" out of sample is not used.
-6. **Use:** trade only if P(win) is above a threshold, and size by confidence (fractional Kelly, capped at the bot's base risk).
-7. **Retraining:** on a fixed schedule (monthly), never after a losing streak. Every model is versioned with the dataset it was trained on.
+1. **Primary signal:** the hand-written setup. `signals.opening_range_breakout` handles the ORB bots (session in exchange-local time). Existing bots supply their own trades through RLOG2 logs.
+2. **Labels:** `labels.triple_barrier`. Did the trade hit target, stop or time limit first? Entry is at the *next* bar's open; real costs are included; if one bar touches both stop and target, the stop counts as hit first.
+3. **Features:** `features.rlog_features` and `features.add_vix`, using only what is known at entry:
+   - side, hour, stop, spread, and costs as a share of R;
+   - the mean R of the last 10 trades that had already *closed*;
+   - the VIX regime from the *previous* close.
 
-The pilot is `SilverScalperBot`. It already writes RLOG2 trade logs, so it's the cheapest place to prove the ML filter adds value.
+   Slippage, MFE/MAE and exit fields are excluded because they are only known after entry.
+4. **Model:** `model.LogisticModel`, an L2 logistic regression written in numpy with no new dependency. A bot has a few hundred trades, which suits a small model. Any scikit-learn model can be swapped in once there are thousands of trades.
+5. **Validation:** `cv.walk_forward` trains only on trades closed before each test block. `cv.purged_kfold` (with an embargo) is available for model selection. Every probability in the verdict is out of sample.
+6. **Verdict:** `meta.evaluate_filter` compares "take every signal" with "take only if P(win) ≥ threshold" for 0.40–0.60. A profitable bot makes almost any filter look profitable, so the gates test the **improvement over taking every signal**:
+
+   | Gate | Bar |
+   |---|---|
+   | Deflated Sharpe of the weekly improvement (deflated for the number of thresholds tried) | ≥ 0.95 |
+   | CSCV: share of half/half splits where the threshold picked in-sample beats "take every signal" out of sample | ≥ 75% |
+   | Bootstrap P(filtered expectancy > 0) | ≥ 0.95 |
+   | Trades the filter keeps | ≥ 50 |
+
+   PBO across the thresholds is reported too, but it is not a gate. Neighbouring thresholds are near-duplicates, so their ranking is a coin flip even when all of them beat the baseline.
+
+   Simulation check: across 60 random datasets each, no filter was adopted on pure noise and every real predictive feature was adopted.
+7. **Use:** trade only if P(win) is at or above the adopted threshold. Sizing by confidence (fractional Kelly, capped at the bot's base risk) comes after a threshold filter has proven itself live.
+8. **Retraining:** on a fixed schedule (monthly), never after a losing streak. Every model is versioned with the dataset it was trained on.
+
+How to run it on the silver bot (on the server, where Yahoo is reachable):
+
+```bash
+python -m fund.research.run --log silver_backtest_log.txt --fetch-vix --out silver_filter.json
+```
+
+Export the cTrader backtest or live log with the RLOG2 lines first. Aim for 300+ trades: the first 80 are only used for training.
 
 ## 9. Platforms and cost
 
@@ -165,7 +188,7 @@ Index CFDs vs micro futures: CFDs allow finer position sizes on small accounts. 
 
 | Gate | Requirement |
 |---|---|
-| Research → demo | Walk-forward expectancy > 0 after costs; deflated Sharpe > 0; PBO < 0.3; ≥ 200 out-of-sample trades |
+| Research → demo | Walk-forward expectancy > 0 after costs; deflated Sharpe ≥ 0.95 across all variants tried; PBO < 0.3 across strategy variants; ≥ 200 out-of-sample trades. An ML filter is added only if it passes the §8 gates. |
 | Demo → incubation | ≥ 50 demo trades; live costs and slippage within 25% of the backtest |
 | Incubation → full | ≥ 100 live trades; bootstrap 95% CI of expectancy above 0; correlation to every other live bot < 0.4 |
 | Full → probation | Rolling 100-trade expectancy below the backtest's 5th percentile, or max drawdown more than 1.5× the backtest's |
@@ -203,9 +226,9 @@ Index CFDs vs micro futures: CFDs allow finer position sizes on small accounts. 
 | # | Step | Status |
 |---|---|---|
 | 1 | VIX regime engine, news gate, roster validation, firm exposure guard, correlation/herding reports (`fund/`, `tests/test_fund.py`) | **Done** |
-| 2 | Run `regime_performance` on SilverScalper's RLOG2 history with real VIX data | Next |
-| 3 | Research pipeline: triple-barrier labels, purged CV, walk-forward, DSR/PBO | Next |
-| 4 | Pilot ML filter on SilverScalper; demo | |
+| 2 | Research pipeline: triple-barrier labels, ORB signals, purged CV, walk-forward, DSR/PBO/CSCV, meta-labelling verdict, CLI (`fund/research/`, `tests/test_research.py`) | **Done** |
+| 3 | Run the pipeline and `regime_performance` on SilverScalper's real RLOG2 history with real VIX data | Next (needs the log export) |
+| 4 | Pilot ML filter on SilverScalper if it passes; demo | |
 | 5 | Build `NY-ORB-NAS` and `LDN-ORB-GBP` cBots with the gate checks; demo | |
 | 6 | Python execution hub on cTrader Open API: applies VIX policy, news gate and firm guard before relaying orders to each account | |
 | 7 | `US-STOCKS-IN-PLAY` on Alpaca paper, then IBKR | |
