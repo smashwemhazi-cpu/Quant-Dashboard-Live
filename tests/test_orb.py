@@ -146,7 +146,7 @@ def test_cbot_defaults_match_the_researched_setup():
         assert m, name
         return m.group(1).strip('"')
 
-    assert float(default("Stop (x range)")) == 0.5            # stop at half the range
+    assert float(default("Stop (x range, RangeMultiple)")) == 0.5            # stop at half the range
     assert float(default("Target (R, 0 = hold to Flat At)")) == 0  # hold to the session close
     assert int(default("Max Trades Per Day")) == 1
     assert int(default("Blackout After (min)")) == 120        # the firm's 2-hour rule

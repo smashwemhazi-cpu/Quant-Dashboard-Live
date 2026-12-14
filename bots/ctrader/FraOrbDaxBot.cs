@@ -44,6 +44,10 @@ using cAlgo.API.Internals;
 
 namespace cAlgo.Robots
 {
+    public enum OrbEntryMode { CloseBeyond, StopBreak }
+    public enum OrbStopMode { RangeMultiple, RangeMid, RangeOpposite }
+    public enum OrbTrailMode { DailyAtr, BarExtreme }
+
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.FullAccess)]
     public class FraOrbDaxBot : Robot
     {
@@ -79,8 +83,21 @@ namespace cAlgo.Robots
         [Parameter("Max Trades Per Day", DefaultValue = 1, MinValue = 1, MaxValue = 5, Group = "Session")]
         public int MaxTradesPerDay { get; set; }
 
+        // ---------- Entry ----------
+        [Parameter("Entry Mode", DefaultValue = OrbEntryMode.CloseBeyond, Group = "Entry")]
+        public OrbEntryMode EntryMode { get; set; }
+
+        [Parameter("Break Buffer (x range, StopBreak)", DefaultValue = 0, MinValue = 0, Step = 0.05, Group = "Entry")]
+        public double BreakBuffer { get; set; }
+
+        [Parameter("Max Range vs 20d Median (0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.05, Group = "Entry")]
+        public double MaxRangeVsMedian { get; set; }
+
         // ---------- Exits ----------
-        [Parameter("Stop (x range)", DefaultValue = 0.5, MinValue = 0.1, Step = 0.05, Group = "Exits")]
+        [Parameter("Stop Mode", DefaultValue = OrbStopMode.RangeMultiple, Group = "Exits")]
+        public OrbStopMode StopMode { get; set; }
+
+        [Parameter("Stop (x range, RangeMultiple)", DefaultValue = 0.5, MinValue = 0.1, Step = 0.05, Group = "Exits")]
         public double StopRangeMult { get; set; }
 
         [Parameter("Min Stop (x daily ATR)", DefaultValue = 0.05, MinValue = 0, Step = 0.01, Group = "Exits")]
@@ -95,11 +112,29 @@ namespace cAlgo.Robots
         [Parameter("Breakeven At (R, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
         public double BreakEvenAtR { get; set; }
 
+        [Parameter("Partial Close At (R, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
+        public double PartialAtR { get; set; }
+
+        [Parameter("Partial Fraction", DefaultValue = 0.5, MinValue = 0.1, MaxValue = 0.9, Step = 0.1, Group = "Exits")]
+        public double PartialFraction { get; set; }
+
         [Parameter("Trail Start (R, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
         public double TrailStartR { get; set; }
 
-        [Parameter("Trail Distance (x daily ATR)", DefaultValue = 0.25, MinValue = 0.05, Step = 0.05, Group = "Exits")]
+        [Parameter("Trail Mode", DefaultValue = OrbTrailMode.DailyAtr, Group = "Exits")]
+        public OrbTrailMode TrailMode { get; set; }
+
+        [Parameter("Trail Distance (x daily ATR, DailyAtr)", DefaultValue = 0.25, MinValue = 0.05, Step = 0.05, Group = "Exits")]
         public double TrailAtr { get; set; }
+
+        [Parameter("Trail Bars (BarExtreme)", DefaultValue = 3, MinValue = 1, MaxValue = 50, Group = "Exits")]
+        public int TrailBars { get; set; }
+
+        [Parameter("Time Stop (min, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 5, Group = "Exits")]
+        public int TimeStopMinutes { get; set; }
+
+        [Parameter("Time Stop Needs (R)", DefaultValue = 0.5, MinValue = 0, Step = 0.25, Group = "Exits")]
+        public double TimeStopMinR { get; set; }
 
         // ---------- Filters ----------
         [Parameter("Max Spread (pips, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.1, Group = "Filters")]
@@ -189,6 +224,7 @@ namespace cAlgo.Robots
         private readonly Dictionary<int, double[]> _excursion = new Dictionary<int, double[]>();
         private readonly Dictionary<int, EntryInfo> _entryInfo = new Dictionary<int, EntryInfo>();
         private readonly HashSet<int> _breakevenDone = new HashSet<int>();
+        private readonly HashSet<int> _partialDone = new HashSet<int>();
         private readonly Dictionary<string, int> _stats = new Dictionary<string, int>();
 
         private class EntryInfo
@@ -238,6 +274,7 @@ namespace cAlgo.Robots
                 if (_daily.LoadMoreHistory() <= 0) break;
             _dailyAtr = Indicators.AverageTrueRange(_daily, AtrPeriod, MovingAverageType.WilderSmoothing);
 
+            SeedRanges();
             _peakEquity = ResetPeakOnStart ? Account.Equity : Math.Max(Account.Equity, ReadPeak());
             SavePeak(_peakEquity);
             Positions.Closed += OnPositionClosed;
@@ -285,13 +322,126 @@ namespace cAlgo.Robots
                     _excursion[p.Id] = ex = new double[2];
                 ex[0] = Math.Max(ex[0], fav / r);
                 ex[1] = Math.Max(ex[1], -fav / r);
+                if (PartialAtR > 0 && fav >= PartialAtR * r && !_partialDone.Contains(p.Id))
+                    TakePartial(p);
                 if (BreakEvenAtR > 0 && fav >= BreakEvenAtR * r && !_breakevenDone.Contains(p.Id))
-                {
-                    var res = p.ModifyStopLossPrice(p.EntryPrice);
-                    if (res.IsSuccessful) _breakevenDone.Add(p.Id);
-                }
-                if (TrailStartR > 0 && fav >= TrailStartR * r)
+                    MoveToBreakeven(p);
+                if (TrailStartR > 0 && TrailMode == OrbTrailMode.DailyAtr && fav >= TrailStartR * r)
                     Trail(p, sell);
+            }
+            if (EntryMode == OrbEntryMode.StopBreak)
+                CheckStopBreak();
+        }
+
+        // StopBreak entry: enter the moment price trades through the range (+ buffer), on ticks.
+        private void CheckStopBreak()
+        {
+            if (!_rangeDone || _entryPending || _tradesToday >= MaxTradesPerDay || double.IsNaN(_rangeHigh))
+                return;
+            var nowUtc = Server.Time;
+            var local = ToLocal(nowUtc);
+            var rangeEnd = local.Date + _open + TimeSpan.FromMinutes(OpeningRangeMinutes);
+            if (local.Date != _day || local < rangeEnd || local.TimeOfDay > _lastEntry || MyPositions().Length > 0)
+                return;
+            double buf = BreakBuffer * (_rangeHigh - _rangeLow);
+            int dir = Symbol.Ask >= _rangeHigh + buf && AllowLongs ? 1 : Symbol.Bid <= _rangeLow - buf && AllowShorts ? -1 : 0;
+            if (dir == 0)
+                return;
+            TryEnter(dir, nowUtc, local, rangeEnd, BlackoutReason(nowUtc), dir > 0 ? Symbol.Ask : Symbol.Bid);
+        }
+
+        // Opening ranges of past sessions from chart history, so the narrow-range filter works from
+        // the first day instead of waiting 10+ sessions after every restart.
+        private void SeedRanges()
+        {
+            if (Bars.Count < 2)
+                return;
+            var barSpan = TimeSpan.FromMinutes(Math.Max(1, (Bars.OpenTimes.Last(0) - Bars.OpenTimes.Last(1)).TotalMinutes));
+            int perDay = (int)Math.Ceiling(TimeSpan.FromDays(1).TotalMinutes / barSpan.TotalMinutes);
+            for (int i = 0; Bars.Count < 30 * perDay && i < 20; i++)
+                if (Bars.LoadMoreHistory() <= 0) break;
+            var today = ToLocal(Server.Time).Date;
+            var byDay = new SortedDictionary<DateTime, double[]>();
+            for (int i = 0; i < Bars.Count - 1; i++)
+            {
+                var lt = ToLocal(Bars.OpenTimes[i]);
+                if (lt.Date >= today) continue;
+                var start = lt.Date + _open;
+                if (lt < start || lt >= start.AddMinutes(OpeningRangeMinutes)) continue;
+                double[] hl;
+                if (!byDay.TryGetValue(lt.Date, out hl)) byDay[lt.Date] = hl = new[] { double.MinValue, double.MaxValue };
+                hl[0] = Math.Max(hl[0], Bars.HighPrices[i]);
+                hl[1] = Math.Min(hl[1], Bars.LowPrices[i]);
+            }
+            foreach (var hl in byDay.Values.Skip(Math.Max(0, byDay.Count - 20)))
+                _recentRanges.Enqueue(hl[0] - hl[1]);
+            Print("Seeded {0} past opening ranges for the narrow-range filter.", _recentRanges.Count);
+        }
+
+        private void TakePartial(Position p)
+        {
+            _partialDone.Add(p.Id);
+            double part = Symbol.NormalizeVolumeInUnits(p.VolumeInUnits * PartialFraction, RoundingMode.Down);
+            if (part >= Symbol.VolumeInUnitsMin && p.VolumeInUnits - part >= Symbol.VolumeInUnitsMin)
+            {
+                var res = ClosePosition(p, part);
+                Print("Partial {0}: closed {1} of {2} units: {3}", p.Id, part, p.VolumeInUnits + part,
+                    res.IsSuccessful ? "ok" : res.Error.ToString());
+                Count(res.IsSuccessful ? "partial" : "partialFailed");
+            }
+            else
+            {
+                Count("partialTooSmall");
+                Print("Partial {0}: {1} units cannot be split at min lot {2}; stop to breakeven only.", p.Id, p.VolumeInUnits, Symbol.VolumeInUnitsMin);
+            }
+            if (!_breakevenDone.Contains(p.Id))
+                MoveToBreakeven(p);
+        }
+
+        private void MoveToBreakeven(Position p)
+        {
+            bool sell = p.TradeType == TradeType.Sell;
+            if (p.StopLoss.HasValue && (sell ? p.StopLoss.Value <= p.EntryPrice : p.StopLoss.Value >= p.EntryPrice))
+            {
+                _breakevenDone.Add(p.Id);
+                return;
+            }
+            var res = p.ModifyStopLossPrice(p.EntryPrice);
+            if (res.IsSuccessful) _breakevenDone.Add(p.Id);
+            else Print("Breakeven modify failed on {0}: {1}", p.Id, res.Error);
+        }
+
+        // Bar-close management: time stop and bar-structure trail (price action only).
+        private void ManageOnBar()
+        {
+            foreach (var p in MyPositions())
+            {
+                double r;
+                if (!ReadR(p, out r) || !p.StopLoss.HasValue)
+                    continue;
+                double[] ex;
+                double mfe = _excursion.TryGetValue(p.Id, out ex) ? ex[0] : 0;
+                if (TimeStopMinutes > 0 && (Server.Time - p.EntryTime).TotalMinutes >= TimeStopMinutes && mfe < TimeStopMinR)
+                {
+                    var res = ClosePosition(p);
+                    Count("timeStop");
+                    Print("Time stop on {0}: best {1:F2}R after {2} min: {3}", p.Id, mfe, TimeStopMinutes, res.IsSuccessful ? "closed" : res.Error.ToString());
+                    continue;
+                }
+                if (TrailStartR > 0 && TrailMode == OrbTrailMode.BarExtreme && mfe >= TrailStartR && Bars.Count > TrailBars + 1)
+                {
+                    bool sell = p.TradeType == TradeType.Sell;
+                    double lvl = sell ? double.MinValue : double.MaxValue;
+                    for (int k = 1; k <= TrailBars; k++)
+                        lvl = sell ? Math.Max(lvl, Bars.HighPrices.Last(k)) : Math.Min(lvl, Bars.LowPrices.Last(k));
+                    double cur = p.StopLoss.Value;
+                    bool better = sell ? lvl < cur - Symbol.PipSize && lvl > Symbol.Ask : lvl > cur + Symbol.PipSize && lvl < Symbol.Bid;
+                    if (better)
+                    {
+                        var res = p.ModifyStopLossPrice(lvl);
+                        if (!res.IsSuccessful) Print("Bar trail modify failed on {0}: {1}", p.Id, res.Error);
+                    }
+                }
             }
         }
 
@@ -313,6 +463,8 @@ namespace cAlgo.Robots
                 var res = ClosePosition(p);
                 Print("{0} close on {1}: {2}", why, p.Id, res.IsSuccessful ? "closed" : res.Error.ToString());
             }
+
+            ManageOnBar();
 
             // 2. Build the opening range from completed bars inside [open, open + range).
             var lastOpenLocal = ToLocal(Bars.OpenTimes.Last(1));
@@ -345,7 +497,8 @@ namespace cAlgo.Robots
             // 4. Entry on the first close outside the range.
             // Signal bar = the bar that just closed; it must START by Last Entry (as in the research).
             if (_rangeDone && lastOpenLocal.Date == local.Date && lastOpenLocal >= rangeEnd
-                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0 && !_entryPending)
+                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0 && !_entryPending
+                && EntryMode == OrbEntryMode.CloseBeyond)
                 CheckEntry(nowUtc, lastOpenLocal, rangeEnd, blackout);
         }
 
@@ -360,6 +513,11 @@ namespace cAlgo.Robots
             int dir = close > _rangeHigh && AllowLongs ? 1 : close < _rangeLow && AllowShorts ? -1 : 0;
             if (dir == 0)
                 return;
+            TryEnter(dir, nowUtc, signalBarLocal, rangeEnd, blackout, close);
+        }
+
+        private void TryEnter(int dir, DateTime nowUtc, DateTime signalBarLocal, DateTime rangeEnd, string blackout, double signalPrice)
+        {
             // The day's one signal is used up by the first close outside the range, taken or not,
             // exactly as in the research (otherwise a blocked signal would be replaced by a later one).
             _tradesToday++;
@@ -391,11 +549,21 @@ namespace cAlgo.Robots
             if (double.IsNaN(atr) || atr <= 0 || width <= 0) { Count("skip_noAtr"); return; }
             if (MinRangeAtr > 0 && width < MinRangeAtr * atr) { Count("skip_rangeSmall"); return; }
             if (MaxRangeAtr > 0 && width > MaxRangeAtr * atr) { Count("skip_rangeLarge"); return; }
+            if (MaxRangeVsMedian > 0)
+            {
+                double med20 = _recentRanges.Count > 10 ? Median(_recentRanges.Take(_recentRanges.Count - 1)) : double.NaN;
+                if (double.IsNaN(med20) || width > MaxRangeVsMedian * med20) { Count("skip_notNarrow"); return; }
+            }
 
             double spread = (Symbol.Ask - Symbol.Bid) / Symbol.PipSize;
             if (MaxSpreadPips > 0 && spread > MaxSpreadPips) { Count("skip_spread"); return; }
 
-            double stopDist = Math.Max(width * StopRangeMult, MinStopAtr * atr);
+            double entryRef = dir > 0 ? Symbol.Ask : Symbol.Bid;
+            double structural = StopMode == OrbStopMode.RangeMultiple ? width * StopRangeMult
+                : StopMode == OrbStopMode.RangeMid ? (entryRef - (_rangeHigh + _rangeLow) / 2) * dir
+                : (entryRef - (dir > 0 ? _rangeLow : _rangeHigh)) * dir;
+            if (structural <= 0) { Count("skip_beyondStop"); return; }
+            double stopDist = Math.Max(structural, MinStopAtr * atr);
             if (MaxStopAtr > 0 && stopDist > MaxStopAtr * atr) { Count("skip_stopTooWide"); return; }
             double stopPips = stopDist / Symbol.PipSize;
             double volume = SizePosition(stopPips, mult);
@@ -414,8 +582,8 @@ namespace cAlgo.Robots
                 MinutesAfter = (signalBarLocal - rangeEnd).TotalMinutes, Mult = mult, Regime = regime,
             };
             double rangeLow = _rangeLow, rangeHigh = _rangeHigh;
-            Print("Signal {0}: close {1} outside range {2}-{3}; sending {4} units, stop {5:F1} pips.",
-                side, Bars.ClosePrices.Last(1), _rangeLow, _rangeHigh, volume, stopPips);
+            Print("Signal {0} ({1}): {2} outside range {3}-{4}; sending {5} units, stop {6:F1} pips.",
+                side, EntryMode, signalPrice, _rangeLow, _rangeHigh, volume, stopPips);
             _entryPending = true;
             // Asynchronous: the fill is handled in the callback, so the cBot thread is never blocked
             // waiting for the server (a blocked handler is what cTrader aborts "by timeout").
@@ -665,6 +833,7 @@ namespace cAlgo.Robots
             _excursion.Remove(p.Id);
             _entryInfo.Remove(p.Id);
             _breakevenDone.Remove(p.Id);
+            _partialDone.Remove(p.Id);
             double rr = riskMoney > 0 ? net / riskMoney : 0;
             var ci = CultureInfo.InvariantCulture;
             Print(string.Format(ci, "RLOG2,{0},{1},{2:yyyy-MM-dd HH:mm},{3:yyyy-MM-dd HH:mm},{4:F2},{5:F2},{6:F2},{7:F2},{8},{9},{10:F1},{11:F1},{12:F1},{13:F1},{14:F2}",

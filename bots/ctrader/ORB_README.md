@@ -12,6 +12,16 @@ The cBot compiles against `cTrader.Automate` 1.0.21. Run `bash bots/ctrader/chec
 - **Nasdaq NY open, 30-minute range:** +0.53R on 41 trades of 5-minute data. Promising, far too few trades to trust.
 - The ML filter found nothing to add on any session. It stays off until a session's own logs show it helps.
 
+## First backtest and the new entry/exit options
+
+The first cTrader backtest (2024-2026) broke even: see [`docs/ORB_DAX_BACKTEST_1.md`](../../docs/ORB_DAX_BACKTEST_1.md).
+The cBot now has price-action entry and exit options (StopBreak entry, structural stops, narrow-range filter,
+partial close, bar-extreme trail, time stop), all off by default. Ready-made parameter files to load in cTrader:
+[`presets/FRA-ORB-DAX_baseline.cbotset`](presets/FRA-ORB-DAX_baseline.cbotset) and
+[`presets/FRA-ORB-DAX_candidate.cbotset`](presets/FRA-ORB-DAX_candidate.cbotset).
+To test entries and exits on your broker's own prices, export minute bars with [`BarExporter.cs`](BarExporter.cs)
+and run `python -m fund.research.orb_lab --bars <csv>`.
+
 ## Presets
 
 Each bot has its own ready-to-paste cBot with its preset as the defaults:
