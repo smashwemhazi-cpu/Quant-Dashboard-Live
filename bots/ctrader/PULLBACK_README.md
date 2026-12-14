@@ -1,0 +1,70 @@
+# IndexPullbackBot: how to run it
+
+Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.md`.
+
+## Install
+
+1. In cTrader, go to Automate → New cBot. Paste `IndexPullbackBot.cs` and build it. It needs
+   full access, because it reads the firm state file in live trading.
+2. Attach it to **one** M15 chart (any symbol). It loads every configured market itself.
+3. Check the `Markets` parameter. Each entry is `aliases|time zone|cash open-close|news currencies`.
+   The bot uses the first alias your broker has and logs `no alias found` for the others.
+   If your broker names a symbol differently, add the name to the alias list.
+
+## First run: read the log before anything else
+
+At start it prints one line per market:
+
+    Sizing check at equity 10000.00 (risk 0.5% per trade, stop 3 x ATR, min-lot cap 1%):
+      GERMANY 40: ATR 352 | stop 1056 pips | min volume 1 (step 1) risks 1056.00 = 10.56% | equity needed 105600 -> TOO SMALL AN ACCOUNT ...
+
+A market marked `TOO SMALL` will never trade at your equity. That is the minimum contract
+size talking, not the strategy. Prefer brokers or symbols with 0.1 or 0.01 minimums.
+
+Every evaluated session logs one line (values below are illustrative):
+
+    EVAL US500 2026-03-12: close 6712.4 RSI 6.3 mom 14.2% ATR 98.1 -> BUY 0.4 units, stop 2943.0 pips, risk 49.10 (0.49%)
+    EVAL GERMANY 40 2026-03-12: close 22950 RSI 41.0 mom 9.8% ATR 352 -> no setup
+
+Closed trades log `PBLOG,market,id,entry,exit,sessions,R,net,reason`.
+
+## Backtest in cTrader
+
+- Use the **multi-symbol** backtest, with bars from the server at m1 or better.
+- Recent cTrader versions support trading other symbols in a backtest. If yours does not, set
+  `Markets` to one entry and run one market per backtest.
+- Start at least 3 months after your data begins: the rule needs ~20 sessions of M15 history,
+  and the 12-month momentum filter needs 252 daily bars.
+- Expect ~8 signals a year per market, and fewer if the momentum filter is off-side.
+
+## Parameters that are the tested rule (do not tune them)
+
+RSI(2) < 10; momentum 252; exit PrevHigh; max hold 10; ATR 10; stop 3 × ATR. A unit test pins
+these defaults to the research (`tests/test_mr_lab.py`). Changing them re-opens the selection
+problem that wiped out the walk-forward result.
+
+## Risk parameters (yours to set)
+
+| Parameter | Default | Note |
+|---|---|---|
+| Risk % per Trade | 0.5 | 1% roughly doubled both the return and the drawdown in the test |
+| Max Risk % if Min Lot Forced | 1.0 | Hard cap when the broker minimum exceeds the computed size |
+| Max Open Positions | 6 | Index sell-offs are correlated. 10 tested better *after* the fact (not a finding) |
+| Max Open Risk % | 3.0 | Sum of stop risk over open positions |
+| Max Drawdown from Peak % | 25 | The tested maximum drawdown at 0.5% risk was ~16% |
+| Weekly Loss Limit (R) | 0 (off) | Not part of the tested rule; it would block the dip-buys that pay |
+| Trail Start (R) | 0 (off) | Not tested; the exit is the signal |
+| Max Spread / Slippage | 10% / 5% of ATR | Symbol-independent |
+
+News blackouts and the VIX multiplier (archetype `index_reversion`) come from the firm state
+file in live trading only. A missing or stale file blocks new entries, never exits.
+
+## Known differences from the research
+
+- **Prices:** the research used cash-index closes. The bot rebuilds the cash session from your
+  broker's CFD M15 bars and enters at the CFD price just after the cash close. The CFD tracks
+  futures, so expect a small basis difference.
+- **Momentum:** compared against the broker's daily close 252 bars back, which is calendar-close,
+  not cash-close.
+- **Exchange calendar:** holidays and early closes are not encoded. A session that completes more
+  than `Evaluation Window` minutes before the bot sees it is logged as `late` and skipped.
