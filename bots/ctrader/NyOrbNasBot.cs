@@ -44,8 +44,9 @@ using cAlgo.API.Internals;
 
 namespace cAlgo.Robots
 {
-    public enum OrbEntryMode { CloseBeyond, StopBreak }
-    public enum OrbStopMode { RangeMultiple, RangeMid, RangeOpposite }
+    public enum OrbEntryMode { CloseBeyond, StopBreak, MomentumBar }
+    public enum OrbStopMode { RangeMultiple, RangeMid, RangeOpposite, SignalBar }
+    public enum OrbDailyBias { None, Trend, MeanReversion }
     public enum OrbTrailMode { DailyAtr, BarExtreme }
 
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.FullAccess)]
@@ -92,6 +93,21 @@ namespace cAlgo.Robots
 
         [Parameter("Max Range vs 20d Median (0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.05, Group = "Entry")]
         public double MaxRangeVsMedian { get; set; }
+
+        [Parameter("Daily Bias", DefaultValue = OrbDailyBias.None, Group = "Entry")]
+        public OrbDailyBias DailyBias { get; set; }
+
+        [Parameter("Trend Days (bias Trend)", DefaultValue = 20, MinValue = 2, MaxValue = 250, Group = "Entry")]
+        public int TrendDays { get; set; }
+
+        [Parameter("MR Days (bias MeanReversion)", DefaultValue = 5, MinValue = 2, MaxValue = 60, Group = "Entry")]
+        public int MrDays { get; set; }
+
+        [Parameter("MR Longs Below (0-1)", DefaultValue = 0.3, MinValue = 0, MaxValue = 1, Step = 0.05, Group = "Entry")]
+        public double MrLongBelow { get; set; }
+
+        [Parameter("MR Shorts Above (0-1)", DefaultValue = 0.7, MinValue = 0, MaxValue = 1, Step = 0.05, Group = "Entry")]
+        public double MrShortAbove { get; set; }
 
         // ---------- Exits ----------
         [Parameter("Stop Mode", DefaultValue = OrbStopMode.RangeMultiple, Group = "Exits")]
@@ -270,7 +286,7 @@ namespace cAlgo.Robots
             _manualEvents = ParseEvents(ManualBlackoutsUtc);
 
             _daily = MarketData.GetBars(TimeFrame.Daily);
-            for (int i = 0; _daily.Count < AtrPeriod + 5 && i < 10; i++)
+            for (int i = 0; _daily.Count < Math.Max(AtrPeriod, Math.Max(TrendDays, MrDays)) + 5 && i < 10; i++)
                 if (_daily.LoadMoreHistory() <= 0) break;
             _dailyAtr = Indicators.AverageTrueRange(_daily, AtrPeriod, MovingAverageType.WilderSmoothing);
 
@@ -281,7 +297,7 @@ namespace cAlgo.Robots
             Server.Disconnected += () => Print("Disconnected - entries paused.");
             Server.Connected += () => { Print("Reconnected."); _feedWarned = false; };
 
-            Print("Started {0} on {1} {2}: open {3} {4}, range {5} min, last entry {6}, flat {7}; entry {8}, narrow-range {9}; " +
+            Print("Started {0} on {1} {2}: open {3} {4}, range {5} min, last entry {6}, flat {7}; entry {8}, narrow-range {9}, bias {18}; " +
                   "stop {10}; breakeven {11}; partial {12}; trail {13}; time stop {14}; target {15}; risk {16}% (firm state {17}).",
                   BotLabel, SymbolName, TimeFrame, SessionOpen, SessionTimeZone, OpeningRangeMinutes, LastEntry, FlatAt,
                   EntryMode, MaxRangeVsMedian > 0 ? "<= " + MaxRangeVsMedian + "x median" : "off",
@@ -289,7 +305,8 @@ namespace cAlgo.Robots
                   BreakEvenAtR > 0 ? BreakEvenAtR + "R" : "off", PartialAtR > 0 ? PartialFraction + " at " + PartialAtR + "R" : "off",
                   TrailStartR > 0 ? TrailMode + " from " + TrailStartR + "R" : "off",
                   TimeStopMinutes > 0 ? TimeStopMinutes + " min" : "off", TargetR > 0 ? TargetR + "R" : "hold to close",
-                  RiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off");
+                  RiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off",
+                  DailyBias == OrbDailyBias.None ? "none" : DailyBias == OrbDailyBias.Trend ? "Trend " + TrendDays + "d" : "MeanReversion " + MrDays + "d");
             Print("RLOG2,id,side,entryUtc,exitUtc,hours,R,mfeR,maeR,exit,hour,stopPips,spreadPips,slipPips,costPips,net");
             Print("ORBF,id,rangeAtr,rangeVs20d,gapAtr,minutesAfter,regime,mult");
         }
@@ -349,7 +366,7 @@ namespace cAlgo.Robots
             if (local.Date != _day || local < rangeEnd || local.TimeOfDay > _lastEntry || MyPositions().Length > 0)
                 return;
             double buf = BreakBuffer * (_rangeHigh - _rangeLow);
-            int dir = Symbol.Ask >= _rangeHigh + buf && AllowLongs ? 1 : Symbol.Bid <= _rangeLow - buf && AllowShorts ? -1 : 0;
+            int dir = Symbol.Ask >= _rangeHigh + buf && SideAllowed(1) ? 1 : Symbol.Bid <= _rangeLow - buf && SideAllowed(-1) ? -1 : 0;
             if (dir == 0)
                 return;
             TryEnter(dir, nowUtc, local, rangeEnd, BlackoutReason(nowUtc), dir > 0 ? Symbol.Ask : Symbol.Bid);
@@ -506,9 +523,13 @@ namespace cAlgo.Robots
             // 4. Entry on the first close outside the range.
             // Signal bar = the bar that just closed; it must START by Last Entry (as in the research).
             if (_rangeDone && lastOpenLocal.Date == local.Date && lastOpenLocal >= rangeEnd
-                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0 && !_entryPending
-                && EntryMode == OrbEntryMode.CloseBeyond)
-                CheckEntry(nowUtc, lastOpenLocal, rangeEnd, blackout);
+                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0 && !_entryPending)
+            {
+                if (EntryMode == OrbEntryMode.CloseBeyond)
+                    CheckEntry(nowUtc, lastOpenLocal, rangeEnd, blackout);
+                else if (EntryMode == OrbEntryMode.MomentumBar)
+                    CheckMomentumBar(nowUtc, lastOpenLocal, rangeEnd, blackout);
+            }
         }
 
         protected override void OnError(Error error)
@@ -519,10 +540,55 @@ namespace cAlgo.Robots
         private void CheckEntry(DateTime nowUtc, DateTime signalBarLocal, DateTime rangeEnd, string blackout)
         {
             double close = Bars.ClosePrices.Last(1);
-            int dir = close > _rangeHigh && AllowLongs ? 1 : close < _rangeLow && AllowShorts ? -1 : 0;
+            int dir = close > _rangeHigh && SideAllowed(1) ? 1 : close < _rangeLow && SideAllowed(-1) ? -1 : 0;
             if (dir == 0)
                 return;
             TryEnter(dir, nowUtc, signalBarLocal, rangeEnd, blackout, close);
+        }
+
+        // MomentumBar: the bar that just closed broke the previous bar's high (low) with a bullish
+        // (bearish) body AND closed beyond the opening range. Entry at market on the next bar.
+        private void CheckMomentumBar(DateTime nowUtc, DateTime signalBarLocal, DateTime rangeEnd, string blackout)
+        {
+            if (Bars.Count < 3)
+                return;
+            double c1 = Bars.ClosePrices.Last(1), o1 = Bars.OpenPrices.Last(1);
+            double h2 = Bars.HighPrices.Last(2), l2 = Bars.LowPrices.Last(2);
+            int dir = SideAllowed(1) && c1 > h2 && c1 > o1 && c1 > _rangeHigh ? 1
+                    : SideAllowed(-1) && c1 < l2 && c1 < o1 && c1 < _rangeLow ? -1 : 0;
+            if (dir == 0)
+                return;
+            TryEnter(dir, nowUtc, signalBarLocal, rangeEnd, blackout, c1);
+        }
+
+        // Daily bias from completed daily bars only (no moving averages):
+        //   Trend          - long only if the last close is above the close TrendDays earlier, short only if below
+        //   MeanReversion  - long only if the last close sits in the bottom MrLongBelow of the last MrDays' range,
+        //                    short only if it sits in the top (1 - MrShortAbove)
+        private bool SideAllowed(int dir)
+        {
+            if (dir > 0 ? !AllowLongs : !AllowShorts)
+                return false;
+            if (DailyBias == OrbDailyBias.None)
+                return true;
+            int k = _daily.OpenTimes.GetIndexByTime(Server.Time) - 1;        // last COMPLETED daily bar
+            if (DailyBias == OrbDailyBias.Trend)
+            {
+                if (k - TrendDays < 0) { Count("skip_biasWarmup"); return false; }
+                double diff = _daily.ClosePrices[k] - _daily.ClosePrices[k - TrendDays];
+                return dir > 0 ? diff > 0 : diff < 0;
+            }
+            if (k - MrDays + 1 < 0) { Count("skip_biasWarmup"); return false; }
+            double hi = double.MinValue, lo = double.MaxValue;
+            for (int j = k - MrDays + 1; j <= k; j++)
+            {
+                hi = Math.Max(hi, _daily.HighPrices[j]);
+                lo = Math.Min(lo, _daily.LowPrices[j]);
+            }
+            if (hi <= lo)
+                return false;
+            double pos = (_daily.ClosePrices[k] - lo) / (hi - lo);
+            return dir > 0 ? pos <= MrLongBelow : pos >= MrShortAbove;
         }
 
         private void TryEnter(int dir, DateTime nowUtc, DateTime signalBarLocal, DateTime rangeEnd, string blackout, double signalPrice)
@@ -571,6 +637,7 @@ namespace cAlgo.Robots
             double entryRef = dir > 0 ? Symbol.Ask : Symbol.Bid;
             double structural = StopMode == OrbStopMode.RangeMultiple ? width * StopRangeMult
                 : StopMode == OrbStopMode.RangeMid ? (entryRef - (_rangeHigh + _rangeLow) / 2) * dir
+                : StopMode == OrbStopMode.SignalBar ? (entryRef - (dir > 0 ? SignalBarLow() : SignalBarHigh())) * dir
                 : (entryRef - (dir > 0 ? _rangeLow : _rangeHigh)) * dir;
             if (structural <= 0) { Count("skip_beyondStop"); return; }
             double stopDist = Math.Max(structural, MinStopAtr * atr);
@@ -857,6 +924,11 @@ namespace cAlgo.Robots
         }
 
         // ---------- Helpers ----------
+        // Signal bar for the SignalBar stop: the bar that just closed (CloseBeyond / MomentumBar) or the
+        // bar forming now (StopBreak, which enters on ticks).
+        private double SignalBarLow() { return EntryMode == OrbEntryMode.StopBreak ? Bars.LowPrices.LastValue : Bars.LowPrices.Last(1); }
+        private double SignalBarHigh() { return EntryMode == OrbEntryMode.StopBreak ? Bars.HighPrices.LastValue : Bars.HighPrices.Last(1); }
+
         private double DailyAtr()
         {
             int k = _daily.OpenTimes.GetIndexByTime(Server.Time) - 1;    // last COMPLETED daily bar

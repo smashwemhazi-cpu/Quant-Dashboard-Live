@@ -22,6 +22,13 @@ partial close, bar-extreme trail, time stop), all off by default. Ready-made par
 To test entries and exits on your broker's own prices, export minute bars with [`BarExporter.cs`](BarExporter.cs)
 and run `python -m fund.research.orb_lab --bars <csv>`.
 
+## GER40-MOMO (structured momentum)
+
+[`Ger40MomentumBot.cs`](Ger40MomentumBot.cs) is the Ger40 bar-break bot rebuilt on this engine: `Entry Mode =
+MomentumBar`, compressed days only, `Daily Bias = Trend`, stop at the range midpoint, breakeven at +1R, H1 chart.
+Evidence and limits: [`docs/MOMENTUM_REBUILD.md`](../../docs/MOMENTUM_REBUILD.md). Parameter file:
+[`presets/GER40-MOMO.cbotset`](presets/GER40-MOMO.cbotset). Run it instead of FRA-ORB-DAX on GER40, not alongside.
+
 ## Presets
 
 Each bot has its own ready-to-paste cBot with its preset as the defaults:

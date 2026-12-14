@@ -103,7 +103,7 @@ def test_study_end_to_end_on_synthetic_bars():
     res = L.study(bars, L.Session(trail_bars=3), [L.BASELINE, L.Config("stop", "far", 0.8, "half1")])
     assert res["days"] > 300 and "wf" in res
     md = L.report_markdown(res, "synthetic", L.Session())
-    assert "current bot" in md
+    assert "(baseline)" in md
 
 
 def test_cbotset_presets_match_cbot_parameters():
@@ -115,3 +115,49 @@ def test_cbotset_presets_match_cbot_parameters():
     for f in (root / "presets").glob("*.cbotset"):
         keys = set(json.loads(f.read_text())["Parameters"])
         assert keys == props, (f.name, keys ^ props)
+
+
+# ---- structured momentum (rebuilt Ger40 bar-break bot) ----
+def test_momentum_bar_needs_body_prior_high_and_range_break():
+    # bar 1: breaks prior high but closes inside the range -> no; bar 2: bullish, > prior high, > range -> signal
+    d = day([(105, 109, 104, 108.5), (108.5, 112, 108, 111), (111, 113, 110, 112.5), (112.5, 125, 112, 124)])
+    r = L.simulate_day(d, S, L.Config("momo", "mid", None, "hold"))
+    assert r["side"] == 1 and r["entry_min"] == L._hm("09:40")           # next bar after the 09:35 signal
+    assert r["risk"] == pytest.approx(111 - 105)                         # fill 111 (bar open), stop at range mid
+    bear_body = day([(105, 109, 104, 108.5), (111.5, 112, 108, 111)])     # close > prior high but red body
+    assert L.simulate_day(bear_body, S, L.Config("momo", "mid", None, "hold")) is None
+
+
+def test_signal_bar_stop_and_two_r_target():
+    d = day([(108, 112, 107, 111), (112, 113, 111, 112.5), (112.5, 122, 112, 121)])
+    r = L.simulate_day(d, S, L.Config("momo", "bar", None, "tp2"))
+    assert r["risk"] == pytest.approx(112 - 107)                          # beyond the signal bar's low
+    assert r["exit"] == "target" and r["r"] == pytest.approx(2.0)
+
+
+def test_daily_bias_gates_sides():
+    up = day([(108, 112, 107, 111), (112, 120, 111, 119)])
+    up.mom, up.pos = -1.0, 0.9
+    assert L.simulate_day(up, S, L.Config("momo", "mid", None, "hold", "trend")) is None   # downtrend: no longs
+    assert L.simulate_day(up, S, L.Config("momo", "mid", None, "hold", "mr")) is None      # near 5-day high: no longs
+    up.mom, up.pos = 1.0, 0.1
+    assert L.simulate_day(up, S, L.Config("momo", "mid", None, "hold", "trend"))["side"] == 1
+    assert L.simulate_day(up, S, L.Config("momo", "mid", None, "hold", "mr"))["side"] == 1
+    up.mom = np.nan
+    assert L.simulate_day(up, S, L.Config("momo", "mid", None, "hold", "trend")) is None   # no history: no trade
+
+
+def test_daily_bias_uses_prior_days_only():
+    idx = pd.date_range("2024-01-01", periods=60, freq="D", tz="Europe/Berlin")
+    rows = []
+    for k, dte in enumerate(idx):
+        if dte.dayofweek >= 5:
+            continue
+        for m in range(9 * 60, 17 * 60, 30):
+            p = 100 + k                                                   # steady uptrend
+            rows.append((dte + pd.Timedelta(minutes=m), p, p + 1, p - 1, p + 0.5))
+    b = pd.DataFrame(rows, columns=["t", "open", "high", "low", "close"]).set_index("t")
+    b.index = b.index.tz_convert("UTC")
+    days = L.build_days(b, L.Session(range_minutes=30))
+    assert all(np.isnan(x.mom) for x in days[:20]) and days[-1].mom == 1.0
+    assert 0 <= days[-1].pos <= 1

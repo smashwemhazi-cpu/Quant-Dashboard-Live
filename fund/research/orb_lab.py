@@ -34,6 +34,9 @@ deflated Sharpe of the best in-sample config over all trials, and PBO (CSCV) acr
 
 Run:  python -m fund.research.orb_lab --bars GERMANY40_Minute1.csv --tz Europe/Berlin \
           --open 09:00 --last-entry 12:00 --flat 17:25 --cost 2.5 --stop-slip 2 --out docs/ORB_LAB_DAX.md
+
+Structured momentum (GER40-MOMO): add `--grid momo --resample 60min --range 60 --last-entry 15:00` (H1 bars) to test the
+bar-break trigger gated by the opening range, compression and a daily bias (trend / mean reversion).
 """
 from __future__ import annotations
 
@@ -68,6 +71,10 @@ class Session:
     buffer: float = 0.0               # stop-entry buffer, x range
     trail_bars: int = 15              # trail lookback in bars (15 x M1 = 15 min)
     time_stop_min: int = 60
+    trend_days: int = 20              # bias "trend": sign of the close vs the close N days earlier
+    mr_days: int = 5                  # bias "mr": position of the prior close in the last N days' range
+    mr_long_below: float = 0.3        #   longs only when it is in the bottom 30% (buy weakness)
+    mr_short_above: float = 0.7       #   shorts only when it is in the top 30% (sell strength)
 
 
 @dataclass(frozen=True)
@@ -76,10 +83,12 @@ class Config:
     stop: str
     nr: float | None
     exit: str
+    bias: str = "none"                # none | trend (metals) | mr (index mean reversion)
 
     @property
     def name(self) -> str:
-        return f"{self.entry} / {self.stop} / {'all' if self.nr is None else f'nr<={self.nr:g}'} / {self.exit}"
+        n = f"{self.entry} / {self.stop} / {'all' if self.nr is None else f'nr<={self.nr:g}'} / {self.exit}"
+        return n if self.bias == "none" else f"{n} / {self.bias}"
 
 
 BASELINE = Config("close", "0.5x", None, "hold")
@@ -87,6 +96,16 @@ BASELINE = Config("close", "0.5x", None, "hold")
 
 def grid() -> list[Config]:
     return [Config(*c) for c in itertools.product(ENTRIES, STOPS, FILTERS, EXITS)]
+
+
+# Structured momentum (the rebuilt Ger40 bar-break bot): the bar-break trigger only fires beyond the
+# opening range, optionally only on compressed days and only in the direction of a daily bias.
+MOMO_BASE = Config("momo", "bar", None, "tp2")       # the trigger with the original 1:2 bracket
+
+
+def grid_momo() -> list[Config]:
+    return [Config("momo", st, nr, ex, bias) for st, nr, ex, bias in itertools.product(
+        ("bar", "mid"), (None, 0.8), ("tp2", "hold", "be1", "trail"), ("none", "trend", "mr"))]
 
 
 # ---------------------------------------------------------------- data
@@ -111,6 +130,8 @@ class Day:
     rng_hi: float
     rng_lo: float
     rng_med20: float         # median of the previous 20 ranges
+    mom: float = np.nan      # sign(prior close - close `trend_days` earlier)
+    pos: float = np.nan      # prior close's position in the last `mr_days` days' high-low range (0..1)
 
 
 def _hm(s: str) -> int:
@@ -126,6 +147,10 @@ def build_days(bars: pd.DataFrame, s: Session) -> list[Day]:
     pc = daily["close"].shift()
     tr = pd.concat([daily["high"] - daily["low"], (daily["high"] - pc).abs(), (daily["low"] - pc).abs()], axis=1).max(axis=1)
     atr = tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean().shift()     # completed days only
+    mom = np.sign(daily["close"] - daily["close"].shift(s.trend_days)).shift()   # known before the day
+    hi_n = daily["high"].rolling(s.mr_days).max()
+    lo_n = daily["low"].rolling(s.mr_days).min()
+    pos = ((daily["close"] - lo_n) / (hi_n - lo_n)).shift()
     o0, r_end, flat = _hm(s.open), _hm(s.open) + s.range_minutes, _hm(s.flat)
     step = int(np.median(np.diff(mins[:2000]) % 1440)) or 1
     need = max(1, int(0.8 * s.range_minutes / step))
@@ -144,41 +169,65 @@ def build_days(bars: pd.DataFrame, s: Session) -> list[Day]:
         ranges.append(hi - lo)
         a = float(atr.get(dt, np.nan))
         days.append(Day(dt, m, bars["open"].values[idx], bars["high"].values[idx], bars["low"].values[idx],
-                        bars["close"].values[idx], a, hi, lo, med))
+                        bars["close"].values[idx], a, hi, lo, med, float(mom.get(dt, np.nan)), float(pos.get(dt, np.nan))))
     return days
 
 
 # ---------------------------------------------------------------- simulation
+def allowed_sides(d: Day, s: Session, cfg: Config) -> tuple[bool, bool]:
+    """(longs allowed, shorts allowed) under the config's daily bias, using prior days only."""
+    if cfg.bias == "trend":
+        return (d.mom > 0, d.mom < 0) if np.isfinite(d.mom) else (False, False)
+    if cfg.bias == "mr":
+        return (d.pos <= s.mr_long_below, d.pos >= s.mr_short_above) if np.isfinite(d.pos) else (False, False)
+    return True, True
+
+
 def _entry(d: Day, s: Session, cfg: Config):
-    """-> (side, bar index of entry, fill price) or None."""
+    """-> (side, bar index of entry, fill price, signal bar index) or None."""
     r_end, last = _hm(s.open) + s.range_minutes, _hm(s.last_entry)
     w = d.rng_hi - d.rng_lo
     start = int(np.searchsorted(d.t, r_end))
+    can_long, can_short = allowed_sides(d, s, cfg)
+    if not (can_long or can_short):
+        return None
+    if cfg.entry == "momo":
+        # momentum bar: close above the previous bar's high with a bullish body, beyond the opening range
+        for i in range(max(start, 1), len(d.t) - 1):
+            if d.t[i] > last:
+                return None
+            if can_long and d.c[i] > d.h[i - 1] and d.c[i] > d.o[i] and d.c[i] > d.rng_hi:
+                return 1, i + 1, d.o[i + 1], i
+            if can_short and d.c[i] < d.lo[i - 1] and d.c[i] < d.o[i] and d.c[i] < d.rng_lo:
+                return -1, i + 1, d.o[i + 1], i
+        return None
     if cfg.entry == "close":
         for i in range(start, len(d.t) - 1):
             if d.t[i] > last:
                 return None
-            if d.c[i] > d.rng_hi:
-                return 1, i + 1, d.o[i + 1]
-            if d.c[i] < d.rng_lo:
-                return -1, i + 1, d.o[i + 1]
+            if can_long and d.c[i] > d.rng_hi:
+                return 1, i + 1, d.o[i + 1], i
+            if can_short and d.c[i] < d.rng_lo:
+                return -1, i + 1, d.o[i + 1], i
         return None
     up, dn = d.rng_hi + s.buffer * w, d.rng_lo - s.buffer * w
     for i in range(start, len(d.t)):
         if d.t[i] > last:
             return None
-        hit_up, hit_dn = d.h[i] >= up, d.lo[i] <= dn
+        hit_up, hit_dn = can_long and d.h[i] >= up, can_short and d.lo[i] <= dn
         if hit_up and hit_dn:
             return None                                   # both sides in one bar: order unknown, skip
         if hit_up:
-            return 1, i, max(up, d.o[i]) + s.stop_slip
+            return 1, i, max(up, d.o[i]) + s.stop_slip, i
         if hit_dn:
-            return -1, i, min(dn, d.o[i]) - s.stop_slip
+            return -1, i, min(dn, d.o[i]) - s.stop_slip, i
     return None
 
 
-def _stop_price(d: Day, side: int, fill: float, cfg: Config) -> float:
+def _stop_price(d: Day, side: int, fill: float, cfg: Config, sig: int) -> float:
     w = d.rng_hi - d.rng_lo
+    if cfg.stop == "bar":                                 # beyond the signal bar (structure)
+        return d.lo[sig] if side > 0 else d.h[sig]
     if cfg.stop == "0.5x":
         return fill - side * 0.5 * w
     if cfg.stop == "mid":
@@ -195,8 +244,8 @@ def simulate_day(d: Day, s: Session, cfg: Config) -> dict | None:
     e = _entry(d, s, cfg)
     if e is None:
         return None
-    side, i0, fill = e
-    stop = _stop_price(d, side, fill, cfg)
+    side, i0, fill, sig = e
+    stop = _stop_price(d, side, fill, cfg, sig)
     risk = (fill - stop) * side
     if risk <= 0:                                         # opened beyond its own stop
         return None
@@ -219,6 +268,10 @@ def simulate_day(d: Day, s: Session, cfg: Config) -> dict | None:
             size = 0.0
             break
         mfe = max(mfe, (favour - fill) * side / risk)
+        if cfg.exit == "tp2" and mfe >= 2.0:              # stop was checked first: ties already lost
+            pnl += size * 2.0 * risk
+            how, exit_i, size = "target", i, 0.0
+            break
         if cfg.exit in ("be1", "half1") and not be_done and mfe >= 1.0:
             if cfg.exit == "half1":
                 pnl += 0.5 * risk
@@ -279,7 +332,7 @@ def summary(r: np.ndarray) -> dict:
             "pf": float(r[r > 0].sum() / -r[r < 0].sum()) if (r < 0).any() else np.inf}
 
 
-def study(bars: pd.DataFrame, s: Session, configs: list[Config] | None = None) -> dict:
+def study(bars: pd.DataFrame, s: Session, configs: list[Config] | None = None, baseline: Config = BASELINE) -> dict:
     configs = configs or grid()
     days = build_days(bars, s)
     results = {c.name: run_config(days, s, c) for c in configs}
@@ -295,7 +348,7 @@ def study(bars: pd.DataFrame, s: Session, configs: list[Config] | None = None) -
            "table": table, "walk_forward": wf}
     if not wf.empty:
         out["wf"] = summary(wf["r"].to_numpy())
-        base = results[BASELINE.name]
+        base = results[baseline.name] if baseline.name in results else results[configs[0].name]
         same = base[base["date"].dt.to_period("Q").isin(wf["date"].dt.to_period("Q").unique())]
         out["baseline_same_quarters"] = summary(same["r"].to_numpy())
         out["configs_used"] = wf["config"].value_counts().to_dict()
@@ -307,8 +360,9 @@ def study(bars: pd.DataFrame, s: Session, configs: list[Config] | None = None) -
     names = [c.name for c in configs if not results[c.name].empty]
     if len(months) >= 16 and len(names) >= 2:
         perf = np.array([[results[n].loc[results[n]["date"].dt.to_period("M") == m, "r"].sum() for n in names] for m in months])
-        out["pbo"] = stats.pbo_cscv(perf, n_splits=16 if len(months) >= 32 else 8, baseline=names.index(BASELINE.name) if BASELINE.name in names else None)
+        out["pbo"] = stats.pbo_cscv(perf, n_splits=16 if len(months) >= 32 else 8, baseline=names.index(baseline.name) if baseline.name in names else None)
     out["results"] = results
+    out["baseline"] = baseline.name
     return out
 
 
@@ -329,7 +383,7 @@ def report_markdown(res: dict, title: str, s: Session) -> str:
         L += ["## Walk-forward (config chosen each quarter from earlier quarters only)", "",
               "| | Trades | Mean R | 95% CI | P(edge > 0) | Win rate | Profit factor | Max DD (R) |", "|---|---|---|---|---|---|---|---|",
               f"| Walk-forward | {w['n']} | {_f(w['mean'])} | [{_f(w['lo'])}, {_f(w['hi'])}] | {w['p_positive']:.0%} | {w['win_rate']:.0%} | {_f(w['pf'], 2, False)} | {w['max_dd_r']:.1f} |",
-              f"| Current bot, same quarters | {b['n']} | {_f(b['mean'])} | [{_f(b['lo'])}, {_f(b['hi'])}] | {b['p_positive']:.0%} | {b['win_rate']:.0%} | {_f(b['pf'], 2, False)} | {b['max_dd_r']:.1f} |",
+              f"| Baseline ({res.get('baseline', BASELINE.name)}), same quarters | {b['n']} | {_f(b['mean'])} | [{_f(b['lo'])}, {_f(b['hi'])}] | {b['p_positive']:.0%} | {b['win_rate']:.0%} | {_f(b['pf'], 2, False)} | {b['max_dd_r']:.1f} |",
               "", "Configs used: " + ", ".join(f"{k} ({v})" for k, v in res["configs_used"].items()), ""]
     if "dsr_best" in res:
         L.append(f"Deflated Sharpe of the best in-sample config over {len(res['table'])} trials: **{res['dsr_best']:.2f}** (0.95 = significant).")
@@ -342,7 +396,7 @@ def report_markdown(res: dict, title: str, s: Session) -> str:
     for _, r in res["table"].iterrows():
         if not r["n"]:
             continue
-        L.append(f"| {r['config']}{' (current bot)' if r['config'] == BASELINE.name else ''} | {int(r['n'])} | {_f(r['mean'])} | "
+        L.append(f"| {r['config']}{' (baseline)' if r['config'] == res.get('baseline', BASELINE.name) else ''} | {int(r['n'])} | {_f(r['mean'])} | "
                  f"[{_f(r['lo'])}, {_f(r['hi'])}] | {r['p_positive']:.0%} | {r['win_rate']:.0%} | {_f(r['pf'], 2, False)} | {r['max_dd_r']:.1f} |")
     return "\n".join(L) + "\n"
 
@@ -358,6 +412,9 @@ def main(argv=None) -> int:
     ap.add_argument("--flat", default="17:25")
     ap.add_argument("--cost", type=float, default=2.5)
     ap.add_argument("--stop-slip", type=float, default=2.0)
+    ap.add_argument("--grid", choices=("orb", "momo"), default="orb",
+                    help="orb: opening-range breakout variants; momo: structured momentum (GER40-MOMO)")
+    ap.add_argument("--resample", default=None, help="e.g. 60min: rebuild bars from exported M1 to the bot's chart timeframe")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     try:
@@ -365,10 +422,13 @@ def main(argv=None) -> int:
     except Exception as e:
         print(f"error reading {a.bars}: {e}", file=sys.stderr)
         return 1
+    if a.resample:
+        bars = bars.resample(a.resample, label="left", closed="left").agg(
+            {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
     step = (bars.index[1:] - bars.index[:-1]).to_series().median()
     s = Session(tz=a.tz, open=a.open, range_minutes=a.range, last_entry=a.last_entry, flat=a.flat, cost=a.cost,
                 stop_slip=a.stop_slip, trail_bars=max(1, int(pd.Timedelta(minutes=15) / step)))
-    res = study(bars, s)
+    res = study(bars, s, grid_momo(), MOMO_BASE) if a.grid == "momo" else study(bars, s)
     md = report_markdown(res, a.title, s)
     if a.out:
         Path(a.out).write_text(md)

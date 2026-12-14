@@ -42,6 +42,32 @@ PRESETS: dict[str, dict] = {
             "News Currencies": '"EUR;USD"',
         },
     },
+    "Ger40MomentumBot": {
+        # The Ger40 bar-break bot rebuilt on this engine (docs/MOMENTUM_REBUILD.md): the bar-break trigger
+        # fires only beyond the opening range, only on compressed days, only with the 20-day trend;
+        # stop at the range midpoint, breakeven at +1R, rest held to the close. Tested on H1 bars.
+        "bot": "GER40-MOMO",
+        "chart": "GER40 / DE40, H1",
+        "params": {
+            "Label": '"GER40-MOMO"',
+            "Session Time Zone (IANA)": '"Europe/Berlin"',
+            "Session Open (HH:mm local)": '"09:00"',
+            "Opening Range (min)": "60",
+            "Last Entry (HH:mm local)": '"15:00"',
+            "Flat At (HH:mm local)": '"17:25"',
+            "Entry Mode": "OrbEntryMode.MomentumBar",
+            "Max Range vs 20d Median (0 = off)": "0.8",
+            "Daily Bias": "OrbDailyBias.Trend",
+            "Stop Mode": "OrbStopMode.RangeMid",
+            "Breakeven At (R, 0 = off)": "1",
+            "Target (R, 0 = hold to Flat At)": "0",
+            "Max Stop (x daily ATR, 0 = off)": "0.6",
+            "Risk % per Trade": "0.25",
+            "Round-turn Cost (pips)": "2.5",
+            "Max Slippage (pips)": "3",
+            "News Currencies": '"EUR;USD"',
+        },
+    },
     "NyOrbNasBot": {
         "bot": "NY-ORB-NAS",
         "chart": "NAS100 / USTEC, M5",
@@ -87,6 +113,7 @@ def render(class_name: str, preset: dict, src: str) -> str:
 CBOTSETS = {
     # file name -> (preset class, parameter overrides by property name)
     "FRA-ORB-DAX_candidate.cbotset": ("FraOrbDaxBot", {}),
+    "GER40-MOMO.cbotset": ("Ger40MomentumBot", {}),
     "FRA-ORB-DAX_baseline.cbotset": ("FraOrbDaxBot", {"EntryMode": "CloseBeyond", "StopMode": "RangeMultiple",
                                                       "MaxRangeVsMedian": "0", "BreakEvenAtR": "0"}),
 }
@@ -129,7 +156,7 @@ def main(argv: list[str]) -> int:
             print(f"wrote {path.relative_to(HERE.parent.parent)}")
     for fname, (cls, over) in CBOTSETS.items():
         path = HERE / "presets" / fname
-        text = cbotset(render(cls, PRESETS[cls], src), "GERMANY 40", "m15", over)
+        text = cbotset(render(cls, PRESETS[cls], src), "GERMANY 40", "h1" if cls == "Ger40MomentumBot" else "m15", over)
         if check:
             if not path.exists() or path.read_text(encoding="utf-8") != text:
                 stale.append(path.name)
