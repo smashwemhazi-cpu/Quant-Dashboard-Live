@@ -135,6 +135,9 @@ namespace cAlgo.Robots
         [Parameter("Max Slippage (% of ATR)", DefaultValue = 5, MinValue = 0.1, Group = "Execution")]
         public double MaxSlippageAtrPct { get; set; }
 
+        [Parameter("Shadow Trades Too Small To Size", DefaultValue = true, Group = "Execution")]
+        public bool ShadowSkipped { get; set; }
+
         [Parameter("Label", DefaultValue = "PULLBACK-IDX", Group = "Execution")]
         public string BotLabel { get; set; }
 
@@ -198,6 +201,13 @@ namespace cAlgo.Robots
 
         private readonly List<Market> _markets = new List<Market>();
         private readonly Dictionary<string, int> _stats = new Dictionary<string, int>();
+
+        // Shadow trades: setups the account is too small to size are followed on paper, in R, with
+        // the same entry, stop and exit rules (stop checked on session bars: an approximation that
+        // ignores overnight CFD moves). They never touch the account and do not count toward caps.
+        private sealed class Shadow { public DateTime EntryDate; public double Entry, Stop, R, CostR; }
+        private readonly Dictionary<string, Shadow> _shadow = new Dictionary<string, Shadow>();
+        private readonly List<double> _shadowR = new List<double>();
         private List<DateTime> _manualEvents = new List<DateTime>();
         private HashSet<string> _globalCcy;
         private FirmState _firm;
@@ -258,6 +268,14 @@ namespace cAlgo.Robots
         protected override void OnStop()
         {
             Print("Stats: {0}", string.Join(", ", _stats.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)));
+            var real = History.Where(t => t.Label == BotLabel).GroupBy(t => t.PositionId).Select(g => g.Sum(t => t.NetProfit)).ToList();
+            Print("REAL trades: {0} | net {1:F2} | winners {2}", real.Count, real.Sum(), real.Count(x => x > 0));
+            if (_shadowR.Count > 0)
+                Print(string.Format(CultureInfo.InvariantCulture,
+                    "SHADOW trades (too small to size at this equity, followed on paper): {0} | mean R {1:+0.000;-0.000} | win {2:P0} | sum R {3:+0.0;-0.0} | still open {4}",
+                    _shadowR.Count, _shadowR.Average(), _shadowR.Count(x => x > 0) / (double)_shadowR.Count, _shadowR.Sum(), _shadow.Count));
+            else if (ShadowSkipped)
+                Print("SHADOW trades: none closed.");
         }
 
         // ======================================================================================
@@ -402,10 +420,12 @@ namespace cAlgo.Robots
             if (s.Date <= m.LastEvaluated)
                 return;                                     // only the exit retry was pending
             m.LastEvaluated = s.Date;
+            bool shadowExited = UpdateShadow(m, s, prev, rsi);
 
             // ---- 2. Entry
             if (open.Length > 0) { Note(m, s, string.Format(CultureInfo.InvariantCulture, "holding (close {0}, prev high {1}, RSI {2:F1})", s.C, prev.H, rsi)); return; }
-            if (exitedNow || ClosedOnSession(m, s.Date)) { Note(m, s, "exited this session: no re-entry"); return; }
+            if (exitedNow || shadowExited || ClosedOnSession(m, s.Date)) { Note(m, s, "exited this session: no re-entry"); return; }
+            if (_shadow.ContainsKey(m.Name)) { Note(m, s, "shadow position open"); return; }
 
             bool setup = rsi < RsiEntryBelow;
             double mom = Momentum(m, s.C);
@@ -423,7 +443,19 @@ namespace cAlgo.Robots
             double spreadPips = (m.Sym.Ask - m.Sym.Bid) / m.Sym.PipSize;
             double mult = FirmMultiplier();
             double volume = Size(m, stopPips + spreadPips, mult, out string sizeWhy);
-            if (volume <= 0) { Note(m, s, ind + " -> SETUP skipped: " + sizeWhy); Count("skip_size"); return; }
+            if (volume <= 0)
+            {
+                Count("skip_size");
+                if (ShadowSkipped && m.Sym.Ask > 0)
+                {
+                    _shadow[m.Name] = new Shadow { EntryDate = s.Date, Entry = m.Sym.Ask, Stop = m.Sym.Ask - stopDist, R = stopDist,
+                        CostR = (m.Sym.Ask - m.Sym.Bid) / stopDist };
+                    Note(m, s, ind + " -> SHADOW BUY @ " + m.Sym.Ask.ToString(CultureInfo.InvariantCulture) + " (" + sizeWhy + ")");
+                }
+                else
+                    Note(m, s, ind + " -> SETUP skipped: " + sizeWhy);
+                return;
+            }
 
             double newRisk = volume * (stopPips + spreadPips) * m.Sym.PipValue;
             double openRisk = OpenRiskMoney();
@@ -466,6 +498,32 @@ namespace cAlgo.Robots
                     ClosePositionAsync(p);
                 }
             }
+        }
+
+        // Follows a shadow trade through one completed session. Returns true if it closed on it.
+        private bool UpdateShadow(Market m, SessionBar s, SessionBar prev, double rsi)
+        {
+            Shadow sh;
+            if (!_shadow.TryGetValue(m.Name, out sh) || s.Date <= sh.EntryDate)
+                return false;
+            double exit = double.NaN;
+            string why = null;
+            if (s.O <= sh.Stop) { exit = s.O; why = "gap-stop"; }
+            else if (s.L <= sh.Stop) { exit = sh.Stop; why = "stop"; }
+            else
+            {
+                bool signal = ExitMode == PullbackExit.PrevHigh ? s.C > prev.H : ExitMode == PullbackExit.UpClose ? s.C > prev.C : rsi > 70;
+                int held = m.Sessions.Count(x => x.Date > sh.EntryDate);
+                if (signal) { exit = s.C; why = "signal"; }
+                else if (held >= MaxHoldSessions) { exit = s.C; why = "max hold"; }
+            }
+            if (why == null)
+                return false;
+            double r = (exit - sh.Entry) / sh.R - sh.CostR;
+            _shadowR.Add(r);
+            _shadow.Remove(m.Name);
+            Print(string.Format(CultureInfo.InvariantCulture, "SHADOWLOG,{0},{1:yyyy-MM-dd},{2:yyyy-MM-dd},{3},{4:F3}", m.Name, sh.EntryDate, s.Date, why, r));
+            return true;
         }
 
         // Returns a reason string when new entries are not allowed, else null.

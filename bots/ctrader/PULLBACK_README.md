@@ -28,6 +28,29 @@ Every evaluated session logs one line (values below are illustrative):
 
 Closed trades log `PBLOG,market,id,entry,exit,sessions,R,net,reason`.
 
+## Small accounts ($600–1,000): what the backtest will show
+
+At this size most index CFDs fail the sizing check. With a stop of 3 × the daily ATR, one minimum
+contract risks more than the 1% cap allows. The bot then does not trade them, so the money result
+of a small-account backtest mostly reflects the account size, not the strategy.
+
+`Shadow Trades Too Small To Size` (on by default) follows every skipped setup on paper, with the
+same entry, stop and exit rules, in R:
+
+    EVAL GERMANY 40 2025-04-07: close 20112 RSI 3.1 mom 7.5% ATR 611 -> SHADOW BUY @ 20131 (minimum volume 1 risks 1833.00 = 183% ...)
+    SHADOWLOG,GERMANY 40,2025-04-07,2025-04-09,signal,0.412
+    SHADOW trades (too small to size at this equity, followed on paper): 41 | mean R +0.051 | win 66% | sum R +2.1 | still open 1
+
+How to read the result:
+- **REAL trades** is what your account could actually do.
+- **SHADOW trades** is how the rule performed on the markets you could not afford.
+
+The shadow stop is checked on cash-session bars, so it misses moves outside cash hours.
+Treat it as approximate.
+
+Do **not** raise `Max Risk % if Min Lot Forced` to make trades appear. Risking 5–20% of the
+account on one index position is how small accounts get wiped out.
+
 ## Backtest in cTrader
 
 - Use the **multi-symbol** backtest, with bars from the server at m1 or better.
@@ -55,6 +78,7 @@ problem that wiped out the walk-forward result.
 | Weekly Loss Limit (R) | 0 (off) | Not part of the tested rule; it would block the dip-buys that pay |
 | Trail Start (R) | 0 (off) | Not tested; the exit is the signal |
 | Max Spread / Slippage | 10% / 5% of ATR | Symbol-independent |
+| Shadow Trades Too Small To Size | on | Paper-tracks setups the account cannot size (log only) |
 
 News blackouts and the VIX multiplier (archetype `index_reversion`) come from the firm state
 file in live trading only. A missing or stale file blocks new entries, never exits.
