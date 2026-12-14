@@ -9,12 +9,14 @@ from __future__ import annotations
 from fund.roster import BotSpec, validate_roster
 
 ROSTER: list[BotSpec] = [
-    BotSpec("LDN-ORB-GBP", "breakout", ["GBPUSD"], "08:00-10:30", "CT-001", tz="Europe/London",
+    BotSpec("FRA-ORB-DAX", "breakout", ["GER40"], "09:00-12:00", "CT-001", tz="Europe/Berlin",
             timeframe="M5", risk_pct=0.5,
-            notes="London open range breakout; ML filter on Asian-range compression and ATR"),
-    BotSpec("NY-ORB-NAS", "breakout", ["NAS100"], "09:30-11:00", "CT-002", tz="America/New_York",
-            timeframe="M5", risk_pct=0.5,
-            notes="Nasdaq cash-open range breakout; confirmed by leader breadth (NVDA, MSFT, AAPL, AMZN, META)"),
+            notes="SessionOpenBreakoutBot: 30-min range, stop 0.5x range, hold to 17:25. ORB study: "
+                  "+0.19R/trade over 377 OOS trades (P>0 95%), best of the sessions tested"),
+    BotSpec("NY-ORB-NAS", "breakout", ["NAS100"], "09:30-11:30", "CT-002", tz="America/New_York",
+            timeframe="M5", risk_pct=0.25,
+            notes="SessionOpenBreakoutBot: 30-min range, stop 0.5x range, hold to 15:55. Promising on "
+                  "60 days of 5-min data only; incubation risk until a multi-year cTrader backtest passes"),
     BotSpec("ASIA-RANGE-AUDNZD", "range", ["AUDNZD"], "08:00-15:00", "CT-003", tz="Asia/Tokyo",
             timeframe="M15", risk_pct=0.4,
             notes="Asian-session mean reversion; trades only when the regime model says 'range'"),

@@ -251,6 +251,17 @@ Scan findings that changed the earlier design:
 3. The daily pod trades **only the (asset, family) pairs with out-of-sample evidence**.
 4. Shares wait for survivorship-free data.
 
+## 14b. Session-open breakout bots (`bots/ctrader/SessionOpenBreakoutBot.cs`)
+
+Evidence: [`docs/ORB_STUDY.md`](ORB_STUDY.md), from `python -m fund.research.orb_study`. Setup and rollout: [`bots/ctrader/ORB_README.md`](../bots/ctrader/ORB_README.md).
+
+- **Study:** 9 sessions (NY open on Nasdaq, Dow and S&P; London open on GBP/USD, EUR/USD, gold and silver; Frankfurt DAX; NY gold), about 2 years of hourly data, walk-forward per quarter, costs included, flat at the session close.
+- **Result:** no edge on 8 of 9 sessions. **DAX +0.19R per trade over 377 out-of-sample trades (P > 0 = 95%).** Wherever there is an edge, it is the same setup: stop at 0.5× the opening range, no target, hold to the close. The Nasdaq NY open with a 30-minute range looks promising on 5-minute data, but only 41 trades. The ML filter added nothing on any session.
+- **Roster change:** `LDN-ORB-GBP` is replaced by `FRA-ORB-DAX`, because GBP/USD lost on 421 out-of-sample trades. `NY-ORB-NAS` stays at incubation risk (0.25%) until a multi-year cTrader backtest passes.
+- **One engine, many bots:** a single parameterised cBot. Sessions are set in exchange-local time (DST-safe). Each bot runs as its own instance in its own account.
+- **Firm controls:** `python -m fund.firm_state` writes the regime, multipliers and news blackouts (2-hour rule) to a JSON file. The bot refuses new entries if that file is missing or stale. Multipliers are neutral until evidence supports a policy.
+- **Logging:** RLOG2 + ORBF lines feed `python -m fund.research.run` directly, so each bot's own logs decide whether an ML filter is ever switched on.
+
 ## 15. The reference videos, and where this design goes further
 
 The five videos you sent cover: MIT researchers' AI hedge fund, a one-man hedge fund built with Claude Code, an open-source AI hedge fund repo, a mini hedge fund from algo trading, and a trading firm run by AI agents. YouTube blocks transcript access from the research server, so this comparison is based on their titles and the common design of those projects. I haven't seen their exact rules.
@@ -272,10 +283,11 @@ The five videos you sent cover: MIT researchers' AI hedge fund, a one-man hedge 
 | 2 | Research pipeline: triple-barrier labels, ORB signals, purged CV, walk-forward, DSR/PBO/CSCV, meta-labelling verdict, CLI (`fund/research/`, `tests/test_research.py`) | **Done** |
 | 3 | Market scan across 37 indices, metals and shares; learned VIX overlay; HRP portfolio (`fund/research/scan.py`, `docs/RESEARCH_SCAN.md`) | **Done** |
 | 3b | Run the ML filter on SilverScalper's real RLOG2 history with real VIX data | Next (needs the log export) |
-| 3c | Intraday research for the session-open bots (needs 1–5 min history: broker export or a paid source such as Databento) | Next |
+| 3c | Session-open breakout: study (`fund/research/orb_study.py`), cBot (`SessionOpenBreakoutBot.cs`, compiles against cTrader.Automate 1.0.21), firm state writer (`fund/firm_state.py`) | **Done** |
+| 3e | cTrader multi-year tick backtests of FRA-ORB-DAX and NY-ORB-NAS → `fund.research.run` | Next (needs your cTrader) |
 | 3d | Rerun share sleeves on point-in-time index membership (survivorship-free) | Needs data |
 | 4 | Pilot ML filter on SilverScalper if it passes; demo | |
-| 5 | Build `NY-ORB-NAS` and `LDN-ORB-GBP` cBots with the gate checks; demo | |
+| 5 | Demo FRA-ORB-DAX and NY-ORB-NAS once their backtests pass | |
 | 6 | Python execution hub on cTrader Open API: applies VIX policy, news gate and firm guard before relaying orders to each account | |
 | 7 | `US-STOCKS-IN-PLAY` on Alpaca paper, then IBKR | |
 | 8 | JARVIS Bot lab: weekly correlation and herding report, promotion gate checks | |

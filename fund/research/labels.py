@@ -25,7 +25,8 @@ def triple_barrier(bars: pd.DataFrame, events: pd.DataFrame, pt_r: float = 1.5,
 
     bars:   DatetimeIndex (sorted, unique), columns open, high, low, close.
     events: columns time (signal bar's timestamp, must exist in bars.index),
-            side (+1 long / -1 short), stop (stop distance in price, > 0).
+            side (+1 long / -1 short), stop (stop distance in price, > 0), and optionally
+            max_bars (per-event time limit, e.g. bars left until the session closes).
     Returns events plus: entry_time, entry, exit_time, exit, barrier (tp/sl/time),
     r (net R after costs), label (1 if r > 0 else 0).
     """
@@ -47,7 +48,11 @@ def triple_barrier(bars: pd.DataFrame, events: pd.DataFrame, pt_r: float = 1.5,
         entry = o[e]
         tp = entry + side * pt_r * stop
         sl = entry - side * stop
-        last = min(e + max_bars - 1, len(bars) - 1)
+        mb = int(ev["max_bars"]) if "max_bars" in ev and pd.notna(ev["max_bars"]) else max_bars
+        if mb < 1:
+            rows.append({**base, "barrier": "invalid"})
+            continue
+        last = min(e + mb - 1, len(bars) - 1)
         barrier, exit_px, exit_i = "time", c[last], last
         for i in range(e, last + 1):
             hit_sl = l[i] <= sl if side == 1 else h[i] >= sl

@@ -16,14 +16,20 @@ import numpy as np
 import pandas as pd
 
 
+def _naive_utc(x) -> np.ndarray:
+    t = pd.to_datetime(pd.Series(x).reset_index(drop=True))
+    if t.dt.tz is not None:
+        t = t.dt.tz_convert("UTC").dt.tz_localize(None)
+    return t.to_numpy(dtype="datetime64[ns]")
+
+
 def _times(start, end) -> tuple[np.ndarray, np.ndarray]:
-    s = pd.to_datetime(pd.Series(start)).to_numpy()
-    e = pd.to_datetime(pd.Series(end)).to_numpy()
+    s, e = _naive_utc(start), _naive_utc(end)
     if len(s) != len(e):
         raise ValueError("start and end differ in length")
     if (e < s).any():
         raise ValueError("an end time is before its start time")
-    if len(s) > 1 and (np.diff(s.astype("datetime64[ns]").astype("int64")) < 0).any():
+    if len(s) > 1 and (np.diff(s.astype("int64")) < 0).any():
         raise ValueError("samples must be sorted by start time")
     return s, e
 

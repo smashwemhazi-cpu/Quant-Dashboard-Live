@@ -62,6 +62,27 @@ def rlog_features(trades: pd.DataFrame, lookback: int = 10) -> pd.DataFrame:
     return X
 
 
+ORBF_COLS = ["id", "range_atr", "range_vs_20d", "gap_atr", "minutes_after", "regime", "mult"]
+
+
+def orbf_features(text: str) -> pd.DataFrame:
+    """Entry features logged by SessionOpenBreakoutBot (ORBF lines), indexed by position id.
+    `regime` and `mult` are recorded for audit but not used as model inputs."""
+    rows = []
+    for line in text.splitlines():
+        i = line.find("ORBF,")
+        if i < 0:
+            continue
+        parts = line[i:].strip().split(",")[1:]
+        if len(parts) != len(ORBF_COLS) or parts[0] == "id":
+            continue
+        rows.append(parts)
+    df = pd.DataFrame(rows, columns=ORBF_COLS)
+    for c in ("range_atr", "range_vs_20d", "gap_atr", "minutes_after"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df.drop_duplicates("id").set_index("id")[["range_atr", "range_vs_20d", "gap_atr", "minutes_after"]]
+
+
 def add_vix(X: pd.DataFrame, times: pd.Series, vix_df: pd.DataFrame) -> pd.DataFrame:
     """Attach VIX features from the last close on a date strictly before each time's date."""
     f = vixmod.features(vix_df)[list(VIX_COLS)].rename(columns=VIX_COLS)

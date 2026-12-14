@@ -49,8 +49,12 @@ def run(log_path: str, vix_df: pd.DataFrame | None = None, n_splits: int = 5,
         min_train: int = 80) -> dict:
     from jarvis.agents.botlab import parse_rlog
 
-    trades = features.rlog_trades(parse_rlog(Path(log_path).read_text(errors="replace")))
+    text = Path(log_path).read_text(errors="replace")
+    trades = features.rlog_trades(parse_rlog(text))
     X = features.rlog_features(trades)
+    orbf = features.orbf_features(text)
+    if not orbf.empty:                       # SessionOpenBreakoutBot logs: add the ORB entry features
+        X = X.join(orbf.reindex(trades["id"].astype(str)).set_axis(X.index))
     if vix_df is not None:
         X = features.add_vix(X, trades["entry"], vix_df)
     rep = meta.evaluate_filter(trades, X, n_splits=n_splits, min_train=min_train)
