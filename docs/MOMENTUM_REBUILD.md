@@ -55,3 +55,39 @@ backtest on broker prices passes.
    (or load `presets/GER40-MOMO.cbotset`). Gate: >= 150 trades, mean > 0 after costs in each year, max drawdown < 15%.
 2. Export GERMANY 40 m1 bars with `BarExporter.cs`, then
    `python -m fund.research.orb_lab --bars GERMANY40_Minute1.csv --grid momo --resample 60min --range 60 --last-entry 15:00 --out docs/MOMO_LAB_DAX.md`.
+
+## Review after the first run (corrections)
+
+**What I overstated.** The "positive on all four indices" result was +0.02R to +0.07R a trade with a standard
+error of about ±0.07R to ±0.14R: indistinguishable from zero. The trend-bias default was chosen from noise.
+
+**How often the first default could trade** (DAX, hourly, 713 sessions, gate by gate):
+
+| Gate | Sessions left | Per year |
+|---|---|---|
+| Opening range + daily ATR available | 713 | 249 |
+| Range <= 0.8 x 20-day median | 212 | 74 |
+| 20-day trend history available | 209 | 73 |
+| Momentum bar beyond the range, with the trend, by 15:00 | 119 | 42 |
+| Stop within 0.6 x daily ATR | 117 | 41 |
+
+About 3 trades a month, and **none at all on a 1,360 account**: the median stop is 53 DAX points and the minimum
+GERMANY 40 order is 1 unit (1 EUR a point), so the smallest trade risks about 4% against a 1% cap. It needs about
+5,500 of equity at the 1% cap, and 22,000 for the 0.25% target.
+
+**Frequency against outcome** (same data; mean R ± 1 standard error):
+
+| Variant | Trades/yr | Mean R |
+|---|---|---|
+| range <= 0.8 x median, trend bias (first default) | 41 | +0.06 ± 0.14 |
+| range <= 1.0 x median, trend bias | 63 | +0.02 ± 0.11 |
+| **range <= 1.0 x median, no bias (new default)** | **111** | **+0.15 ± 0.10** |
+| all days, no bias | 206 | +0.04 ± 0.06 |
+| original trigger with 1:2 bracket | 210 | -0.05 ± 0.05 |
+
+New default: no daily bias, range at or below the median (about 2 trades a week). This is chosen for a usable trade
+frequency; it is **not** shown to be better than the others, and every number above is in-sample on a single market.
+
+**Transparency added to the cBot.** A sizing check at start-up (minimum volume, pip value, the widest stop the account
+can take), a message with the numbers for every size skip, and one `DAY` line per session saying why it did or did
+not trade (not compressed, blocked by bias, no signal, size, news, loss limit).

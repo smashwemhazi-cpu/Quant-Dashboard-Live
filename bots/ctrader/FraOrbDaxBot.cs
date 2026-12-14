@@ -233,6 +233,7 @@ namespace cAlgo.Robots
         private HashSet<string> _newsCcy;
         private double _peakEquity, _savedPeak = double.MinValue;
         private bool _entryPending;
+        private string _dayNote = "no signal";
         private bool _breakerTripped, _feedWarned;
         private DateTime _lastTick = DateTime.MinValue, _lastFirmWarn = DateTime.MinValue;
         private FirmState _firm;
@@ -307,6 +308,13 @@ namespace cAlgo.Robots
                   TimeStopMinutes > 0 ? TimeStopMinutes + " min" : "off", TargetR > 0 ? TargetR + "R" : "hold to close",
                   RiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off",
                   DailyBias == OrbDailyBias.None ? "none" : DailyBias == OrbDailyBias.Trend ? "Trend " + TrendDays + "d" : "MeanReversion " + MrDays + "d");
+            double maxStopAtMinLot = Account.Equity * MaxRiskPercent / 100.0 / Math.Max(1e-12, Symbol.VolumeInUnitsMin * Symbol.PipValue) - RoundTurnCostPips;
+            Print("Sizing check: equity {0:F2}, min volume {1} units, step {2}, pip size {3}, pip value per unit {4}. " +
+                  "Largest stop tradeable at the minimum volume within {5}% risk: {6:F1} pips.", Account.Equity, Symbol.VolumeInUnitsMin,
+                  Symbol.VolumeInUnitsStep, Symbol.PipSize, Symbol.PipValue, MaxRiskPercent, maxStopAtMinLot);
+            if (maxStopAtMinLot < 30)
+                Print("WARNING: typical stops for this bot are wider than {0:F1} pips, so most signals will be skipped for size. " +
+                      "Use a larger account or a symbol with a smaller minimum volume.", Math.Max(0, maxStopAtMinLot));
             Print("RLOG2,id,side,entryUtc,exitUtc,hours,R,mfeR,maeR,exit,hour,stopPips,spreadPips,slipPips,costPips,net");
             Print("ORBF,id,rangeAtr,rangeVs20d,gapAtr,minutesAfter,regime,mult");
         }
@@ -554,10 +562,15 @@ namespace cAlgo.Robots
                 return;
             double c1 = Bars.ClosePrices.Last(1), o1 = Bars.OpenPrices.Last(1);
             double h2 = Bars.HighPrices.Last(2), l2 = Bars.LowPrices.Last(2);
-            int dir = SideAllowed(1) && c1 > h2 && c1 > o1 && c1 > _rangeHigh ? 1
-                    : SideAllowed(-1) && c1 < l2 && c1 < o1 && c1 < _rangeLow ? -1 : 0;
-            if (dir == 0)
+            int raw = c1 > h2 && c1 > o1 && c1 > _rangeHigh ? 1 : c1 < l2 && c1 < o1 && c1 < _rangeLow ? -1 : 0;
+            if (raw == 0)
                 return;
+            if (!SideAllowed(raw))
+            {
+                if (_dayNote == "no signal") _dayNote = (raw > 0 ? "long" : "short") + " signal blocked by Daily Bias / Allow";
+                return;
+            }
+            int dir = raw;
             TryEnter(dir, nowUtc, signalBarLocal, rangeEnd, blackout, c1);
         }
 
@@ -644,7 +657,15 @@ namespace cAlgo.Robots
             if (MaxStopAtr > 0 && stopDist > MaxStopAtr * atr) { Count("skip_stopTooWide"); return; }
             double stopPips = stopDist / Symbol.PipSize;
             double volume = SizePosition(stopPips, mult);
-            if (volume <= 0) { Count("skip_minVolumeRisk"); return; }
+            if (volume <= 0)
+            {
+                double oneLot = Symbol.VolumeInUnitsMin * (stopPips + RoundTurnCostPips) * Symbol.PipValue;
+                Print("Signal skipped (size): stop {0:F1} pips -> the minimum {1} units would risk {2:F2} = {3:F2}% of equity {4:F2}; " +
+                      "limit {5}% (Max Risk % if Min Lot Forced). Needs equity >= {6:F0}.", stopPips, Symbol.VolumeInUnitsMin, oneLot,
+                      oneLot / Account.Equity * 100, Account.Equity, MaxRiskPercent, oneLot / (MaxRiskPercent / 100.0));
+                Count("skip_minVolumeRisk");
+                return;
+            }
 
             var side = dir > 0 ? TradeType.Buy : TradeType.Sell;
             double refPrice = dir > 0 ? Symbol.Ask : Symbol.Bid;
@@ -695,6 +716,18 @@ namespace cAlgo.Robots
         {
             if (local.Date == _day)
                 return;
+            if (_day != DateTime.MinValue && _day.DayOfWeek != DayOfWeek.Saturday && _day.DayOfWeek != DayOfWeek.Sunday)
+            {
+                // One line per session: why it did or did not trade. Read these before changing parameters.
+                double w = _rangeHigh - _rangeLow;
+                double med = _recentRanges.Count > 1 ? Median(_recentRanges.Take(_recentRanges.Count - 1)) : double.NaN;
+                Print("DAY {0:yyyy-MM-dd}: range {1} ({2} x median) -> {3}", _day,
+                    double.IsNaN(w) ? "n/a" : w.ToString("F1", CultureInfo.InvariantCulture),
+                    double.IsNaN(w) || double.IsNaN(med) || med <= 0 ? "n/a" : (w / med).ToString("F2", CultureInfo.InvariantCulture),
+                    _dayNote);
+                Count(_dayNote == "TRADED" ? "day_traded" : "day_" + _dayNote.Replace(' ', '_'));
+            }
+            _dayNote = "no signal";
             if (_day != DateTime.MinValue && !double.IsNaN(_lastCloseBeforeFlat))
                 _prevSessionClose = _lastCloseBeforeFlat;
             _day = local.Date;
@@ -1005,6 +1038,8 @@ namespace cAlgo.Robots
             int n;
             _stats.TryGetValue(key, out n);
             _stats[key] = n + 1;
+            if (key.StartsWith("skip_") || key == "taken" || key == "entryFailed")
+                _dayNote = key == "taken" ? "TRADED" : key;
         }
 
         private double ReadPeak()

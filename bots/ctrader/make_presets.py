@@ -44,7 +44,7 @@ PRESETS: dict[str, dict] = {
     },
     "Ger40MomentumBot": {
         # The Ger40 bar-break bot rebuilt on this engine (docs/MOMENTUM_REBUILD.md): the bar-break trigger
-        # fires only beyond the opening range, only on compressed days, only with the 20-day trend;
+        # fires only beyond the opening range, on days whose range is at or below the 20-day median;
         # stop at the range midpoint, breakeven at +1R, rest held to the close. Tested on H1 bars.
         "bot": "GER40-MOMO",
         "chart": "GER40 / DE40, H1",
@@ -56,8 +56,10 @@ PRESETS: dict[str, dict] = {
             "Last Entry (HH:mm local)": '"15:00"',
             "Flat At (HH:mm local)": '"17:25"',
             "Entry Mode": "OrbEntryMode.MomentumBar",
-            "Max Range vs 20d Median (0 = off)": "0.8",
-            "Daily Bias": "OrbDailyBias.Trend",
+            # Review after the first GER40-MOMO run: 0.8 + trend bias left ~41 signals a year with no
+            # measurable benefit from the bias on DAX. At or below the median, no bias: ~110 a year.
+            "Max Range vs 20d Median (0 = off)": "1.0",
+            "Daily Bias": "OrbDailyBias.None",
             "Stop Mode": "OrbStopMode.RangeMid",
             "Breakeven At (R, 0 = off)": "1",
             "Target (R, 0 = hold to Flat At)": "0",
