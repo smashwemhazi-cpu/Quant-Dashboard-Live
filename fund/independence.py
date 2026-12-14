@@ -25,6 +25,8 @@ US_INDICES = {"NAS100", "US100", "USTEC", "US30", "DJ30", "US500", "SPX500", "US
 OTHER_INDICES = {"GER40": "EU_EQUITY", "DE40": "EU_EQUITY", "EU50": "EU_EQUITY", "FRA40": "EU_EQUITY",
                  "UK100": "UK_EQUITY", "JP225": "JP_EQUITY", "AUS200": "AU_EQUITY", "HK50": "HK_EQUITY"}
 METALS = {"XAU": "GOLD", "XAG": "SILVER", "XPT": "PLATINUM", "XPD": "PALLADIUM"}
+COMMODITIES = {"COPPER": "COPPER", "MHG": "COPPER", "HG": "COPPER", "MGC": "GOLD", "GC": "GOLD",
+               "SIL": "SILVER", "SI": "SILVER"}
 FX = {"USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SEK", "NOK", "SGD", "HKD", "ZAR", "MXN"}
 
 
@@ -41,6 +43,8 @@ def factors_for(symbol: str) -> dict[str, float]:
         return {"US_EQUITY": 1.0}
     if s in OTHER_INDICES:
         return {OTHER_INDICES[s]: 1.0}
+    if s in COMMODITIES:
+        return {COMMODITIES[s]: 1.0}
     if len(s) == 6 and s[:3] in METALS:
         return {METALS[s[:3]]: 1.0, s[3:]: -1.0}
     if len(s) == 6 and s[:3] in FX and s[3:] in FX:

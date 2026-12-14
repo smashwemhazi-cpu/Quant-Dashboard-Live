@@ -221,13 +221,59 @@ Index CFDs vs micro futures: CFDs allow finer position sizes on small accounts. 
 | NVDA/MSFT/AAPL appear in both indices and the stock universe | Single-name factors tracked alongside US_EQUITY |
 | No live market data inside the research sandbox | Modules take data as input. Fetching happens on the server (yfinance, broker APIs). |
 
-## 14. Build order
+## 14. Market scan: what 21 years of data say (`fund/research/scan.py`)
+
+Full tables: [`docs/RESEARCH_SCAN.md`](RESEARCH_SCAN.md). Reproduce with `python -m fund.research.scan --venue exchange`.
+
+**Method.**
+- **Universe:** 37 markets. That's 9 equity indices (US, EU, Japan, Hong Kong), 5 metals (gold, silver, platinum, palladium, copper) and 23 Nasdaq/Dow leaders. Daily data runs from 2005.
+- **Strategies:** 3 families, 11 configs in total: trend (time-series momentum, moving-average cross), breakout (Donchian channels) and mean reversion (RSI-2 pullbacks in the 200-day trend).
+- **Sleeves:** each (market, family) pair is one sleeve.
+- **Walk-forward:** every January, each sleeve trades the config that had the best Sharpe on earlier years only.
+- **Portfolio:** quarterly hierarchical risk parity (HRP) across eligible sleeves. A sleeve is eligible with 3 or more years of out-of-sample history and a trailing Sharpe of at least 0.3. Weights are capped at 10%, with a 10% volatility target and a realised-volatility brake.
+- **Costs:** costs and financing are included.
+
+**Findings (out of sample, 2009–2026 for sleeves, 2013–2026 for portfolios):**
+
+| Finding | Evidence | What changes |
+|---|---|---|
+| Index mean reversion works | Median Sharpe 0.24; 8 of 9 indices ≥ 0; Nasdaq-100 0.77 | Core daily sleeve: `NAS-VIX-REVERSION`, extended to US500/US30/US2000 |
+| Metal trend works | Median Sharpe 0.31 (gold, silver, copper) | Add a daily metals-trend pod |
+| Index trend/breakout and metal breakout/mean reversion: no edge after costs | Medians ≈ 0 or negative | Not traded on daily bars. Intraday versions must prove themselves separately. |
+| **CFDs cost about 1 point of return a year compared with exchange instruments** | Recommended portfolio Sharpe 0.30 (CFD) vs 0.41 (exchange) | Hold multi-day positions in micro futures / cash stocks (IBKR). Keep CFDs for intraday. |
+| **Hand-set VIX rules hurt; learned ones help** | Ex shares: hand-set Sharpe 0.34 → 0.25; learned 0.34 → 0.41 and max drawdown −36% → −26% | `scan.learn_vix_multipliers` replaces `DEFAULT_POLICY`. Each year it cuts a (asset, family, regime) group to 0.5 or 0 only when past data show significant losses there, and never adds leverage. |
+| Share sleeves look strong (median Sharpe 0.56) | Biased: today's winners picked with hindsight | Not trusted until rerun on a point-in-time constituent list (paid data, e.g. Norgate) |
+| **The daily book is not yet a fund** | Recommended portfolio: CAGR 3.3%, Sharpe 0.41, max drawdown −25.5%, **deflated Sharpe 0.14** (18 variants tried) vs S&P 500 buy & hold at 12.8% | Do not raise money on this. The daily sleeves are one pod among several. The intraday specialists (§3) must add independent return. |
+
+Scan findings that changed the earlier design:
+1. VIX multipliers are **learned walk-forward**, not hand-set.
+2. Multi-day positions trade on **exchange venues**.
+3. The daily pod trades **only the (asset, family) pairs with out-of-sample evidence**.
+4. Shares wait for survivorship-free data.
+
+## 15. The reference videos, and where this design goes further
+
+The five videos you sent cover: MIT researchers' AI hedge fund, a one-man hedge fund built with Claude Code, an open-source AI hedge fund repo, a mini hedge fund from algo trading, and a trading firm run by AI agents. YouTube blocks transcript access from the research server, so this comparison is based on their titles and the common design of those projects. I haven't seen their exact rules.
+
+| Their idea | Here |
+|---|---|
+| Several AI "analyst" agents (fundamentals, technicals, sentiment, news) each give a view | Specialist bots, each one market × one archetype × one session, in its own account (§3, `fund/bots.py`) |
+| Agents debate, and a manager decides | The decision is statistical, not rhetorical. A signal trades only if its ML filter passes walk-forward gates (§8), and a pod is funded only with out-of-sample evidence (§14). |
+| A risk-manager agent | A firm-level guard that can't be argued with: factor caps across accounts, a news blackout, learned VIX cuts, drawdown breakers (§6, §7, §11) |
+| A portfolio-manager agent | HRP with eligibility based only on past out-of-sample results, plus volatility targeting (§14) |
+| Backtests shown as results | Every result is walk-forward, with deflated Sharpe, PBO and CSCV, plus a stated count of variants tried. The verdict can be, and currently is, "not proven". |
+| LLM reads the news | Useful as an input (event flags, sentiment) to the ML filter, never as the one who decides. That's a candidate addition once the core pods are live. |
+
+## 16. Build order
 
 | # | Step | Status |
 |---|---|---|
 | 1 | VIX regime engine, news gate, roster validation, firm exposure guard, correlation/herding reports (`fund/`, `tests/test_fund.py`) | **Done** |
 | 2 | Research pipeline: triple-barrier labels, ORB signals, purged CV, walk-forward, DSR/PBO/CSCV, meta-labelling verdict, CLI (`fund/research/`, `tests/test_research.py`) | **Done** |
-| 3 | Run the pipeline and `regime_performance` on SilverScalper's real RLOG2 history with real VIX data | Next (needs the log export) |
+| 3 | Market scan across 37 indices, metals and shares; learned VIX overlay; HRP portfolio (`fund/research/scan.py`, `docs/RESEARCH_SCAN.md`) | **Done** |
+| 3b | Run the ML filter on SilverScalper's real RLOG2 history with real VIX data | Next (needs the log export) |
+| 3c | Intraday research for the session-open bots (needs 1–5 min history: broker export or a paid source such as Databento) | Next |
+| 3d | Rerun share sleeves on point-in-time index membership (survivorship-free) | Needs data |
 | 4 | Pilot ML filter on SilverScalper if it passes; demo | |
 | 5 | Build `NY-ORB-NAS` and `LDN-ORB-GBP` cBots with the gate checks; demo | |
 | 6 | Python execution hub on cTrader Open API: applies VIX policy, news gate and firm guard before relaying orders to each account | |

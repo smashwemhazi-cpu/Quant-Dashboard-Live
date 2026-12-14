@@ -87,6 +87,8 @@ def test_monday_sets_one_goal_per_lead_from_its_worst_kpi_and_next_monday_scores
     assert ceo.weekly_job(monday + timedelta(days=1)) is None                     # once a week
     monkeypatch.setattr(kpi, "score_one", lambda key, now=None, tg=None, states=None:
                         {"status": "GREEN" if key == "day_overdue_tasks" else "RED", "value": 0 if key == "day_overdue_tasks" else 7})
+    # ceo_text() reads the clock; pin it to the test's week so the test doesn't expire.
+    monkeypatch.setattr(ceo, "_now", lambda: monday + timedelta(days=1))
     assert "G1" in ceo.ceo_text() and "by Friday" in ceo.ceo_text()
     nxt = ceo.weekly_job(monday + timedelta(days=7))
     assert {g["kpi"]: g["status"] for g in nxt["closed"]} == {"day_overdue_tasks": "met", "co_overdue_cases": "missed"}

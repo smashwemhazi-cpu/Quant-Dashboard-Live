@@ -24,9 +24,14 @@ ROSTER: list[BotSpec] = [
     BotSpec("NY-TREND-US30", "trend", ["US30"], "10:30-15:00", "CT-005", tz="America/New_York",
             timeframe="M15", risk_pct=0.5,
             notes="Dow intraday trend pullback after the open settles"),
-    BotSpec("NAS-VIX-REVERSION", "index_reversion", ["NAS100"], "15:00-15:55", "CT-006",
-            tz="America/New_York", timeframe="D1", risk_pct=0.5,
-            notes="Buys short-term oversold NAS100 only in VIX contango or RECOVERY; daily bars"),
+    BotSpec("IDX-MEANREV-D1", "index_reversion", ["NAS100", "US500", "US30", "US2000"], "15:00-15:55",
+            "IB-002", tz="America/New_York", platform="ibkr", timeframe="D1", risk_pct=0.5,
+            notes="RSI(2) pullbacks in the 200-day trend on micro futures; learned VIX cuts. "
+                  "Scan: index mean reversion OOS median Sharpe 0.24, Nasdaq 0.77"),
+    BotSpec("METALS-TREND-D1", "trend", ["XAUUSD", "COPPER"], "15:00-16:55", "IB-003",
+            tz="America/New_York", platform="ibkr", timeframe="D1", risk_pct=0.5,
+            notes="Daily trend (momentum / MA cross, chosen walk-forward) on MGC and MHG futures. "
+                  "Silver stays with LDN-TREND-XAG. Scan: metal trend OOS median Sharpe 0.31"),
     BotSpec("US-STOCKS-IN-PLAY", "breakout", ["NVDA", "TSLA", "AMD", "META", "AMZN"], "09:30-10:30",
             "IB-001", tz="America/New_York", platform="ibkr", timeframe="M5", risk_pct=0.25,
             notes="5-min ORB on the day's top relative-volume stocks; universe rebuilt daily"),
