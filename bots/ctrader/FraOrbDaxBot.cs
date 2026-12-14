@@ -84,17 +84,17 @@ namespace cAlgo.Robots
         public int MaxTradesPerDay { get; set; }
 
         // ---------- Entry ----------
-        [Parameter("Entry Mode", DefaultValue = OrbEntryMode.CloseBeyond, Group = "Entry")]
+        [Parameter("Entry Mode", DefaultValue = OrbEntryMode.StopBreak, Group = "Entry")]
         public OrbEntryMode EntryMode { get; set; }
 
         [Parameter("Break Buffer (x range, StopBreak)", DefaultValue = 0, MinValue = 0, Step = 0.05, Group = "Entry")]
         public double BreakBuffer { get; set; }
 
-        [Parameter("Max Range vs 20d Median (0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.05, Group = "Entry")]
+        [Parameter("Max Range vs 20d Median (0 = off)", DefaultValue = 0.8, MinValue = 0, Step = 0.05, Group = "Entry")]
         public double MaxRangeVsMedian { get; set; }
 
         // ---------- Exits ----------
-        [Parameter("Stop Mode", DefaultValue = OrbStopMode.RangeMultiple, Group = "Exits")]
+        [Parameter("Stop Mode", DefaultValue = OrbStopMode.RangeOpposite, Group = "Exits")]
         public OrbStopMode StopMode { get; set; }
 
         [Parameter("Stop (x range, RangeMultiple)", DefaultValue = 0.5, MinValue = 0.1, Step = 0.05, Group = "Exits")]
@@ -109,7 +109,7 @@ namespace cAlgo.Robots
         [Parameter("Target (R, 0 = hold to Flat At)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
         public double TargetR { get; set; }
 
-        [Parameter("Breakeven At (R, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
+        [Parameter("Breakeven At (R, 0 = off)", DefaultValue = 1, MinValue = 0, Step = 0.25, Group = "Exits")]
         public double BreakEvenAtR { get; set; }
 
         [Parameter("Partial Close At (R, 0 = off)", DefaultValue = 0, MinValue = 0, Step = 0.25, Group = "Exits")]
@@ -246,8 +246,8 @@ namespace cAlgo.Robots
 
         protected override void OnStart()
         {
-            if (TimeFrame != TimeFrame.Minute5)
-                Print("NOTE: research and defaults assume M5; running on {0}.", TimeFrame);
+            if (EntryMode == OrbEntryMode.CloseBeyond && TimeFrame != TimeFrame.Minute5)
+                Print("NOTE: CloseBeyond entries were researched on M5; running on {0} delays entries.", TimeFrame);
             _tz = FindTimeZone(SessionTimeZone);
             if (_tz == null)
             {
@@ -281,9 +281,14 @@ namespace cAlgo.Robots
             Server.Disconnected += () => Print("Disconnected - entries paused.");
             Server.Connected += () => { Print("Reconnected."); _feedWarned = false; };
 
-            Print("Started {0} on {1} {2}: open {3} {4}, range {5} min, last entry {6}, flat {7}; stop {8}x range; " +
-                  "target {9}; risk {10}% (firm state {11}).", BotLabel, SymbolName, TimeFrame, SessionOpen, SessionTimeZone,
-                  OpeningRangeMinutes, LastEntry, FlatAt, StopRangeMult, TargetR > 0 ? TargetR + "R" : "hold to close",
+            Print("Started {0} on {1} {2}: open {3} {4}, range {5} min, last entry {6}, flat {7}; entry {8}, narrow-range {9}; " +
+                  "stop {10}; breakeven {11}; partial {12}; trail {13}; time stop {14}; target {15}; risk {16}% (firm state {17}).",
+                  BotLabel, SymbolName, TimeFrame, SessionOpen, SessionTimeZone, OpeningRangeMinutes, LastEntry, FlatAt,
+                  EntryMode, MaxRangeVsMedian > 0 ? "<= " + MaxRangeVsMedian + "x median" : "off",
+                  StopMode == OrbStopMode.RangeMultiple ? StopRangeMult + "x range" : StopMode.ToString(),
+                  BreakEvenAtR > 0 ? BreakEvenAtR + "R" : "off", PartialAtR > 0 ? PartialFraction + " at " + PartialAtR + "R" : "off",
+                  TrailStartR > 0 ? TrailMode + " from " + TrailStartR + "R" : "off",
+                  TimeStopMinutes > 0 ? TimeStopMinutes + " min" : "off", TargetR > 0 ? TargetR + "R" : "hold to close",
                   RiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off");
             Print("RLOG2,id,side,entryUtc,exitUtc,hours,R,mfeR,maeR,exit,hour,stopPips,spreadPips,slipPips,costPips,net");
             Print("ORBF,id,rangeAtr,rangeVs20d,gapAtr,minutesAfter,regime,mult");
@@ -354,28 +359,32 @@ namespace cAlgo.Robots
         // the first day instead of waiting 10+ sessions after every restart.
         private void SeedRanges()
         {
-            if (Bars.Count < 2)
-                return;
-            var barSpan = TimeSpan.FromMinutes(Math.Max(1, (Bars.OpenTimes.Last(0) - Bars.OpenTimes.Last(1)).TotalMinutes));
-            int perDay = (int)Math.Ceiling(TimeSpan.FromDays(1).TotalMinutes / barSpan.TotalMinutes);
-            for (int i = 0; Bars.Count < 30 * perDay && i < 20; i++)
-                if (Bars.LoadMoreHistory() <= 0) break;
+            // Use the coarsest bars that still resolve the opening range: fewer bars to load, so
+            // 25+ past sessions are available even where the chart history is short (backtests).
+            var tf = OpeningRangeMinutes % 30 == 0 ? TimeFrame.Minute30
+                : OpeningRangeMinutes % 15 == 0 ? TimeFrame.Minute15 : TimeFrame.Minute5;
+            Bars src;
+            try { src = MarketData.GetBars(tf); }
+            catch (Exception e) { Print("Range seeding: cannot load {0} bars ({1}).", tf, e.Message); src = Bars; }
             var today = ToLocal(Server.Time).Date;
+            for (int i = 0; i < 20 && src.Count > 0 && (today - ToLocal(src.OpenTimes[0]).Date).TotalDays < 40; i++)
+                if (src.LoadMoreHistory() <= 0) break;
             var byDay = new SortedDictionary<DateTime, double[]>();
-            for (int i = 0; i < Bars.Count - 1; i++)
+            for (int i = 0; i < src.Count; i++)
             {
-                var lt = ToLocal(Bars.OpenTimes[i]);
+                var lt = ToLocal(src.OpenTimes[i]);
                 if (lt.Date >= today) continue;
                 var start = lt.Date + _open;
                 if (lt < start || lt >= start.AddMinutes(OpeningRangeMinutes)) continue;
                 double[] hl;
                 if (!byDay.TryGetValue(lt.Date, out hl)) byDay[lt.Date] = hl = new[] { double.MinValue, double.MaxValue };
-                hl[0] = Math.Max(hl[0], Bars.HighPrices[i]);
-                hl[1] = Math.Min(hl[1], Bars.LowPrices[i]);
+                hl[0] = Math.Max(hl[0], src.HighPrices[i]);
+                hl[1] = Math.Min(hl[1], src.LowPrices[i]);
             }
             foreach (var hl in byDay.Values.Skip(Math.Max(0, byDay.Count - 20)))
                 _recentRanges.Enqueue(hl[0] - hl[1]);
-            Print("Seeded {0} past opening ranges for the narrow-range filter.", _recentRanges.Count);
+            Print("Seeded {0} past opening ranges from {1} bars for the narrow-range filter{2}.", _recentRanges.Count, tf,
+                MaxRangeVsMedian > 0 && _recentRanges.Count < 11 ? " (filter warms up: no entries until 11 sessions are known)" : "");
         }
 
         private void TakePartial(Position p)
@@ -552,7 +561,8 @@ namespace cAlgo.Robots
             if (MaxRangeVsMedian > 0)
             {
                 double med20 = _recentRanges.Count > 10 ? Median(_recentRanges.Take(_recentRanges.Count - 1)) : double.NaN;
-                if (double.IsNaN(med20) || width > MaxRangeVsMedian * med20) { Count("skip_notNarrow"); return; }
+                if (double.IsNaN(med20)) { Count("skip_nrWarmup"); return; }
+                if (width > MaxRangeVsMedian * med20) { Count("skip_notNarrow"); return; }
             }
 
             double spread = (Symbol.Ask - Symbol.Bid) / Symbol.PipSize;

@@ -1,7 +1,7 @@
 {
   "Chart": {
     "Symbol": "GERMANY 40",
-    "Period": "m5"
+    "Period": "m15"
   },
   "Parameters": {
     "BotLabel": "FRA-ORB-DAX",
@@ -14,10 +14,10 @@
     "LastEntry": "12:00",
     "FlatAt": "17:25",
     "MaxTradesPerDay": "1",
-    "EntryMode": "CloseBeyond",
+    "EntryMode": "0",
     "BreakBuffer": "0",
     "MaxRangeVsMedian": "0",
-    "StopMode": "RangeMultiple",
+    "StopMode": "0",
     "StopRangeMult": "0.5",
     "MinStopAtr": "0.05",
     "MaxStopAtr": "0.6",
@@ -26,7 +26,7 @@
     "PartialAtR": "0",
     "PartialFraction": "0.5",
     "TrailStartR": "0",
-    "TrailMode": "DailyAtr",
+    "TrailMode": "0",
     "TrailAtr": "0.25",
     "TrailBars": "3",
     "TimeStopMinutes": "0",

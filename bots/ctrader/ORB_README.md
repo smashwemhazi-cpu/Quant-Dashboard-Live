@@ -40,7 +40,11 @@ They are generated from the engine `SessionOpenBreakoutBot.cs`. To change the lo
 | Opening Range (min) | 30 | 30 |
 | Last Entry | 12:00 | 11:30 |
 | Flat At | 17:25 | 15:55 |
-| Stop (x range) | 0.5 | 0.5 |
+| Entry Mode | StopBreak (candidate) | CloseBeyond |
+| Max Range vs 20d Median | 0.8 | 0 (off) |
+| Stop Mode | RangeOpposite | RangeMultiple |
+| Breakeven At (R) | 1 | 0 (off) |
+| Stop (x range, RangeMultiple) | 0.5 | 0.5 |
 | Target (R) | 0 (hold to close) | 0 (hold to close) |
 | Max Stop (x daily ATR) | 0.6 | 0.6 |
 | Risk % per Trade | 0.5 (0.25 while incubating) | 0.25 (incubation) |

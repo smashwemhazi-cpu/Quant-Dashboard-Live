@@ -27,6 +27,12 @@ PRESETS: dict[str, dict] = {
             "Opening Range (min)": "30",
             "Last Entry (HH:mm local)": '"12:00"',
             "Flat At (HH:mm local)": '"17:25"',
+            # Candidate after backtest 1 (docs/ORB_DAX_BACKTEST_1.md): tick break of the range, stop
+            # at the far side, narrow-range days only, breakeven at +1R, rest held to the close.
+            "Entry Mode": "OrbEntryMode.StopBreak",
+            "Max Range vs 20d Median (0 = off)": "0.8",
+            "Stop Mode": "OrbStopMode.RangeOpposite",
+            "Breakeven At (R, 0 = off)": "1",
             "Stop (x range, RangeMultiple)": "0.5",
             "Target (R, 0 = hold to Flat At)": "0",
             "Max Stop (x daily ATR, 0 = off)": "0.6",
@@ -61,7 +67,7 @@ PRESETS: dict[str, dict] = {
 def render(class_name: str, preset: dict, src: str) -> str:
     out = src
     for name, value in preset["params"].items():
-        pat = re.compile(r'(\[Parameter\("' + re.escape(name) + r'", DefaultValue = )("[^"]*"|[-0-9.]+)')
+        pat = re.compile(r'(\[Parameter\("' + re.escape(name) + r'", DefaultValue = )("[^"]*"|[-0-9.]+|[A-Za-z_][\w.]*)')
         out, n = pat.subn(lambda m: m.group(1) + value, out)
         if n != 1:
             raise SystemExit(f"{class_name}: parameter {name!r} matched {n} times")
@@ -78,6 +84,36 @@ def render(class_name: str, preset: dict, src: str) -> str:
     return header + out
 
 
+CBOTSETS = {
+    # file name -> (preset class, parameter overrides by property name)
+    "FRA-ORB-DAX_candidate.cbotset": ("FraOrbDaxBot", {}),
+    "FRA-ORB-DAX_baseline.cbotset": ("FraOrbDaxBot", {"EntryMode": "CloseBeyond", "StopMode": "RangeMultiple",
+                                                      "MaxRangeVsMedian": "0", "BreakEvenAtR": "0"}),
+}
+
+
+def cbotset(cs_text: str, symbol: str, period: str, overrides: dict) -> str:
+    """cTrader parameter file (the format cTrader exports): enums as their integer value."""
+    import json
+    enums = {}
+    for name, body in re.findall(r"public enum (\w+) \{([^}]*)\}", cs_text):
+        enums[name] = {v.strip(): str(i) for i, v in enumerate(body.split(","))}
+    params = {}
+    for default, prop in re.findall(r'\[Parameter\("[^"]*", DefaultValue = ("[^"]*"|[^,\]]+)[^\]]*\]\s*public \w+ (\w+) \{', cs_text):
+        v = default.strip()
+        if v.startswith('"'):
+            v = v[1:-1].replace("\\\\", "\\")
+        elif v in ("true", "false"):
+            v = v.capitalize()
+        elif "." in v and v.split(".")[0] in enums:
+            v = enums[v.split(".")[0]][v.split(".")[1]]
+        params[prop] = v
+    for k, v in overrides.items():
+        enum_val = next((m[v] for m in enums.values() if v in m), None)
+        params[k] = enum_val if enum_val is not None else v
+    return json.dumps({"Chart": {"Symbol": symbol, "Period": period}, "Parameters": params}, indent=2) + "\n"
+
+
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     src = ENGINE.read_text(encoding="utf-8")
@@ -89,6 +125,16 @@ def main(argv: list[str]) -> int:
             if not path.exists() or path.read_text(encoding="utf-8") != text:
                 stale.append(path.name)
         else:
+            path.write_text(text, encoding="utf-8")
+            print(f"wrote {path.relative_to(HERE.parent.parent)}")
+    for fname, (cls, over) in CBOTSETS.items():
+        path = HERE / "presets" / fname
+        text = cbotset(render(cls, PRESETS[cls], src), "GERMANY 40", "m15", over)
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(path.name)
+        else:
+            path.parent.mkdir(exist_ok=True)
             path.write_text(text, encoding="utf-8")
             print(f"wrote {path.relative_to(HERE.parent.parent)}")
     if stale:
