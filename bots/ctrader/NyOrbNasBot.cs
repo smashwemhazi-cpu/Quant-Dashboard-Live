@@ -180,7 +180,8 @@ namespace cAlgo.Robots
         private readonly Queue<double> _recentRanges = new Queue<double>();
         private List<DateTime> _manualEvents = new List<DateTime>();
         private HashSet<string> _newsCcy;
-        private double _peakEquity;
+        private double _peakEquity, _savedPeak = double.MinValue;
+        private bool _entryPending;
         private bool _breakerTripped, _feedWarned;
         private DateTime _lastTick = DateTime.MinValue, _lastFirmWarn = DateTime.MinValue;
         private FirmState _firm;
@@ -344,7 +345,7 @@ namespace cAlgo.Robots
             // 4. Entry on the first close outside the range.
             // Signal bar = the bar that just closed; it must START by Last Entry (as in the research).
             if (_rangeDone && lastOpenLocal.Date == local.Date && lastOpenLocal >= rangeEnd
-                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0)
+                && lastOpenLocal.TimeOfDay <= _lastEntry && _tradesToday < MaxTradesPerDay && MyPositions().Length == 0 && !_entryPending)
                 CheckEntry(nowUtc, lastOpenLocal, rangeEnd, blackout);
         }
 
@@ -404,27 +405,42 @@ namespace cAlgo.Robots
             double refPrice = dir > 0 ? Symbol.Ask : Symbol.Bid;
             double? tpPips = TargetR > 0 ? stopPips * TargetR : (double?)null;
             string comment = string.Format(CultureInfo.InvariantCulture, "{0}|R={1:F8}|V={2:F2}", CommentPrefix, stopDist, volume);
-            var result = ExecuteMarketRangeOrder(side, SymbolName, volume, MaxSlippagePips, refPrice, BotLabel, stopPips, tpPips, comment);
-            if (!result.IsSuccessful || result.Position == null)
-            {
-                Count("entryFailed");
-                Print("Entry failed: {0}", result.Error);
-                return;
-            }
-            Count("taken");
-            var pos = result.Position;
-            double slip = (pos.EntryPrice - refPrice) * dir / Symbol.PipSize;
             double med = _recentRanges.Count > 5 ? Median(_recentRanges.Take(_recentRanges.Count - 1)) : double.NaN;
-            _entryInfo[pos.Id] = new EntryInfo
+            var info = new EntryInfo
             {
-                SpreadPips = spread, SlipPips = slip, StopPips = stopPips, Hour = nowUtc.Hour,
+                SpreadPips = spread, StopPips = stopPips, Hour = nowUtc.Hour,
                 RangeAtr = width / atr, RangeVs20 = med > 0 ? width / med : double.NaN,
                 GapAtr = double.IsNaN(_prevSessionClose) ? double.NaN : (_sessionOpenPrice - _prevSessionClose) / atr,
                 MinutesAfter = (signalBarLocal - rangeEnd).TotalMinutes, Mult = mult, Regime = regime,
             };
-            double risk = volume * (stopPips + RoundTurnCostPips) * Symbol.PipValue;
+            double rangeLow = _rangeLow, rangeHigh = _rangeHigh;
+            Print("Signal {0}: close {1} outside range {2}-{3}; sending {4} units, stop {5:F1} pips.",
+                side, Bars.ClosePrices.Last(1), _rangeLow, _rangeHigh, volume, stopPips);
+            _entryPending = true;
+            // Asynchronous: the fill is handled in the callback, so the cBot thread is never blocked
+            // waiting for the server (a blocked handler is what cTrader aborts "by timeout").
+            ExecuteMarketRangeOrderAsync(side, SymbolName, volume, MaxSlippagePips, refPrice, BotLabel, stopPips, tpPips, comment,
+                result => OnEntryResult(result, side, dir, volume, refPrice, stopDist, info, rangeLow, rangeHigh));
+        }
+
+        private void OnEntryResult(TradeResult result, TradeType side, int dir, double volume, double refPrice,
+            double stopDist, EntryInfo info, double rangeLow, double rangeHigh)
+        {
+            _entryPending = false;
+            if (result == null || !result.IsSuccessful || result.Position == null)
+            {
+                Count("entryFailed");
+                Print("Entry failed: {0}", result == null ? "no result" : result.Error.ToString());
+                return;
+            }
+            Count("taken");
+            var pos = result.Position;
+            info.SlipPips = (pos.EntryPrice - refPrice) * dir / Symbol.PipSize;
+            _entryInfo[pos.Id] = info;
+            double risk = volume * (info.StopPips + RoundTurnCostPips) * Symbol.PipValue;
             Print("{0} {1} units @ {2} | range {3}-{4} | stop {5:F1} pips | risk {6:F2} ({7:F2}%) x{8} | spread {9:F1} slip {10:F1}",
-                side, volume, pos.EntryPrice, _rangeLow, _rangeHigh, stopPips, risk, risk / Account.Equity * 100, mult, spread, slip);
+                side, volume, pos.EntryPrice, rangeLow, rangeHigh, info.StopPips, risk, risk / Account.Equity * 100, info.Mult,
+                info.SpreadPips, info.SlipPips);
             if (!pos.StopLoss.HasValue)
                 GuardNakedPosition(pos, stopDist);
         }
@@ -742,6 +758,8 @@ namespace cAlgo.Robots
 
         private double ReadPeak()
         {
+            if (IsBacktesting)
+                return 0;                                       // each backtest starts from its own equity
             try
             {
                 double v;
@@ -757,13 +775,19 @@ namespace cAlgo.Robots
 
         private void SavePeak(double v)
         {
+            if (IsBacktesting || v <= _savedPeak)
+                return;
+            _savedPeak = v;
             try { LocalStorage.SetString(PeakStorageKey(), v.ToString("R", CultureInfo.InvariantCulture)); }
             catch (Exception) { /* non-fatal: the breaker still works in-session */ }
         }
 
         private string PeakStorageKey()
         {
-            return BotLabel + "." + Account.Number + ".peakEquity";
+            // cTrader keys: Latin letters, digits and inner spaces only.
+            var raw = BotLabel + " " + Account.Number + " peakEquity";
+            var key = new string(raw.Select(ch => (ch < 128 && char.IsLetterOrDigit(ch)) ? ch : ' ').ToArray());
+            return string.Join(" ", key.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
         }
 
         private static TimeSpan? ParseTime(string s)
