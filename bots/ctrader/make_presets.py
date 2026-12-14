@@ -1,0 +1,101 @@
+"""Generate one standalone cBot file per session-open bot from SessionOpenBreakoutBot.cs.
+
+Each output is the same engine with that bot's preset baked in as the parameter defaults and its
+own class name, so it can be pasted into cTrader as a separate cBot. Edit the engine, then run:
+
+    python bots/ctrader/make_presets.py          # rewrite the preset files
+    python bots/ctrader/make_presets.py --check  # fail if they are out of date (used by tests)
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ENGINE = HERE / "SessionOpenBreakoutBot.cs"
+
+# Parameter display name -> default literal (as C# source). Matches ORB_README.md "Presets".
+PRESETS: dict[str, dict] = {
+    "FraOrbDaxBot": {
+        "bot": "FRA-ORB-DAX",
+        "chart": "GER40 / DE40, M5",
+        "params": {
+            "Label": '"FRA-ORB-DAX"',
+            "Session Time Zone (IANA)": '"Europe/Berlin"',
+            "Session Open (HH:mm local)": '"09:00"',
+            "Opening Range (min)": "30",
+            "Last Entry (HH:mm local)": '"12:00"',
+            "Flat At (HH:mm local)": '"17:25"',
+            "Stop (x range)": "0.5",
+            "Target (R, 0 = hold to Flat At)": "0",
+            "Max Stop (x daily ATR, 0 = off)": "0.6",
+            "Risk % per Trade": "0.5",
+            "Round-turn Cost (pips)": "1.5",
+            "Max Slippage (pips)": "3",
+            "News Currencies": '"EUR;USD"',
+        },
+    },
+    "NyOrbNasBot": {
+        "bot": "NY-ORB-NAS",
+        "chart": "NAS100 / USTEC, M5",
+        "params": {
+            "Label": '"NY-ORB-NAS"',
+            "Session Time Zone (IANA)": '"America/New_York"',
+            "Session Open (HH:mm local)": '"09:30"',
+            "Opening Range (min)": "30",
+            "Last Entry (HH:mm local)": '"11:30"',
+            "Flat At (HH:mm local)": '"15:55"',
+            "Stop (x range)": "0.5",
+            "Target (R, 0 = hold to Flat At)": "0",
+            "Max Stop (x daily ATR, 0 = off)": "0.6",
+            "Risk % per Trade": "0.25",
+            "Round-turn Cost (pips)": "2.0",
+            "Max Slippage (pips)": "4",
+            "News Currencies": '"USD"',
+        },
+    },
+}
+
+
+def render(class_name: str, preset: dict, src: str) -> str:
+    out = src
+    for name, value in preset["params"].items():
+        pat = re.compile(r'(\[Parameter\("' + re.escape(name) + r'", DefaultValue = )("[^"]*"|[-0-9.]+)')
+        out, n = pat.subn(lambda m: m.group(1) + value, out)
+        if n != 1:
+            raise SystemExit(f"{class_name}: parameter {name!r} matched {n} times")
+    out, n = re.subn(r"public class SessionOpenBreakoutBot : Robot",
+                     f"public class {class_name} : Robot", out)
+    if n != 1:
+        raise SystemExit(f"{class_name}: class declaration not found")
+    header = (
+        f"// {preset['bot']}: session-open breakout bot. Attach to {preset['chart']}, in its own account.\n"
+        f"// GENERATED from SessionOpenBreakoutBot.cs by make_presets.py: edit the engine, not this file.\n"
+        f"// Defaults below are this bot's preset (bots/ctrader/ORB_README.md). Set Round-turn Cost and\n"
+        f"// Max Slippage in your broker's pips for this symbol (see the start-up log line).\n//\n"
+    )
+    return header + out
+
+
+def main(argv: list[str]) -> int:
+    check = "--check" in argv
+    src = ENGINE.read_text(encoding="utf-8")
+    stale = []
+    for cls, preset in PRESETS.items():
+        path = HERE / f"{cls}.cs"
+        text = render(cls, preset, src)
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(path.name)
+        else:
+            path.write_text(text, encoding="utf-8")
+            print(f"wrote {path.relative_to(HERE.parent.parent)}")
+    if stale:
+        print("out of date (run python bots/ctrader/make_presets.py): " + ", ".join(stale))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -152,3 +152,13 @@ def test_cbot_defaults_match_the_researched_setup():
     assert int(default("Blackout After (min)")) == 120        # the firm's 2-hour rule
     assert default("Use Firm State (live)") == "true"         # fail-safe on by default
     assert "RLOG2," in src and "ORBF," in src
+
+
+def test_ctrader_preset_files_match_engine():
+    """FraOrbDaxBot.cs / NyOrbNasBot.cs are generated from the engine and must stay in sync."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parent.parent / "bots" / "ctrader" / "make_presets.py"
+    r = subprocess.run([sys.executable, str(script), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

@@ -14,6 +14,13 @@ The cBot compiles against `cTrader.Automate` 1.0.21. Run `bash bots/ctrader/chec
 
 ## Presets
 
+Each bot has its own ready-to-paste cBot with its preset as the defaults:
+- **FRA-ORB-DAX:** [`FraOrbDaxBot.cs`](FraOrbDaxBot.cs)
+- **NY-ORB-NAS:** [`NyOrbNasBot.cs`](NyOrbNasBot.cs)
+
+They are generated from the engine `SessionOpenBreakoutBot.cs`. To change the logic, edit the engine and then run `python bots/ctrader/make_presets.py`; a test fails if the files drift. In cTrader: **New cBot**, give it the class name, replace the code with the file, then **Build**.
+
+
 | Parameter | FRA-ORB-DAX | NY-ORB-NAS |
 |---|---|---|
 | Symbol (chart) | GER40 / DE40, M5 | NAS100 / USTEC, M5 |
