@@ -51,6 +51,9 @@ namespace cAlgo.Robots
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.FullAccess)]
     public class IndexPullbackBot : Robot
     {
+        // Printed as the first log line, so a log always shows which version of this file was built and run.
+        private const string CodeVersion = "2026-12-15b (preload + version stamp)";
+
         // Each market: symbol aliases (first one the broker has is used) | time zone | cash open-close [| news currencies]
         private const string DefaultMarkets =
             "US500/US 500/SPX500/US500.cash|America/New_York|09:30-16:00|USD;" +
@@ -222,6 +225,7 @@ namespace cAlgo.Robots
         // ======================================================================================
         protected override void OnStart()
         {
+            Print("IndexPullbackBot code version {0}", CodeVersion);
             _manualEvents = ParseEvents(ManualBlackoutsUtc);
             _globalCcy = new HashSet<string>(SplitList(GlobalNewsCurrencies).Select(x => x.ToUpperInvariant()));
             // Read the broker's symbol list once: probing names with GetSymbol logs an error per miss.

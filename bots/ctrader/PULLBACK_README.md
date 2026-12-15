@@ -13,7 +13,15 @@ Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.m
 
 ## First run: read the log before anything else
 
-At start it prints one line per market:
+The very first log line names the code version, for example:
+
+    IndexPullbackBot code version 2026-12-15b (preload + version stamp)
+
+If that line is missing, or shows an older version, cTrader ran an older copy of the code.
+cTrader runs the code that was in its editor at the last **Build**, not the newest file on disk.
+Fix: open the cBot in Automate, select all, paste the new file, press Build, then start a new backtest.
+
+Next it prints one line per market:
 
     Sizing check at equity 10000.00 (risk 0.5% per trade, stop 3 x ATR, min-lot cap 1%):
       GERMANY 40: ATR 352 | stop 1056 pips | min volume 1 (step 1) risks 1056.00 = 10.56% | equity needed 105600 -> TOO SMALL AN ACCOUNT ...
