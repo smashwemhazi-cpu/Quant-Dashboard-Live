@@ -60,6 +60,21 @@ account on one index position is how small accounts get wiped out.
   and the 12-month momentum filter needs 252 daily bars.
 - Expect ~8 signals a year per market, and fewer if the momentum filter is off-side.
 
+## "Aborted by timeout" at the first order
+
+cTrader downloads a symbol's 1-minute execution data, and the currency pair that converts its
+P&L into the account currency, the first time an order needs them. Done inside the first order
+on a non-chart symbol (for example JAPAN 225 on a EUR account, which needs EURJPY), that download
+can outlast the cBot's time limit. Another cTrader project hit the same thing:
+[kienphan/AgentFxTrading PR #56](https://github.com/kienphan/AgentFxTrading/pull/56).
+`Preload Execution Data` requests that data at start, so it loads during the "Loading market
+data" phase. The log lists each `Preloaded ...` symbol.
+
+If it still happens:
+1. Run the backtest again. The data is now cached.
+2. Fallback test: set `Markets` to a single entry, e.g. `JAPAN 225|Asia/Tokyo|09:00-15:30|JPY`,
+   and attach the bot to that symbol's chart.
+
 ## Parameters that are the tested rule (do not tune them)
 
 RSI(2) < 10; momentum 252; exit PrevHigh; max hold 10; ATR 10; stop 3 × ATR. A unit test pins
@@ -79,6 +94,7 @@ problem that wiped out the walk-forward result.
 | Trail Start (R) | 0 (off) | Not tested; the exit is the signal |
 | Max Spread / Slippage | 10% / 5% of ATR | Symbol-independent |
 | Shadow Trades Too Small To Size | on | Paper-tracks setups the account cannot size (log only) |
+| Preload Execution Data (backtest) | on | Loads 1-minute data for every market and its currency-conversion pair at start (see below) |
 
 News blackouts and the VIX multiplier (archetype `index_reversion`) come from the firm state
 file in live trading only. A missing or stale file blocks new entries, never exits.

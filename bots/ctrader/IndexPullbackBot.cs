@@ -138,6 +138,9 @@ namespace cAlgo.Robots
         [Parameter("Shadow Trades Too Small To Size", DefaultValue = true, Group = "Execution")]
         public bool ShadowSkipped { get; set; }
 
+        [Parameter("Preload Execution Data (backtest)", DefaultValue = true, Group = "Execution")]
+        public bool PreloadExecutionData { get; set; }
+
         [Parameter("Label", DefaultValue = "PULLBACK-IDX", Group = "Execution")]
         public string BotLabel { get; set; }
 
@@ -200,6 +203,7 @@ namespace cAlgo.Robots
         }
 
         private readonly List<Market> _markets = new List<Market>();
+        private HashSet<string> _available;                 // every symbol name the broker lists
         private readonly Dictionary<string, int> _stats = new Dictionary<string, int>();
 
         // Shadow trades: setups the account is too small to size are followed on paper, in R, with
@@ -220,6 +224,10 @@ namespace cAlgo.Robots
         {
             _manualEvents = ParseEvents(ManualBlackoutsUtc);
             _globalCcy = new HashSet<string>(SplitList(GlobalNewsCurrencies).Select(x => x.ToUpperInvariant()));
+            // Read the broker's symbol list once: probing names with GetSymbol logs an error per miss.
+            _available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < Symbols.Count; i++)
+                _available.Add(Symbols[i]);
             foreach (var spec in (MarketsSpec ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 var m = ParseMarket(spec.Trim());
@@ -232,6 +240,8 @@ namespace cAlgo.Robots
                 Stop();
                 return;
             }
+            if (IsBacktesting && PreloadExecutionData)
+                PreloadForExecution();
             foreach (var m in _markets)
                 LoadHistory(m);
 
@@ -253,15 +263,10 @@ namespace cAlgo.Robots
             {
                 var mk = m;
                 mk.M15.BarOpened += args => Evaluate(mk);
+                mk.Sym.Tick += args => { if (TrailStartR > 0) TrailPositions(mk); };
             }
         }
 
-        protected override void OnTick()
-        {
-            if (TrailStartR > 0)
-                foreach (var m in _markets)
-                    TrailPositions(m);
-        }
 
         protected override void OnError(Error error)
         {
@@ -279,6 +284,44 @@ namespace cAlgo.Robots
                     _shadowR.Count, _shadowR.Average(), _shadowR.Count(x => x > 0) / (double)_shadowR.Count, _shadowR.Sum(), _shadow.Count));
             else if (ShadowSkipped)
                 Print("SHADOW trades: none closed.");
+        }
+
+        // ======================================================================================
+        // Backtest data. cTrader loads a symbol's 1-minute execution data, and the currency pair that
+        // converts its P&L into the account currency, the first time an order needs them. Done inside
+        // the first order on a non-chart symbol, that download can exceed the cBot timeout ("aborted by
+        // timeout" at the first JAPAN 225 order, EUR account). Requesting them here, at start, makes the
+        // backtester load them in its loading phase instead.
+        private void PreloadForExecution()
+        {
+            var acc = Account.Asset != null ? Account.Asset.Name : null;
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in _markets)
+            {
+                names.Add(m.SymbolName);
+                var q = m.Sym.QuoteAsset != null ? m.Sym.QuoteAsset.Name : null;
+                if (string.IsNullOrEmpty(acc) || string.IsNullOrEmpty(q) || string.Equals(q, acc, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string direct = FirstAvailable(acc + q, q + acc);
+                if (direct != null) { names.Add(direct); continue; }
+                foreach (var leg in new[] { FirstAvailable(q + "USD", "USD" + q), FirstAvailable(acc + "USD", "USD" + acc) })
+                    if (leg != null) names.Add(leg);
+            }
+            foreach (var n in names)
+            {
+                try
+                {
+                    var s = Symbols.GetSymbol(n);
+                    var b = MarketData.GetBars(TimeFrame.Minute, n);
+                    Print("Preloaded {0}: {1} one-minute bars, quote {2}.", n, b.Count, s != null && s.QuoteAsset != null ? s.QuoteAsset.Name : "?");
+                }
+                catch (Exception e) { Print("Preload of {0} failed ({1}); if the first order on it times out, run the backtest again.", n, e.Message); }
+            }
+        }
+
+        private string FirstAvailable(params string[] candidates)
+        {
+            return candidates.FirstOrDefault(c => _available.Contains(c));
         }
 
         // ======================================================================================
@@ -829,7 +872,7 @@ namespace cAlgo.Robots
                 var name = alias.Trim();
                 if (name.Length == 0) continue;
                 Symbol sym = null;
-                if (!Symbols.Exists(name)) continue;           // probe aliases quietly
+                if (!_available.Contains(name)) continue;
                 try { sym = Symbols.GetSymbol(name); }
                 catch (Exception) { sym = null; }
                 if (sym == null) continue;
