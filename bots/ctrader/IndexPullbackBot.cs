@@ -433,6 +433,12 @@ namespace cAlgo.Robots
             string ind = string.Format(CultureInfo.InvariantCulture, "close {0} RSI {1:F1} mom {2} ATR {3}", s.C, rsi,
                 double.IsNaN(mom) ? "n/a" : (mom * 100).ToString("F1", CultureInfo.InvariantCulture) + "%", atr.ToString("G6", CultureInfo.InvariantCulture));
             if (!setup) { Note(m, s, ind + " -> no setup"); Count("eval_noSetup"); return; }
+            if (!regime && double.IsNaN(mom))
+            {
+                Note(m, s, ind + " -> setup, but only " + m.Daily.Count + " daily bars loaded (momentum needs " + (MomentumSessions + 1) + "): waiting for history");
+                Count("skip_noHistory");
+                return;
+            }
             if (!regime) { Note(m, s, ind + " -> setup but momentum filter is off-side"); Count("skip_regime"); return; }
 
             string block = EntryBlock(m, atr);
