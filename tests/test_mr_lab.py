@@ -137,3 +137,22 @@ def test_prior_beats_its_control_on_real_data():
     data = m.load()
     res = m.run_all(data, [m.PRIOR, m.CONTROL])
     assert res[m.PRIOR.key]["r"].mean() > res[m.CONTROL.key]["r"].mean() + 0.02
+
+
+def test_sizing_check_ger40_needs_hundredth_units_at_1000():
+    import numpy as np
+    import pandas as pd
+
+    from fund.research import sizing_check as sc
+
+    days = pd.bdate_range("2026-01-01", periods=30)
+    # constant 300-point true range -> ATR 300 -> 3 x ATR stop = 900 points, EUR 1 per point per unit
+    ger = pd.DataFrame({"open": 25000.0, "high": 25150.0, "low": 24850.0, "close": 25000.0}, index=days)
+    fx = {k: pd.DataFrame({"close": np.full(30, v)}, index=days)
+          for k, v in {"EURUSD=X": 1.1, "EURGBP=X": 0.85, "EURJPY=X": 170.0, "EURCHF=X": 0.95,
+                       "EURAUD=X": 1.7}.items()}
+    t = sc.table(1000.0, idx={"^GDAXI": ger}, fx=fx).set_index("market")
+    row = t.loc["GERMANY 40"]
+    assert row["stop_pts"] == 900.0
+    assert abs(row["volume_needed"] - 5 / 900) < 1e-9      # 0.5% of 1,000 over 900 points
+    assert row["min1"] == "90.0%" and row["min0.01"] == "ok"  # 1 unit risks 90%; 0.01 risks 0.9%

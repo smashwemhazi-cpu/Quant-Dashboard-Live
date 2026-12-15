@@ -40,3 +40,27 @@ Yahoo FX data artefact (the daily close is not aligned with the high and low), s
 - Validate the process in a demo at the capital the fund will really run. A demo balance is a
   setting; the minimum contract size is not. Going live needs either that capital or a broker
   whose index CFDs trade in 0.1 / 0.01 units, which the bot's start-up sizing table shows.
+
+## Order size per index at EUR 1,000 (pullback rule, data to 2026-12-14)
+
+Run `PYTHONPATH=. python -m fund.research.sizing_check --equity 1000`. Stop = 3 x ATR(10) daily; 1 unit = 1 unit of index currency per point (Spotware). "ok" = the broker minimum fits the 1% cap; otherwise the % of equity the minimum would risk.
+
+```
+        market ccy  stop_pts  eur_per_pt  risk_1unit volume_needed   min1 min0.1 min0.01  equity_needed_min1
+        US 500 USD     321.0      0.9303      298.63        0.0167  29.9%   3.0%      ok               29863
+   US TECH 100 USD    1746.5      0.9303     1624.76        0.0031 162.5%  16.2%    1.6%              162476
+         US 30 USD    2034.1      0.9303     1892.32        0.0026 189.2%  18.9%    1.9%              189232
+    GERMANY 40 EUR     930.1      1.0000      930.06        0.0054  93.0%   9.3%      ok               93006
+        UK 100 GBP     318.0      1.1960      380.27        0.0131  38.0%   3.8%      ok               38027
+     FRANCE 40 EUR     276.5      1.0000      276.54        0.0181  27.7%   2.8%      ok               27654
+      SPAIN 35 EUR     678.0      1.0000      678.03        0.0074  67.8%   6.8%      ok               67803
+NETHERLANDS 25 EUR      35.7      1.0000       35.65        0.1402   3.6%     ok      ok                3565
+SWITZERLAND 20 CHF     381.1      1.0740      409.27        0.0122  40.9%   4.1%      ok               40927
+     JAPAN 225 JPY    4332.3      0.0058       24.92        0.2007   2.5%     ok      ok                2492
+  HONG KONG 50 HKD     961.6      0.1193      114.69        0.0436  11.5%   1.1%      ok               11469
+ AUSTRALIA 200 AUD     254.8      0.6009      153.09        0.0327  15.3%   1.5%      ok               15309
+  EU STOCKS 50 EUR     216.4      1.0000      216.38        0.0231  21.6%   2.2%      ok               21638
+       US 2000 USD     121.3      0.9303      112.89        0.0443  11.3%   1.1%      ok               11289
+```
+
+GERMANY 40 needs 0.0054 units (EUR 0.0054 a point) at 0.5% risk. Spotware's minimum is 1 unit: 185 times too big. A broker whose GER40 minimum is 0.01 units (EUR 0.01 a point) puts the minimum trade at 0.93% of EUR 1,000, inside the cap. Verify the minimum in the broker's cTrader symbol info before funding: the bot's start-up sizing table prints it.
