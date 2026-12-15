@@ -6,7 +6,7 @@ Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.m
 
 1. In cTrader, go to Automate → New cBot. Paste `IndexPullbackBot.cs` and build it. It needs
    full access, because it reads the firm state file in live trading.
-2. Attach it to **one** M15 chart (any symbol). It loads every configured market itself.
+2. Attach it to **one** chart (any symbol and timeframe). It loads every configured market itself and acts on each market's own 15-minute bars.
 3. Check the `Markets` parameter. Each entry is `aliases|time zone|cash open-close|news currencies`.
    The bot uses the first alias your broker has and logs `no alias found` for the others.
    If your broker names a symbol differently, add the name to the alias list.

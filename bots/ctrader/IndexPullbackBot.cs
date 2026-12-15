@@ -4,7 +4,7 @@
 // Why one instance, many markets: the edge per trade is small (about +0.04 R after costs in the
 // 2001-2026 test), so the sleeve earns from breadth: ~14 indices x ~8 trades a year each. One
 // instance sees every open position, so the portfolio limits below (max open, total open risk)
-// are enforced across markets. Attach it to any M15 chart; it loads each market's data itself.
+// are enforced across markets. Attach it to any chart; it loads each market's data itself.
 //
 // Rule (evaluated once per market at that market's CASH close, on a session bar rebuilt from
 // M15 bars between the cash open and close in the exchange's own time zone - DST-safe)
@@ -246,12 +246,15 @@ namespace cAlgo.Robots
                 _markets.Count, RsiPeriod, RsiEntryBelow, MomentumSessions, ExitMode, MaxHoldSessions, StopAtr, AtrPeriod,
                 RiskPercent, MaxRiskPercent, MaxOpenPositions, MaxOpenRiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off");
             PrintSizingTable();
-            Timer.Start(TimeSpan.FromMinutes(1));
+            // Each market is evaluated on ITS OWN 15-minute bar event (the bar that opens at the cash close
+            // completes the session), and orders are sent from that event. No timer: a market order sent
+            // from a timer handler was aborted by timeout in a cTrader 5.10 multi-symbol backtest.
+            foreach (var m in _markets)
+            {
+                var mk = m;
+                mk.M15.BarOpened += args => Evaluate(mk);
+            }
         }
-
-        protected override void OnTimer() { Evaluate(); }
-
-        protected override void OnBar() { Evaluate(); }
 
         protected override void OnTick()
         {
@@ -341,16 +344,11 @@ namespace cAlgo.Robots
 
         // ======================================================================================
         // Evaluation at each market's cash close
-        private void Evaluate()
+        private void Evaluate(Market m)
         {
-            if (_markets.Count == 0)
-                return;
             UpdatePeak();
-            foreach (var m in _markets)
-            {
-                try { EvaluateMarket(m); }
-                catch (Exception e) { Print("ERROR {0}: {1}", m.Name, e.Message); }
-            }
+            try { EvaluateMarket(m); }
+            catch (Exception e) { Print("ERROR {0}: {1}", m.Name, e.Message); }
         }
 
         private void EvaluateMarket(Market m)
@@ -410,7 +408,7 @@ namespace cAlgo.Robots
                             Print("EXIT {0} {1}: {2} after {3} sessions.", m.Name, pos.Id, why, held);
                         }
                         else
-                            Print("CRITICAL {0}: close of {1} failed ({2}); retrying on the next timer until the window ends.",
+                            Print("CRITICAL {0}: close of {1} failed ({2}); retrying on the next 15-minute bar until the window ends.",
                                 m.Name, pos.Id, r == null ? "no result" : r.Error.ToString());
                     });
                 }
@@ -831,6 +829,7 @@ namespace cAlgo.Robots
                 var name = alias.Trim();
                 if (name.Length == 0) continue;
                 Symbol sym = null;
+                if (!Symbols.Exists(name)) continue;           // probe aliases quietly
                 try { sym = Symbols.GetSymbol(name); }
                 catch (Exception) { sym = null; }
                 if (sym == null) continue;
