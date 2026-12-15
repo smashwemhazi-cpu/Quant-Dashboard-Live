@@ -156,3 +156,21 @@ def test_sizing_check_ger40_needs_hundredth_units_at_1000():
     assert row["stop_pts"] == 900.0
     assert abs(row["volume_needed"] - 5 / 900) < 1e-9      # 0.5% of 1,000 over 900 points
     assert row["min1"] == "90.0%" and row["min0.01"] == "ok"  # 1 unit risks 90%; 0.01 risks 0.9%
+
+
+def test_dd_variants_baseline_equals_prior():
+    import numpy as np
+    import pandas as pd
+
+    from fund.research import dd_variants as dv
+    from fund.research import mr_lab as m
+
+    rng = np.random.default_rng(7)
+    c = 1000 * np.exp(np.cumsum(rng.normal(0.0004, 0.012, 1500)))
+    o = np.r_[c[0], c[:-1]] * (1 + rng.normal(0, 0.002, 1500))
+    h, lo = np.maximum(o, c) * 1.004, np.minimum(o, c) * 0.996
+    df = pd.DataFrame({"open": o, "high": h, "low": lo, "close": c}, index=pd.bdate_range("2015-01-01", periods=1500))
+    f = m.features(df)
+    a, b = m.simulate(f, m.PRIOR), dv.sim(f)
+    assert len(a) > 20 and len(a) == len(b)
+    assert np.allclose(a["r"].to_numpy(), b["r"].to_numpy())
