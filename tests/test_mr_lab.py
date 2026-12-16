@@ -174,3 +174,30 @@ def test_dd_variants_baseline_equals_prior():
     a, b = m.simulate(f, m.PRIOR), dv.sim(f)
     assert len(a) > 20 and len(a) == len(b)
     assert np.allclose(a["r"].to_numpy(), b["r"].to_numpy())
+
+
+def test_second_sleeve_tom_window_holds_days_minus1_to_plus3():
+    import pandas as pd
+
+    from fund.research import second_sleeve as s
+
+    idx = pd.bdate_range("2026-01-26", "2026-02-10")
+    pos = s.tom_positions(idx, -2, 3)
+    # decided at the close: on from Jan 29 (day -2) through Feb 3 (day +2), flat from Feb 4 (day +3)
+    on = pos[pos == 1].index
+    assert on[0] == pd.Timestamp("2026-01-29") and on[-1] == pd.Timestamp("2026-02-03")
+    held = pos.shift(1).fillna(0)
+    assert list(held[held == 1].index.strftime("%m-%d")) == ["01-30", "02-02", "02-03", "02-04"]
+
+
+def test_second_sleeve_trend_costs_and_lag():
+    import pandas as pd
+
+    from fund.research import second_sleeve as s
+
+    idx = pd.date_range("2026-01-01", periods=4)
+    close = pd.Series([100.0, 110.0, 121.0, 121.0], index=idx)
+    pos = pd.Series([1.0, 1.0, 0.0, 0.0], index=idx)
+    r = s.pos_returns(close, pos, side_cost=0.01, carry_pa=0.0, days_pa=365)
+    # entry decided day 0, earns day 1 (+10%) minus 1% entry cost; exit decided day 2, cost on day 3
+    assert abs(r.iloc[1] - 0.09) < 1e-12 and abs(r.iloc[2] - 0.10) < 1e-12 and abs(r.iloc[3] + 0.01) < 1e-12
