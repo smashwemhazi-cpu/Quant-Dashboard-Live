@@ -64,3 +64,22 @@ SWITZERLAND 20 CHF     381.1      1.0740      409.27        0.0122  40.9%   4.1%
 ```
 
 GERMANY 40 needs 0.0054 units (EUR 0.0054 a point) at 0.5% risk. Spotware's minimum is 1 unit: 185 times too big. A broker whose GER40 minimum is 0.01 units (EUR 0.01 a point) puts the minimum trade at 0.93% of EUR 1,000, inside the cap. Verify the minimum in the broker's cTrader symbol info before funding: the bot's start-up sizing table prints it.
+
+## Index ETFs instead of CFDs or futures (pullback rule, 6 US/European indices, 2001-2026)
+
+The rule only buys, so it can be run in a cash account with index ETFs: no leverage, no
+financing, and fractional shares size each trade to the euro. At 0.5% risk a trade's value is
+a median 13% of equity (90th percentile 22%); open trades together exceed 100% of equity on
+0.24% of days (max 138%). Cost per round trip decides the result (financing 0):
+
+| Round-trip cost | Mean R | Sharpe | Return a year at 1% risk | Max drop at 1% |
+|---|---|---|---|---|
+| 3 bp | +0.082 | 0.83 | 4.0% | |
+| 5 bp | +0.076 | 0.77 | 3.7% | |
+| 10 bp | +0.062 | 0.63 | 3.0% | -14% |
+| 20 bp | +0.034 | 0.35 | 1.6% | -21% |
+
+A flat fee per order breaks it: on a EUR 260 trade, EUR 1 each way is 77 bp. The broker must
+charge no commission, offer fractional ETF shares and an order API, and quote tight spreads at
+the times the bot trades (US indices near the US close means a European venue open until
+22:00 CET, otherwise the entry moves to the next morning and loses about a third of the edge).
