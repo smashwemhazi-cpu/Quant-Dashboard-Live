@@ -15,7 +15,7 @@ Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.m
 
 The very first log line names the code version, for example:
 
-    IndexPullbackBot code version 2026-12-15b (preload + version stamp)
+    IndexPullbackBot code version 2026-12-16 (firm state off by default)
 
 If that line is missing, or shows an older version, cTrader ran an older copy of the code.
 cTrader runs the code that was in its editor at the last **Build**, not the newest file on disk.
@@ -106,6 +106,8 @@ problem that wiped out the walk-forward result.
 
 News blackouts and the VIX multiplier (archetype `index_reversion`) come from the firm state
 file in live trading only. A missing or stale file blocks new entries, never exits.
+
+`Use Firm State` is off by default. Live, with it on and no firm state file on the PC, the bot blocks every entry ("firm state missing"). Turn it on only once the fund's firm state job writes that file.
 
 ## Known differences from the research
 

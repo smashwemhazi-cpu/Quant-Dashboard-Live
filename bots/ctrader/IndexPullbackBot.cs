@@ -52,7 +52,7 @@ namespace cAlgo.Robots
     public class IndexPullbackBot : Robot
     {
         // Printed as the first log line, so a log always shows which version of this file was built and run.
-        private const string CodeVersion = "2026-12-15b (preload + version stamp)";
+        private const string CodeVersion = "2026-12-16 (firm state off by default)";
 
         // Each market: symbol aliases (first one the broker has is used) | time zone | cash open-close [| news currencies]
         private const string DefaultMarkets =
@@ -148,7 +148,7 @@ namespace cAlgo.Robots
         public string BotLabel { get; set; }
 
         // ---------- Firm controls / news ----------
-        [Parameter("Use Firm State (live)", DefaultValue = true, Group = "Firm")]
+        [Parameter("Use Firm State (live)", DefaultValue = false, Group = "Firm")]
         public bool UseFirmState { get; set; }
 
         [Parameter("Firm State File", DefaultValue = "C:\\Fund\\firm_state.json", Group = "Firm")]
