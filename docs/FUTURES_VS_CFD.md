@@ -49,3 +49,19 @@ single contract needs within a 1% (0.5%) risk cap:
   EUR 300k at a 1% cap. Below about EUR 100k only FSXE and M2K fit.
 * Platform: the cBot runs on cTrader, which offers CFDs; futures need another platform and a
   port of the bot. Do it when the account is large enough, not before.
+
+## With interest on the idle collateral (micro futures, 2% carry, 2001-06 to 2026)
+
+Futures need only margin; the rest of the account can sit in T-bills. The sleeve holds 0.65
+positions on average (4.8 days each), so the cash is idle most of the time. Adding the US
+13-week T-bill yield (Yahoo ^IRX, average 1.75%, now 4.3%) to the daily equity:
+
+| Risk per trade | Return a year | Max drop | Worst year | Losing years |
+|---|---|---|---|---|
+| 1% | 5.7% | -13% | -6% | 4 of 26 |
+| 1.5% | 7.7% | -19% | -10% | 5 of 26 |
+| 2% | 9.7% | -24% | -13% | 5 of 26 |
+| S&P 500 buy and hold (price 7.0% + ~1.8% dividends) | ~8.8% | -57% | | |
+
+Daily correlation of the sleeve with the S&P 500: 0.21. Euro cash rates were lower than US
+T-bills (negative in 2015-2021), so a euro account would earn less on the cash.
