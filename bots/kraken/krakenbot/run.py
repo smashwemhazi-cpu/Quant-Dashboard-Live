@@ -143,7 +143,7 @@ def main(argv=None) -> int:
 
 def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
-    ap.add_argument("command", choices=["report", "backtest", "rebuild", "paper", "validate", "live", "harvest",
+    ap.add_argument("command", choices=["report", "performance", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
                                         "futures-withdraw"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
@@ -163,6 +163,11 @@ def _main(argv=None) -> int:
 
     if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw"):
         return _futures(cfg, args)
+
+    if args.command == "performance":
+        from .portfolio import performance
+        _print(performance(cfg))
+        return 0
 
     if args.command == "report":
         from .portfolio import harvest_report, market_report

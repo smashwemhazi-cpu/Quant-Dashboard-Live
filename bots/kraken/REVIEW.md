@@ -260,6 +260,42 @@ orders paid 1.43% (median leg 0.01 EUR). October: no Instant orders, Pro fills a
 volume on a ~EUR 1,900 account in five days, 88% winning round trips at a median +0.32% gross - below the ~0.44%
 round-trip fee - and losers held without stops; +EUR 24 gross against EUR 40.56 of fees; 49 exact repeat fills.
 
+### Open-source comparison and the bugs it found (Dec 17)
+I compared the sleeve with freqtrade's `krakenfutures.py` (its Kraken Futures module, code of Dec 17 2026),
+python-kraken-sdk and ccxt. A GitHub search found only tiny dedicated Kraken Futures bots (3 stars or fewer, no
+published results).
+
+| Finding | Our sleeve |
+|---|---|
+| ccxt's fill `average` is unreliable on Kraken Futures (ccxt #27996); freqtrade rebuilds it from trades | Entry is read from the position's `entryPrice`, never the order |
+| Kraken's fills carry no fee amounts (only maker/taker) | Fees are gated on the schedule; the closed-trade ledger says to reconcile with Kraken's account log |
+| freqtrade **cancels the old stop, then places the new one** (a window with no stop) | We place the new stop first, then cancel the old: never unprotected |
+| Equity falls back marginEquity -> portfolioValue -> balanceValue | `balanceValue` fallback added |
+| Kraken serves mark-price candles; stops trigger on mark | The backtest uses trade-price lows (spikier), so it stops out more often than live would |
+
+Self-review bugs, fixed with regression tests:
+1. **Critical:** if a market buy filled but the next read failed, the position was treated as "not ours" and left
+   without a stop. A pending record is now saved before the order is sent, and the next run adopts the position and
+   protects it.
+2. An entry error aborted the whole run. Entries are now caught per coin.
+3. With `breakout_capital_usd` set, the drawdown guard measured the capped figure, which hid losses. It now measures
+   the real wallet, scaled to the sleeve's capital.
+4. A failed close during a halt skipped the halt record. Each close is now caught, and the halt is always recorded.
+
+### Mock model of the next 12 months (Dec 17)
+The engines' daily returns come from the repo's own backtests on Kraken prices, over Feb 2024 - Dec 2026, when all
+three engines were live. I resampled them jointly in 30-day blocks to build 20,000 one-year paths per scenario.
+Mix B is momentum 40 / harvest 30 / breakout 30; amounts are on EUR 1,580.
+
+| Scenario | Mix B median | Bad year (5th pct) | Good year (95th pct) | Chance of a loss | Median max drawdown |
+|---|---|---|---|---|---|
+| History as it was | +13.2% (EUR 1,788) | -15.2% | +60.5% | 25% | -14.2% |
+| Edge halved | +3.8% (EUR 1,640) | -22.3% | +47.2% | 42% | -16.6% |
+| Bear, like the last 12 months | -6.2% (EUR 1,483) | -27.1% | +19.5% | 66% | -18.4% |
+
+Spot-only (momentum 50 / harvest 50) has a higher median (+16.0%) but deeper losses (-20.6% at the 5th percentile,
+-33% max drawdown). The engines' correlations are 0.68 (momentum-harvest) and about 0.4 (each with breakout).
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

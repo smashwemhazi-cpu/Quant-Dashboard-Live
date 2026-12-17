@@ -282,18 +282,22 @@ class BreakoutEngine:
             return {"status": "halted", "reason": st.get("reason"),
                     "resume": f"review, then delete 'halted' in {cfg.breakout_state_file}"}
         positions = self.b.positions() if self.private else {}
-        equity = self.b.margin_equity_usd() if self.private else cfg.breakout_capital_usd or 1000.0
-        if cfg.breakout_capital_usd:
-            equity = min(equity, cfg.breakout_capital_usd)
-        out = {"equity_usd": round(equity, 2), "coins": {}}
+        wallet = self.b.margin_equity_usd() if self.private else cfg.breakout_capital_usd or 1000.0
+        equity = min(wallet, cfg.breakout_capital_usd) if cfg.breakout_capital_usd else wallet   # what it sizes from
+        out = {"equity_usd": round(equity, 2), "wallet_usd": round(wallet, 2), "coins": {}}
 
-        # drawdown guard on the sleeve's own equity
-        st["peak"] = max(float(st.get("peak") or 0.0), equity)
-        dd = 1 - equity / st["peak"] if st["peak"] > 0 else 0.0
-        if self.private and dd >= cfg.breakout_max_drawdown:
+        # drawdown guard on the REAL wallet (a capped figure would hide losses until the wallet fell below the cap);
+        # the loss allowed is breakout_max_drawdown x the sleeve's capital (the cap, if set)
+        st["peak"] = max(float(st.get("peak") or 0.0), wallet)
+        basis = min(st["peak"], cfg.breakout_capital_usd) if cfg.breakout_capital_usd else st["peak"]
+        loss = st["peak"] - wallet
+        if self.private and basis > 0 and loss >= cfg.breakout_max_drawdown * basis:
             for coin, p in list(st["positions"].items()):
-                self._act(f"close {coin} (sleeve drawdown {dd:.1%})", self._close, coin, p)
-            st.update(halted=True, reason=f"sleeve drawdown {dd:.1%} >= {cfg.breakout_max_drawdown:.0%}")
+                try:
+                    self._act(f"close {coin} (sleeve loss {loss:.2f} USD)", self._close, coin, p)
+                except Exception:  # noqa: BLE001 - record the halt whatever happens; the stop still rests on Kraken
+                    log.exception("%s: close on halt failed - check Kraken now", coin)
+            st.update(halted=True, reason=f"sleeve loss {loss:.2f} USD >= {cfg.breakout_max_drawdown:.0%} of {basis:.2f}")
             self._save()
             return {**out, "status": "HALTED: " + st["reason"]}
 
@@ -340,8 +344,12 @@ class BreakoutEngine:
                     if q <= 0:
                         out["coins"][coin]["status"] = "breakout, but size rounds to 0 / below minimum"
                         continue
-                    out["coins"][coin].update(self._enter(coin, sym, q, px, sd, bar))
-                    open_notional += q * px
+                    try:
+                        out["coins"][coin].update(self._enter(coin, sym, q, px, sd, bar))
+                        open_notional += q * px
+                    except Exception as e:  # noqa: BLE001 - the pending record lets the next run protect a fill
+                        log.exception("%s entry failed", coin)
+                        out["coins"][coin].update(status="FAILED", error=repr(e))
         st["history"] = (st.get("history") or [])[-500:] + [{"ts": self.now().isoformat(), "equity": out["equity_usd"],
                                                             "open": sorted(st["positions"])}]
         self._save()
@@ -351,23 +359,37 @@ class BreakoutEngine:
     def _enter(self, coin, sym, q, px, sd, bar) -> dict:
         st = self.state
         cid = f"{CID_PREFIX}{coin}-{bar[:13].replace(' ', 'T')}"
-        self._act(f"BUY {q} {sym} at market (~{px:.6g}), stop {px - sd:.6g}", self.b.market_buy, sym, q, cid)
         st["done_bars"][coin] = bar
         if not self.execute:
+            self._act(f"BUY {q} {sym} at market (~{px:.6g}), stop {px - sd:.6g}", self.b.market_buy, sym, q, cid)
             return {"status": "would buy", "qty": q, "stop": px - sd}
-        pos = self.b.positions().get(sym) or {}
-        filled = abs(float(pos.get("contracts") or 0))
+        # Written BEFORE the order goes out: if anything fails after the fill, the next run knows this position is
+        # ours and protects it (otherwise it would be 'not opened by this sleeve' and stay without a stop).
+        st["positions"][coin] = {"pending": True, "cid": cid, "sd": sd, "qty": q, "entry": px, "stop": px - sd,
+                                 "hc": px, "stop_id": None, "opened": self.now().isoformat(), "n": 0}
+        self._save()
+        self._act(f"BUY {q} {sym} at market (~{px:.6g}), stop {px - sd:.6g}", self.b.market_buy, sym, q, cid)
+        return self._protect_new(coin, sym, self.b.positions().get(sym))
+
+    def _protect_new(self, coin, sym, pos) -> dict:
+        """Stop for a fresh (or adopted pending) entry, sized to what actually filled, from the real entry price."""
+        st, p = self.state, self.state["positions"][coin]
+        filled = abs(float((pos or {}).get("contracts") or 0))
         if filled <= 0:
+            st["positions"].pop(coin, None)
             return {"status": "entry sent but no position (not filled / rejected): nothing to protect"}
-        entry = float(pos.get("entryPrice") or px)
+        cid, sd, px = p["cid"], p["sd"], p["entry"]
+        entry = float((pos or {}).get("entryPrice") or px)
         stop = float(self.b.price(sym, entry - sd))        # tick-rounded, so the trail compares like with like
         sid = self._place_stop(sym, filled, stop, f"{cid}-s0")
         if sid is None:
             log.critical("%s: stop could not be placed: closing the position", sym)
             self.b.market_close(sym, filled, f"{cid}-x")
+            st["positions"].pop(coin, None)
             return {"status": "CLOSED: stop could not be placed"}
         st["positions"][coin] = {"qty": filled, "entry": entry, "stop": stop, "hc": entry, "stop_id": sid,
-                                 "opened": self.now().isoformat(), "cid": cid, "n": 0}
+                                 "opened": p.get("opened") or self.now().isoformat(), "cid": cid, "n": 0}
+        self._save()
         return {"status": "entered", "qty": filled, "entry": entry, "stop": stop}
 
     def _place_stop(self, sym, qty, stop, cid) -> str | None:
@@ -381,9 +403,14 @@ class BreakoutEngine:
 
     def _manage(self, coin, sym, p, pos, h4, sig) -> dict:
         st = self.state
+        if p.get("pending"):                              # last run sent an entry but did not finish protecting it
+            if not self.execute:
+                return {"status": "pending entry from the last run: will be protected on the next live run"}
+            return {**self._protect_new(coin, sym, pos), "adopted": "pending entry from the last run"}
         if pos is None:                                   # the stop filled (or closed by hand)
             if p.get("stop_id"):
                 self._act(f"cancel leftover stop on {sym}", self.b.cancel, p["stop_id"], sym)
+            self._record(coin, p, "stop filled / closed on Kraken")
             st["positions"].pop(coin, None)
             return {"status": f"position closed on Kraken (stop {p['stop']:.6g}); slot freed"}
         if str(pos.get("side")) != "long":
@@ -418,4 +445,13 @@ class BreakoutEngine:
             self.b.market_close(sym, abs(float(pos.get("contracts") or 0)), f"{p['cid']}-x{p.get('n', 0)}")
         if p.get("stop_id"):
             self.b.cancel(p["stop_id"], sym)
+        self._record(coin, p, "closed by the sleeve")
         self.state["positions"].pop(coin, None)
+
+    def _record(self, coin, p, how) -> None:
+        """Closed-trade ledger for accounting. The exit price is NOT taken from ccxt's order 'average' (unreliable
+        on Kraken Futures, ccxt issue 27996): reconcile against Kraken's account log / fills export."""
+        self.state.setdefault("closed", []).append({"coin": coin, "opened": p.get("opened"), "closed": self.now().isoformat(),
+                                                    "qty": p.get("qty"), "entry": p.get("entry"), "last_stop": p.get("stop"),
+                                                    "how": how, "cid": p.get("cid")})
+        self.state["closed"] = self.state["closed"][-1000:]

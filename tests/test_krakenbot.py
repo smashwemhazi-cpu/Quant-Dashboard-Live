@@ -1105,3 +1105,55 @@ def test_breakout_trail_never_lowers_a_stop():
     assert bo.trail(10.0, 12.0, 3.0) == 10.0       # highest close - trail below the stop: keep the stop
     assert bo.trail(10.0, 15.0, 3.0) == 12.0       # raised
     assert bo.trail(10.0, 15.0, float("nan")) == 10.0
+
+
+def test_breakout_fill_then_crash_is_adopted_and_protected_next_run(tmp_path):
+    """Market buy fills, then the follow-up read fails: the position must NOT end up 'not ours' and unprotected."""
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    real_positions = b.positions
+    calls = {"n": 0}
+
+    def flaky_positions():
+        calls["n"] += 1
+        if calls["n"] == 2:                                 # the read straight after the buy
+            raise RuntimeError("timeout")
+        return real_positions()
+    b.positions = flaky_positions
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert r["coins"]["BTC"]["status"] == "FAILED" and [c[0] for c in b.calls] == ["buy"]
+    assert json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["pending"] is True
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()   # next run: adopts it and places the stop
+    assert [c[0] for c in b.calls] == ["buy", "stop"]
+    assert r["coins"]["BTC"]["status"] == "entered" and r["coins"]["BTC"]["adopted"]
+    st = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]
+    assert "pending" not in st and st["stop"] < st["entry"]
+
+
+def test_breakout_drawdown_guard_watches_the_real_wallet_when_capital_is_capped(tmp_path):
+    b = FakeFut(equity=1000.0)
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_capital_usd=400.0)
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert r["equity_usd"] == 400.0 and r["wallet_usd"] == 1000.0
+    b.eq = 920.0                                            # -80 USD: 20% of the 400 sleeve, under the 25% limit
+    assert bo.BreakoutEngine(cfg, b, execute=True).run_once()["status"] != "halted"
+    b.eq = 890.0                                            # -110 USD = 27.5% of 400: halt (wallet still > cap)
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "HALTED" in r["status"] and b.positions() == {}
+    closed = json.load(open(tmp_path / "bo.json"))["closed"]
+    assert closed and closed[-1]["coin"] == "BTC" and closed[-1]["how"] == "closed by the sleeve"
+
+
+def test_performance_reports_each_engine_from_its_own_ledger(tmp_path):
+    from bots.kraken.krakenbot.portfolio import performance
+    cfg = dc.replace(Config(), state_file=str(tmp_path / "m.json"), harvest_state_file=str(tmp_path / "h.json"),
+                     breakout_state_file=str(tmp_path / "b.json"))
+    json.dump({"history": [{"bar": "2026-01-01", "equity": 800}, {"bar": "2026-03-01", "equity": 720},
+                           {"bar": "2026-07-01", "equity": 880}], "guard": {"halted": False}}, open(cfg.state_file, "w"))
+    json.dump({"history": [{"ts": "2026-06-01T00:05:00+00:00", "equity": 500.0}], "positions": {}},
+              open(cfg.breakout_state_file, "w"))
+    r = performance(cfg)
+    m = r["momentum"]
+    assert m["unit"] == "EUR" and m["result"] == 80 and m["return"] == "+10.00%" and m["max_drawdown"] == "-10.00%"
+    assert m["annualised"].startswith("+")
+    assert "no ledger" in r["harvest"]["status"] and "fewer than two" in r["breakout"]["status"]

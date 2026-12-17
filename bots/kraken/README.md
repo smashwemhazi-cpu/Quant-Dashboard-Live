@@ -83,6 +83,8 @@ KRAKENBOT_HEDGE_ENABLED=true KRAKEN_API_KEY=... KRAKEN_API_SECRET=... KRAKEN_FUT
 ```
 - `futures-check` reads fees, the hedge signal and funding from the real exchange. With futures keys it also reads
   your account's fee schedule, margin and positions.
+- `futures-fund` / `futures-withdraw` move money between wallets. Kraken requires an API key **with the withdrawal
+  permission** for that, so doing these transfers in the Kraken app is safer.
 - `hedge` without the flag prints its plan and sends nothing. With keys set it also reads your real positions and
   margin.
 - Run the hedge hourly (cron `7 * * * *`). Kraken's futures demo exchange has been retired, so there is no paper
@@ -114,10 +116,27 @@ KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUT
 - `breakout-backtest` pulls Kraken's own history and prints the full period, both halves, a funding stress and
   consumer fees.
 - `breakout` without the flag prints the plan for the last closed 4h candle and sends nothing.
-- Run it every 4 hours, a few minutes after the candle closes (cron `5 */4 * * *`).
+- Run it **hourly**, a few minutes past the hour (cron `5 * * * *`). It enters only on a newly closed 4h
+  candle, but the hourly run re-checks every stop. Kraken doesn't document whether a triggered stop's market order
+  is capped at 1% like its `mkt` orders. If it is, a crash can leave part of a position open, and the hourly run
+  protects what's left.
 - `KRAKENBOT_BREAKOUT_CAPITAL_USD=500` caps the equity it sizes from.
 - If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
   `krakenbot_breakout_state.json`.
+
+## Accounting: what each engine has made
+```bash
+python -m bots.kraken.krakenbot.run performance
+```
+- **What it shows:** per engine, start and current equity, the result, the return, the max drawdown and, after 90
+  days, an annualised figure. It reads only the bot's own state files: no keys, no exchange.
+- **Momentum and harvest:** reported in EUR. Their ledgers only receive money through `rebuild`, so the change is
+  their result, net of fees.
+- **Breakout:** the futures wallet's equity in USD, including funding and open profit or loss. Deposits into that
+  wallet show up as gains.
+- **No combined total:** EUR and USD are never added together.
+- **Audit:** Kraken's futures fills carry no fee amounts, so use Kraken's account-log export (it's also your tax
+  record).
 
 ## Profiles
 - **`growth` (default):** volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold / 10% EUR, kill

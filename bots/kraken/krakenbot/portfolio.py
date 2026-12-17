@@ -19,6 +19,7 @@ import logging
 import math
 import os
 import time
+from datetime import datetime
 
 from .broker import BelowMinimum, BrokerError, assert_tradeable
 from .config import FIAT_AND_STABLES, Config
@@ -146,3 +147,40 @@ def execute_rebuild(broker, cfg: Config, plan: dict, state_path: str, harvest_sh
         if cfg.mode == "validate":
             result["harvest"]["note"] = "validated, nothing placed"
     return {"rebuild": "done" if cfg.mode != "validate" else "validated (nothing placed)", "first_rebalance": result}
+
+
+def performance(cfg: Config) -> dict:
+    """Per-engine accounting from each engine's own ledger (state file history). Read-only, no keys, no exchange.
+
+    momentum / harvest: equity in EUR from the bot's internal ledgers. Money only enters them via `rebuild`, so the
+    change is the engines' result (fees included: every fill is booked net of its fee).
+    breakout: the futures wallet's margin equity in USD (unrealised P&L and funding included). Deposits or transfers
+    into that wallet show up as gains: note them, or reconcile with Kraken's account log export.
+    Currencies differ (EUR vs USD), so the engines are reported side by side, never summed."""
+    out = {}
+    for name, path, unit in (("momentum", cfg.state_file, "EUR"), ("harvest", cfg.harvest_state_file, "EUR"),
+                             ("breakout", cfg.breakout_state_file, "USD")):
+        if not os.path.exists(path):
+            out[name] = {"status": f"no ledger yet ({path})"}
+            continue
+        with open(path) as fh:
+            st = json.load(fh)
+        h = [x for x in (st.get("history") or []) if x.get("equity")]
+        if len(h) < 2:
+            out[name] = {"status": "fewer than two ledger entries so far"}
+            continue
+        eq = [float(x["equity"]) for x in h]
+        peak, mdd = eq[0], 0.0
+        for v in eq:
+            peak = max(peak, v); mdd = min(mdd, v / peak - 1)
+        when = [str(x.get("bar") or x.get("ts"))[:10] for x in h]
+        days = max((datetime.fromisoformat(when[-1]) - datetime.fromisoformat(when[0])).days, 0)
+        ret = eq[-1] / eq[0] - 1
+        out[name] = {"unit": unit, "from": when[0], "to": when[-1], "start": round(eq[0], 2), "now": round(eq[-1], 2),
+                     "result": round(eq[-1] - eq[0], 2), "return": f"{ret:+.2%}", "max_drawdown": f"{mdd:.2%}",
+                     "annualised": f"{(1 + ret) ** (365 / days) - 1:+.1%}" if days >= 90 else "after 90 days",
+                     "halted": bool((st.get("guard") or {}).get("halted") or st.get("halted"))}
+        if name == "breakout":
+            out[name]["closed_trades"] = len(st.get("closed") or [])
+            out[name]["open"] = sorted(st.get("positions") or {})
+    return out

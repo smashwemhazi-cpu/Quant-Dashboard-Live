@@ -175,7 +175,7 @@ class FuturesBroker:
     def margin_equity_usd(self) -> float:
         info = self.ex.fetch_balance({"type": "flex"}).get("info", {}) or {}
         flex = (info.get("accounts") or {}).get("flex", info)
-        return float(flex.get("marginEquity") or flex.get("portfolioValue") or 0.0)
+        return float(flex.get("marginEquity") or flex.get("portfolioValue") or flex.get("balanceValue") or 0.0)
 
     def open_orders(self, sym: str) -> list[dict]:
         return self.ex.fetch_open_orders(sym)
