@@ -25,6 +25,9 @@ FIAT_AND_STABLES = frozenset({"EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "
 PROFILES = {
     "growth": {},   # = the dataclass defaults below
     "balanced": {"target_vol": 0.40, "max_weight": 0.50, "harvest_targets": (0.3333, 0.3333), "max_drawdown_halt": 0.35},
+    # growth + harvest holds EUR instead of BTC while BTC's daily close is below its 200-day average (REVIEW.md 1h):
+    # 2022 -2.7% instead of -32.8%, 2026 -1.2% instead of -8.7%; costs ~5 points/yr over a full cycle (2020-26).
+    "defensive": {"harvest_gate_assets": ("BTC",)},
 }
 
 
@@ -48,6 +51,8 @@ class Config:
     harvest_band: float = 0.10                    # rebalance when any weight is this far from its target (pp)
     harvest_stop_sigma: float = 8.0               # disaster stop, much wider: this engine is MEANT to buy dips
     harvest_state_file: str = "krakenbot_harvest_state.json"
+    harvest_gate_assets: tuple[str, ...] = ()     # bear gate: hold these as EUR while daily close < SMA (off = ())
+    harvest_gate_sma: int = 200
 
     # --- futures hedge engine (OPTIONAL, OFF): short PF_ perps against coins the harvest ledger holds --------
     hedge_enabled: bool = False
@@ -133,6 +138,8 @@ class Config:
         conv_h = [a for a in self.harvest_assets if a in FIAT_AND_STABLES]
         if conv_h and not self.allow_conversions:
             p.append(f"harvest assets {conv_h} are currencies; set allow_conversions")
+        if [a for a in self.harvest_gate_assets if a not in self.harvest_assets] or not 20 <= self.harvest_gate_sma <= 400:
+            p.append("harvest_gate_assets must be harvest assets and harvest_gate_sma in [20, 400]")
         if not 0 < self.breakout_risk <= 0.02:
             p.append("breakout_risk must be in (0, 0.02]")
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \

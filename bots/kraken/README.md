@@ -143,6 +143,12 @@ python -m bots.kraken.krakenbot.run performance
   switch −45%. This is the highest median compound growth in the actuarial study (REVIEW.md §1f), and still the best
   with the edge halved. No borrowing.
 - **`balanced`:** the earlier lower-exposure settings.
+- **`defensive`:** growth, plus a bear gate on harvest. While BTC's daily close is below its 200-day average, harvest
+  holds EUR instead of BTC, and it buys BTC back when the close recovers.
+  - 2020–2026: the 2022 bear was −2.7% instead of −32.8%, and 2026 was −1.2% instead of −8.7%.
+  - Cost: about 5 points a year of growth over the full cycle (+21.9% against +27.1%), from re-entering late after
+    bottoms; same risk-adjusted return.
+  - The gate is `harvest_gate_assets` / `harvest_gate_sma` if you want it on its own (REVIEW.md §1h).
 ```bash
 KRAKENBOT_PROFILE=balanced python -m bots.kraken.krakenbot.run report
 ```

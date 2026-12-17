@@ -8,6 +8,8 @@ high. Bands are wide on purpose: only a handful of rebalances happen per year, s
 
 Risk: it is always ~90% invested (growth profile). The disaster stop is deliberately wide (8 sigma of a weekly move) because a
 tight stop would sell exactly the dips this engine exists to buy; the kill switch (-45% growth, -35% balanced) sits on top.
+Optional bear gate (profile 'defensive', REVIEW.md 1h): assets in harvest_gate_assets are held as EUR while their daily
+close is below the harvest_gate_sma-day average. Insurance: flat-ish bear years, ~5 points/yr less growth over a cycle.
 """
 from __future__ import annotations
 
@@ -40,6 +42,19 @@ def update_sidelined(hold: dict, trend: dict[str, float]) -> set[str]:
     return {a for a, h in hold.items() if h.sidelined}
 
 
+def bear_gate(closes: dict[str, pd.Series], cfg: Config) -> set[str]:
+    """Assets to hold as EUR because they are in a bear market: last CLOSED daily close below its harvest_gate_sma-day
+    average. Only for assets listed in harvest_gate_assets (default: none = gate off). Unknown (short history) = open."""
+    out = set()
+    for a in cfg.harvest_gate_assets:
+        c = closes.get(a)
+        if c is None or len(c) < cfg.harvest_gate_sma:
+            continue
+        if float(c.iloc[-1]) < float(c.iloc[-cfg.harvest_gate_sma:].mean()):
+            out.add(a)
+    return out
+
+
 def drift(weights: dict[str, float], cfg: Config, sidelined: set[str] = frozenset()) -> float:
     return max(abs(weights.get(a, 0.0) - w) for a, w in targets(cfg, sidelined).items())
 
@@ -55,7 +70,8 @@ class HarvestEngine(Engine):
 
     def run_once(self, force_rebalance: bool = False) -> dict:
         cfg, st = self.cfg, self.st
-        feats = {a: features(to_frame(self.b.daily_bars(self._sym(a), 400)), cfg) for a in cfg.harvest_assets}
+        frames = {a: to_frame(self.b.daily_bars(self._sym(a), 400)) for a in cfg.harvest_assets}
+        feats = {a: features(df, cfg) for a, df in frames.items()}
         bar = min(f.index[-1] for f in feats.values())
         self.run_tag = "harvest:" + bar.date().isoformat()
         self.vol = {a: float(f.loc[bar, "vol"]) for a, f in feats.items() if bar in f.index}
@@ -69,6 +85,8 @@ class HarvestEngine(Engine):
             return {"status": "skipped", "reason": f"no usable quote: {e}"}
         trend = {a: float(f.loc[bar, "trend"]) for a, f in feats.items() if bar in f.index}
         side = update_sidelined(st.holdings, trend)
+        bear = bear_gate({a: df.close[df.index <= bar] for a, df in frames.items()}, cfg)
+        side = side | bear
         equity = st.cash + sum(h.qty * mids[a] for a, h in st.holdings.items())
         weights = {a: st.holdings[a].qty * mids[a] / equity for a in cfg.harvest_assets} if equity > 0 else {}
         if st.guard.update(equity, cfg):
@@ -87,7 +105,7 @@ class HarvestEngine(Engine):
                 self._log(equity, weights, None)
                 self._commit()
                 return {"status": "hold", "equity": equity, "weights": weights, "max_drift": d,
-                        "rebalances_when_drift_exceeds": cfg.harvest_band}
+                        "rebalances_when_drift_exceeds": cfg.harvest_band, "bear_gated": sorted(bear)}
             tgt = targets(cfg, side)
             reason = "initial" if not st.last_rebalance else ("forced" if force_rebalance else f"drift {d:.1%}")
             for a, h in st.holdings.items():
@@ -106,7 +124,7 @@ class HarvestEngine(Engine):
         self._log(equity, {a: st.holdings[a].qty * mids[a] / equity for a in cfg.harvest_assets} if equity else {}, tgt)
         self._commit()
         return {"status": "rebalanced", "reason": reason, "equity": equity, "orders": len(plans), "targets": tgt,
-                "sidelined_after_stop": sorted(side) if reason != "halt" else []}
+                "sidelined_after_stop": sorted(side - bear) if reason != "halt" else [], "bear_gated": sorted(bear)}
 
     def _log(self, equity, weights, tgt) -> None:
         self.st.history.append({"bar": self.st.last_bar, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -172,6 +190,8 @@ def backtest(data: dict[str, pd.DataFrame], cfg: Config, start_equity: float = 1
         if not bool(feat[assets[0]].loc[t, "ready"]) and last_reb is None:
             continue
         side = update_sidelined(hold, {a: float(feat[a].loc[t, "trend"]) for a in assets})
+        if hc.harvest_gate_assets:
+            side = side | bear_gate({a: data[a]["close"].loc[:t] for a in assets}, hc)
         if last_reb is None or drift(w, hc, side) > hc.harvest_band:
             for a in assets:
                 ratchet(hold[a], closes[a], float(feat[a].loc[t, "vol"]), hc)

@@ -296,6 +296,46 @@ Mix B is momentum 40 / harvest 30 / breakout 30; amounts are on EUR 1,580.
 Spot-only (momentum 50 / harvest 50) has a higher median (+16.0%) but deeper losses (-20.6% at the 5th percentile,
 -33% max drawdown). The engines' correlations are 0.68 (momentum-harvest) and about 0.4 (each with breakout).
 
+## 1h. Playing the bear market: where the bear-year loss came from, and the fix (Dec 17)
+
+**Where the loss came from.** In the mock model's bear scenario (the last 12 months resampled), mix B lost a median
+-6.2%, and 66% of paths lost money. Broken down by engine over those 12 months:
+
+| Engine | Last 12 months | Max drawdown | Time invested |
+|---|---|---|---|
+| Momentum | **+6.0%** | -16.0% | 60% |
+| Breakout | -2.8% | -6.6% | 6% |
+| Harvest | **-25.4%** | -34.7% | 100% |
+
+All of the portfolio's bear loss is harvest's. It is always about 90% invested, so in a one-way fall it keeps buying.
+
+**The fix: a bear gate on harvest** (`bear_gate()` in harvest.py, one function shared by live and backtest). While an
+asset's last closed daily close is below its 200-day average, harvest's target for it is 0, held as EUR. Variants
+were fixed in advance, and the kill switch is off in every run so only the gate is measured. Data: Kraken BTC and
+PAXG, Sep 2020 - Dec 2026.
+
+| Harvest | Growth/yr | Max DD | Sharpe | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|---|
+| No gate (growth default) | **+27.1%** | -45.2% | 0.99 | +28.2% | **-32.8%** | +65.4% | +62.1% | +24.3% | **-8.7%** |
+| BTC gated (`defensive`) | +21.9% | -40.5% | 1.00 | -11.0% | **-2.7%** | +46.8% | +40.7% | +14.4% | **-1.2%** |
+| BTC + gold gated | +20.2% | -43.6% | 0.97 | -12.8% | -5.1% | +39.1% | +44.7% | +14.4% | +1.4% |
+
+Bootstrap: the BTC gate beats no gate on growth in 26% of resamples (median -4.2 points a year). It is **insurance**:
+bear years go roughly flat, but recoveries start without it (2023-24), and a sharp dip that reverses is sold and
+bought back higher (2021). Risk-adjusted return is unchanged.
+
+**Effect on the 3-engine portfolio** (mix B, 20,000 paths, Feb 2024 - Dec 2026 data):
+
+| Scenario | No gate: median / chance of loss | BTC gate | BTC + gold gate | No harvest (momentum 60 / breakout 40) |
+|---|---|---|---|---|
+| History | +13.2% / 25% | +12.6% / 24% | +13.0% / 23% | +12.8% / 26% |
+| Edge halved | +3.8% / 42% | +3.3% / 42% | +3.4% / 42% | +3.2% / 43% |
+| Bear | **-6.2% / 66%** | **-0.7% / 52%** | +0.4% / 49% | +2.5% / 42% |
+
+**What it cannot do:** make money in a bear. Long-only systems lose little in a bear; they don't gain. Profit in a
+bear needs shorts, and every short tested on Kraken at these costs had no edge (§3, §1g). The realistic target in a
+bear year is roughly flat.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

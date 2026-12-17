@@ -1157,3 +1157,55 @@ def test_performance_reports_each_engine_from_its_own_ledger(tmp_path):
     assert m["unit"] == "EUR" and m["result"] == 80 and m["return"] == "+10.00%" and m["max_drawdown"] == "-10.00%"
     assert m["annualised"].startswith("+")
     assert "no ledger" in r["harvest"]["status"] and "fewer than two" in r["breakout"]["status"]
+
+
+def test_harvest_bear_gate_rule_and_config():
+    cfg = dc.replace(Config(), harvest_gate_assets=("BTC",), harvest_gate_sma=200)
+    up = pd.Series(np.linspace(100, 200, 300)); down = pd.Series(np.r_[np.linspace(100, 200, 250), np.linspace(200, 120, 50)])
+    assert hv.bear_gate({"BTC": up, "PAXG": down}, cfg) == set()           # BTC above its 200-day average
+    assert hv.bear_gate({"BTC": down, "PAXG": down}, cfg) == {"BTC"}         # PAXG not listed -> never gated
+    assert hv.bear_gate({"BTC": down.iloc[:150]}, cfg) == set()             # too little history: gate stays open
+    assert hv.bear_gate({"BTC": down}, Config()) == set()                   # default: gate off
+    with pytest.raises(ValueError):
+        dc.replace(Config(), harvest_gate_assets=("SOL",)).validate()
+
+
+def test_harvest_backtest_with_gate_holds_eur_in_a_bear_and_buys_back_in_a_bull():
+    n = 700
+    idx = pd.date_range("2022-01-01", periods=n, freq="D", tz="UTC")
+    rng = np.random.default_rng(1)                                           # realistic noise: ~2.5%/day BTC, 1% gold
+    drift = np.r_[np.full(300, 0.0025), np.full(200, -0.0045), np.full(200, 0.005)]
+    btc = 100 * np.exp(np.cumsum(drift + rng.normal(0, 0.025, n)))
+    gold = 100 * np.exp(np.cumsum(0.0004 + rng.normal(0, 0.01, n)))
+    mk = lambda c: pd.DataFrame({"open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": 1.0}, index=idx)
+    data = {"BTC": mk(btc), "PAXG": mk(gold)}
+    cfg = dc.replace(Config(), harvest_gate_assets=("BTC",), max_drawdown_halt=0.99)
+    r = hv.backtest(data, cfg)
+    w = r.holdings["BTC"]
+    close = data["BTC"]["close"]; sma = close.rolling(200).mean()
+    bear = (close < sma * 0.95).shift(2, fill_value=False) & (close < sma * 0.95)   # decided on a close, filled next open
+    bull = (close > sma * 1.05).shift(2, fill_value=False) & (close > sma * 1.05)
+    assert bear.sum() > 30 and bull.sum() > 30
+    assert w[bear].max() < 0.01                                             # clearly below its average: no BTC held
+    assert w[bull].median() > 0.3                                           # clearly above: BTC held
+    r0 = hv.backtest(data, dc.replace(cfg, harvest_gate_assets=()))
+    dd = lambda e: (e / e.cummax() - 1).min()
+    assert dd(r.equity) > dd(r0.equity)                                     # the gate cut the bear's drawdown
+
+
+def test_harvest_engine_bear_gate_holds_eur_for_the_falling_asset(tmp_path):
+    cfg = dc.replace(HCFG, harvest_state_file=str(tmp_path / "hg.json"), harvest_gate_assets=("AAA", "GLD"))
+    broker = Paper(cfg, FakeMarket(market()), slippage=0.0)
+    eng = hv.HarvestEngine.load(cfg, broker, 900.0, sleep=lambda s: None)
+    r = eng.run_once()
+    assert r["status"] == "rebalanced" and r["bear_gated"] == ["GLD"]       # GLD trends down, AAA up
+    w = _w(eng, broker)
+    assert w["GLD"] == pytest.approx(0.0, abs=0.001) and w["AAA"] == pytest.approx(1 / 3, abs=0.02)
+    assert r["sidelined_after_stop"] == []                                  # gated is not the same as stopped out
+
+
+def test_defensive_profile_turns_on_the_btc_bear_gate_only():
+    assert load_config(env={"KRAKENBOT_PROFILE": "defensive"}).harvest_gate_assets == ("BTC",)
+    assert load_config(env={}).harvest_gate_assets == ()                    # growth (default) unchanged
+    c = load_config(env={"KRAKENBOT_PROFILE": "defensive", "KRAKENBOT_HARVEST_GATE_ASSETS": "BTC,PAXG"})
+    assert c.harvest_gate_assets == ("BTC", "PAXG")                         # explicit override still wins
