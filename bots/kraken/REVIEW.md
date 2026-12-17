@@ -215,6 +215,51 @@ Median years to reach (measured | halved edge): **€10,000** = 5.3 | 10.3 (no d
 
 ---
 
+## 1g. Breakout sleeve (optional): your 4H breakout bot, torn down and rebuilt (Dec 17)
+
+**What the original did, checked against Kraken's live API and docs:**
+
+| Defect | Effect |
+|---|---|
+| The stop never moves; `trail_dist` is computed but never used | No trade can exit in profit. Replay: **-14%/yr, -83% drawdown, 5% of trades win** |
+| Stop sent right after a post-only entry that has not filled | Per Kraken's docs a reduce-only order that would not reduce a position is rejected: the position opens **with no stop** |
+| Prices and sizes rounded to 4 decimals | BTC's tick is 1, ETH's 0.1; XRP and DOGE trade whole contracts: most orders come back `invalidPrice` / `invalidSize` |
+| Only `raise_for_status()` checked | Kraken answers HTTP 200 with the rejection in `sendStatus.status`: every failure is silent |
+| No open-position check, equity a constant 1,000 | Orders stack on each run; sizing ignores gains and losses |
+| 3% risk (4.5% boosted), up to 3x notional, two positions | -52% to -56% drawdowns in every test |
+| Shorts | No edge: -0.15R and +0.07R per trade in the two halves |
+| Futures->Spot "profit sweep" | Kraken's docs: a transfer to Spot needs an API key **with the withdrawal permission** |
+
+**What survived.** With the trailing stop it meant to have, the signal (4h body >= k x ATR, volume >= k x average,
+daily EMA50/200 uptrend) has a real long-side edge: it beat 97% of coin-flip placebos and was positive in both halves.
+**It lives or dies on fees:**
+
+| Long-only, no leverage, 0.5% risk, BTC > EMA200 filter (Jan 2023 - Dec 2026) | Return/yr | Max DD |
+|---|---|---|
+| Kraken Futures, pro schedule 0.02% / 0.05% (taker on every fill) | **+8.6%** | **-7.7%** |
+| first half / second half | +15.2% / +2.3% | -7.7% / -6.6% |
+| funding stress: longs pay 10%/yr where Kraken has no history | +7.7% | -7.9% |
+| consumer schedule 0.25% | +3.8% (second half -0.7%) | -9.2% |
+| Spot at your measured 0.22% / 0.30% | +0.4% (second half -3.8%) | -19.8% |
+
+By year: 2023 +12.8%, 2024 +15.4%, 2025 +8.2%, 2026 -2.8% (the BTC filter kept it mostly in cash in this year's
+crash). The edge is concentrated in BTC (+0.95R per trade); AVAX and DOGE lost. They are kept: dropping coins after
+seeing these results would be fitting.
+
+**Drawdown controls, tested:** risk per trade is the lever (max drawdown was ~15x the risk per trade). Cutting risk
+after losses (1/2 at -8%, 1/4 at -12%) saved 1-3 points of drawdown and cost two thirds of the return, because trend
+systems recover on the winners after a losing streak. The BTC 200-day filter was the only control that helped in both
+halves. Martingale-style "recovery" sizing is rejected: with a thin edge it speeds up ruin.
+
+**Your account (screens of Dec 16-17):** the futures fee shown is 0.0200% / 0.0500% (pro schedule). A bot is trading
+BTC/ETH/XRP perps with v40's structure (two reduce-only take-profits per position, market exits); every closed trade
+visible lost (-$13.07 after fees on three trades). Collateral is 1,032.92 USDC + 31.20 USD.
+
+**Statements.** January: all 17 orders were Instant Buy/Sell (fee ~1%, ~2.5% all-in on small swaps), and bundle
+orders paid 1.43% (median leg 0.01 EUR). October: no Instant orders, Pro fills at a median 0.22%, but EUR 17,054 of
+volume on a ~EUR 1,900 account in five days, 88% winning round trips at a median +0.32% gross - below the ~0.44%
+round-trip fee - and losers held without stops; +EUR 24 gross against EUR 40.56 of fees; 49 exact repeat fills.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

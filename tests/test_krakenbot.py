@@ -903,3 +903,205 @@ def test_profiles_growth_is_default_and_balanced_restores_lower_exposure():
     with pytest.raises(ValueError):
         load_config(env={"KRAKENBOT_PROFILE": "yolo"})
     assert g.dual_weight + g.rotation_weight <= 1 and sum(g.harvest_targets) <= 1
+
+
+# ------------------------------------------------------------------------------------------------------------
+# breakout sleeve (optional, off): long-only 4h breakouts on PF_ perps, stops on Kraken, no leverage
+# ------------------------------------------------------------------------------------------------------------
+from bots.kraken.krakenbot import breakout as bo  # noqa: E402
+
+
+def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_000_000_000 % (4 * 3600 * 1000))):
+    """Daily uptrend + 4h candles; the LAST closed 4h candle is a big, high-volume up candle when breakout=True."""
+    d0 = t_end_ms - nd * bo.DAY_MS
+    d = [[d0 + i * bo.DAY_MS, 100 + i * 0.5, 101 + i * 0.5, 99 + i * 0.5, 100.4 + i * 0.5, 1000.0] for i in range(nd)]
+    h = []
+    p = 300.0
+    for i in range(n4):
+        ts = t_end_ms - (n4 - i) * bo.H4_MS
+        o, c = p, p + (0.2 if i % 2 else -0.2)
+        h.append([ts, o, max(o, c) + 0.3, min(o, c) - 0.3, c, 100.0])
+        p = c
+    if breakout:
+        o = p; c = o + 5.0
+        h[-1] = [h[-1][0], o, c + 0.2, o - 0.1, c, 600.0]
+    return h, d
+
+
+class FakeFut:
+    def __init__(self, equity=1000.0, breakout=True, schedules=None, foreign_pos=False, fail_stop=0):
+        self.h4, self.d1 = _bo_data(breakout)
+        self.eq, self.calls, self.orders, self.pos = equity, [], {}, {}
+        self.schedules = [{"name": "MTF Linear Rebate Fees", "tiers": [{"makerFee": 0.02, "takerFee": 0.05}]}] \
+            if schedules is None else schedules
+        self.fail_stop, self.n = fail_stop, 0
+        if foreign_pos:
+            self.pos["ETH/USD:USD"] = {"side": "long", "contracts": 1.0, "entryPrice": 300.0}
+
+    def symbol(self, coin): return f"{coin}/USD:USD"
+    def closed_ohlcv(self, sym, tf, n): return (self.h4 if tf == "4h" else self.d1)[-n:]
+    def positions(self): return {k: v for k, v in self.pos.items() if v["contracts"] > 0}
+    def margin_equity_usd(self): return self.eq
+    def account_schedules(self):
+        if isinstance(self.schedules, Exception):
+            raise self.schedules
+        return self.schedules
+    def open_orders(self, sym): return [o for o in self.orders.values() if o["sym"] == sym and o["open"]]
+    def order_open(self, oid, sym): return oid in self.orders and self.orders[oid]["open"]
+    def price(self, sym, x): return round(x, 2)
+    def qty(self, sym, q): return math.floor(q * 1000) / 1000
+
+    def market_buy(self, sym, q, cid):
+        self.calls.append(("buy", sym, q, cid))
+        self.pos[sym] = {"side": "long", "contracts": q, "entryPrice": self.h4[-1][4]}
+        return {"id": cid}
+
+    def market_close(self, sym, q, cid):
+        self.calls.append(("close", sym, q, cid)); self.pos.pop(sym, None)
+
+    def place_stop(self, sym, q, stop, cid):
+        self.calls.append(("stop", sym, q, stop, cid))
+        if self.fail_stop > 0:
+            self.fail_stop -= 1; raise RuntimeError("stop rejected")
+        self.n += 1; oid = f"S{self.n}"
+        self.orders[oid] = {"id": oid, "sym": sym, "open": True, "clientOrderId": cid, "stop": stop}
+        return {"id": oid}
+
+    def cancel(self, oid, sym):
+        self.calls.append(("cancel", oid))
+        if oid in self.orders: self.orders[oid]["open"] = False
+
+
+def _bocfg(tmp_path, **kw):
+    kw.setdefault("breakout_state_file", str(tmp_path / "bo.json"))
+    kw.setdefault("breakout_enabled", True)
+    return dc.replace(Config(), **kw)
+
+
+def test_breakout_is_off_by_default_and_plan_mode_sends_nothing(tmp_path):
+    b = FakeFut()
+    r = bo.BreakoutEngine(dc.replace(Config(), breakout_state_file=str(tmp_path / "x.json")), b, execute=True).run_once()
+    assert "disabled" in r["status"] and b.calls == []
+    r = bo.BreakoutEngine(_bocfg(tmp_path), b, execute=False, private=True).run_once()
+    assert b.calls == []
+    assert sum(v["status"] == "would buy" for v in r["coins"].values()) == 2   # 6 breakouts, max 2 positions
+    assert not (tmp_path / "bo.json").exists()               # plan mode writes no state
+
+
+def test_breakout_enters_long_sized_by_risk_with_stop_on_kraken_and_no_reentry(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    kinds = [c[0] for c in b.calls]
+    assert kinds == ["buy", "stop"], b.calls                 # stop straight after the entry, never before it
+    _, _, q, cid = b.calls[0]
+    stop = b.calls[1][3]
+    entry = b.h4[-1][4]
+    assert stop < entry and cid.startswith(bo.CID_PREFIX)
+    risk = q * (entry - stop)
+    assert risk <= 1000 * cfg.breakout_risk * cfg.breakout_boost + 1e-6   # at most 0.75% of equity at risk
+    assert q * entry <= 1000 * cfg.breakout_max_notional + 1e-6           # never more than 50% of equity per coin
+    assert r["coins"]["BTC"]["status"] == "entered"
+    n = len(b.calls)
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()      # same candle again: no second entry, stop unchanged
+    assert [c[0] for c in b.calls[n:]] == []
+
+
+def test_breakout_refuses_consumer_fees_and_unknown_fees_without_confirmation(tmp_path):
+    cons = [{"name": "Consumer MTF Linear Fees", "tiers": [{"makerFee": 0.25, "takerFee": 0.25}]}]
+    b = FakeFut(schedules=cons)
+    r = bo.BreakoutEngine(_bocfg(tmp_path), b, execute=True).run_once()
+    assert "REFUSED" in r["status"] and not any(c[0] == "buy" for c in b.calls)
+    b = FakeFut(schedules=RuntimeError("endpoint gone"))
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_state_file=str(tmp_path / "b2.json")), b, execute=True).run_once()
+    assert "REFUSED" in r["status"] and not any(c[0] == "buy" for c in b.calls)
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_state_file=str(tmp_path / "b3.json"), breakout_fee_confirmed=True),
+                          b, execute=True).run_once()
+    assert any(c[0] == "buy" for c in b.calls)
+
+
+def test_breakout_never_touches_positions_or_orders_it_did_not_create(tmp_path):
+    b = FakeFut(foreign_pos=True)
+    b.orders["V40"] = {"id": "V40", "sym": "SOL/USD:USD", "open": True, "clientOrderId": "apex-tp"}
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_coins=("ETH", "SOL")), b, execute=True).run_once()
+    assert "NOT opened by this sleeve" in r["coins"]["ETH"]["status"]
+    assert "another bot" in r["coins"]["SOL"]["status"]
+    assert b.calls == []
+
+
+def test_breakout_trail_only_rises_and_new_stop_is_placed_before_old_is_cancelled(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    first_stop = b.calls[1][3]
+    last = b.h4[-1]
+    for k in range(1, 4):                                   # three more closed candles, each higher
+        c = last[4] + 4 * k
+        b.h4.append([last[0] + k * bo.H4_MS, c - 1, c + 0.5, c - 1.5, c, 150.0])
+    b.calls.clear()
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    kinds = [c[0] for c in b.calls]
+    assert kinds == ["stop", "cancel"], b.calls             # protected at every moment
+    assert b.calls[0][3] > first_stop
+    st = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]
+    b.h4.append([b.h4[-1][0] + bo.H4_MS, b.h4[-1][4] - 0.5, b.h4[-1][4], b.h4[-1][4] - 1, b.h4[-1][4] - 0.5, 100.0])
+    b.calls.clear()
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()      # a lower close never lowers the stop
+    assert json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["stop"] >= st["stop"]
+
+
+def test_breakout_frees_slot_when_stop_filled_and_closes_if_stop_cannot_be_placed(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    b.pos.clear()                                           # the stop filled on Kraken while the bot was off
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "closed on Kraken" in r["coins"]["BTC"]["status"]
+    assert json.load(open(tmp_path / "bo.json"))["positions"] == {}
+    b2 = FakeFut(fail_stop=3)
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_coins=("BTC",), breakout_state_file=str(tmp_path / "c.json")),
+                          b2, execute=True).run_once()
+    assert [c[0] for c in b2.calls] == ["buy", "stop", "stop", "stop", "close"]
+    assert "CLOSED" in r["coins"]["BTC"]["status"] and b2.positions() == {}
+
+
+def test_breakout_drawdown_halt_closes_and_is_sticky(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    b.eq = 700.0                                            # -30% from the 1000 peak
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "HALTED" in r["status"] and b.positions() == {}
+    b.calls.clear()
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert r["status"] == "halted" and b.calls == []
+
+
+def test_breakout_signals_use_closed_candles_only_and_config_forbids_leverage():
+    h, d = _bo_data()
+    cfg = dc.replace(Config(), breakout_btc_filter=False)
+    s1 = bo.signals(bo.frame(h), bo.frame(d), "BTC", cfg, None)
+    future = h + [[h[-1][0] + bo.H4_MS, 1, 10_000, 0.5, 9_000, 1e9]]
+    s2 = bo.signals(bo.frame(future), bo.frame(d), "BTC", cfg, None)
+    pd.testing.assert_frame_equal(s1, s2.iloc[:-1])          # adding a later candle changes no earlier signal
+    assert s1.sig.iloc[-1] == 1 and s1.sig.iloc[:-1].sum() == 0
+    assert bo.size_order(1000, 100, 2, 1.0, 900, cfg) * 100 <= 100 + 1e-9   # total exposure capped at 1x equity
+    assert bo.size_order(1000, 100, 0, 1.0, 0, cfg) == 0
+    with pytest.raises(ValueError):
+        dc.replace(Config(), breakout_max_positions=3, breakout_max_notional=0.5).validate()
+    with pytest.raises(ValueError):
+        dc.replace(Config(), breakout_risk=0.05).validate()
+
+
+def test_breakout_backtest_runs_on_synthetic_data_without_lookahead():
+    h, d = _bo_data(n4=400, nd=500)
+    data4 = {c: bo.frame(h) for c in ("BTC", "ETH")}
+    data1 = {c: bo.frame(d) for c in ("BTC", "ETH")}
+    r = bo.backtest(data4, data1, dc.replace(Config(), breakout_coins=("BTC", "ETH")))
+    assert len(r.equity) > 300 and r.equity.iloc[0] == pytest.approx(1000.0, rel=0.01)
+
+
+def test_breakout_trail_never_lowers_a_stop():
+    assert bo.trail(10.0, 12.0, 3.0) == 10.0       # highest close - trail below the stop: keep the stop
+    assert bo.trail(10.0, 15.0, 3.0) == 12.0       # raised
+    assert bo.trail(10.0, 15.0, float("nan")) == 10.0

@@ -143,6 +143,67 @@ class FuturesBroker:
     def qty(self, sym: str, q: float) -> float:
         return float(self.ex.amount_to_precision(sym, q))
 
+    # --- used by the breakout sleeve ---------------------------------------------------------------------
+    def closed_ohlcv(self, sym: str, tf: str, n: int) -> list[list[float]]:
+        """The last n CLOSED candles (the still-forming one is dropped: trading on it would be look-ahead)."""
+        ms = self.ex.parse_timeframe(tf) * 1000
+        now = self.ex.milliseconds()
+        rows = self.ex.fetch_ohlcv(sym, tf, since=now - (n + 2) * ms, limit=n + 5)
+        return [r for r in rows if r[0] + ms <= now][-n:]
+
+    def history(self, sym: str, tf: str, since_ms: int) -> list[list[float]]:
+        """Every CLOSED candle from since_ms to now (Kraken serves ~2000 per call, so this pages)."""
+        ms = self.ex.parse_timeframe(tf) * 1000
+        now, rows, t = self.ex.milliseconds(), {}, since_ms
+        while t < now:
+            chunk = self.ex.fetch_ohlcv(sym, tf, since=t, limit=2000)
+            if not chunk:
+                break
+            for r in chunk:
+                rows[r[0]] = r
+            if chunk[-1][0] <= t:
+                break
+            t = chunk[-1][0] + ms
+        return [rows[k] for k in sorted(rows) if k + ms <= now]
+
+    def funding_history(self, sym: str):
+        """Kraken's hourly relative funding rates (Kraken keeps about 12 months)."""
+        import pandas as pd
+        h = self.ex.fetch_funding_rate_history(sym)
+        return pd.Series({pd.Timestamp(x["timestamp"], unit="ms", tz="UTC"): float(x["fundingRate"]) for x in h}).sort_index()
+
+    def margin_equity_usd(self) -> float:
+        info = self.ex.fetch_balance({"type": "flex"}).get("info", {}) or {}
+        flex = (info.get("accounts") or {}).get("flex", info)
+        return float(flex.get("marginEquity") or flex.get("portfolioValue") or 0.0)
+
+    def open_orders(self, sym: str) -> list[dict]:
+        return self.ex.fetch_open_orders(sym)
+
+    def order_open(self, order_id: str, sym: str) -> bool:
+        return any(str(o.get("id")) == str(order_id) for o in self.ex.fetch_open_orders(sym))
+
+    def price(self, sym: str, x: float) -> float:
+        return float(self.ex.price_to_precision(sym, x))
+
+    def market_buy(self, sym: str, qty: float, cid: str) -> dict:
+        return self.ex.create_order(sym, "market", "buy", qty, None, {"clientOrderId": cid})
+
+    def market_close(self, sym: str, qty: float, cid: str) -> dict:
+        return self.ex.create_order(sym, "market", "sell", qty, None, {"reduceOnly": True, "clientOrderId": cid})
+
+    def place_stop(self, sym: str, qty: float, stop: float, cid: str) -> dict:
+        """Reduce-only stop-loss resting on Kraken, triggered by the MARK price (not the last trade)."""
+        return self.ex.create_order(sym, "market", "sell", qty, None,
+                                    {"stopLossPrice": self.price(sym, stop), "reduceOnly": True,
+                                     "triggerSignal": "mark", "clientOrderId": cid})
+
+    def cancel(self, order_id: str, sym: str) -> None:
+        try:
+            self.ex.cancel_order(order_id, sym)
+        except self.ccxt.OrderNotFound:
+            pass
+
 
 def fee_check(broker, sym: str, cfg: Config, private: bool) -> tuple[bool, str]:
     """True if fees are acceptable. Uses the account's own schedules when keys are present."""

@@ -1,7 +1,7 @@
 # krakenbot
 
 A two-sleeve momentum bot for **Kraken spot, EUR pairs**. Long-only spot; no leverage, margin or currency
-conversions. Futures appear only in the optional hedge engine, which is off by default.
+conversions. Futures appear only in two optional engines (gold hedge, breakout sleeve), both off by default.
 
 - **Dual momentum (60%):** BTC or gold (PAXG), whichever is stronger and in an uptrend, otherwise EUR.
 - **Rotation (40%):** the top 2 of BTC, ETH, SOL, XRP, DOGE, LINK and gold, each only if it is in an uptrend.
@@ -87,6 +87,37 @@ KRAKENBOT_HEDGE_ENABLED=true KRAKEN_API_KEY=... KRAKEN_API_SECRET=... KRAKEN_FUT
   margin.
 - Run the hedge hourly (cron `7 * * * *`). Kraken's futures demo exchange has been retired, so there is no paper
   venue.
+
+## Optional: breakout sleeve (off by default)
+Long-only 4h volume breakouts on Kraken Futures `PF_` perps (BTC, ETH, SOL, XRP, DOGE, AVAX), with no leverage.
+- **Risk:** 0.5% risk per trade; at most 2 coins, each at most 50% of the futures wallet.
+- **Filter:** it buys only while BTC is above its 200-day EMA.
+- **Stops:** the stop rests on Kraken (reduce-only, mark price) from the moment of entry and trails up every 4 hours.
+- **Ownership:** it never touches positions or orders it didn't create.
+
+In the backtest it made **+8.6% a year with a −7.7% max drawdown** (REVIEW.md §1g). **It only works on the
+0.02%/0.05% futures fee schedule**, and it refuses to trade unless that is confirmed.
+
+**Before you start:**
+1. Stop any other bot trading these perps (APEX v40).
+2. Use futures keys with trading access and **no withdrawal permission**.
+3. Fund the futures wallet in the Kraken app.
+```bash
+python -m bots.kraken.krakenbot.run breakout-backtest
+```
+```bash
+KRAKENBOT_BREAKOUT_ENABLED=true python -m bots.kraken.krakenbot.run breakout
+```
+```bash
+KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUTURES_API_KEY=... KRAKEN_FUTURES_API_SECRET=... python -m bots.kraken.krakenbot.run breakout --i-understand-the-risk
+```
+- `breakout-backtest` pulls Kraken's own history and prints the full period, both halves, a funding stress and
+  consumer fees.
+- `breakout` without the flag prints the plan for the last closed 4h candle and sends nothing.
+- Run it every 4 hours, a few minutes after the candle closes (cron `5 */4 * * *`).
+- `KRAKENBOT_BREAKOUT_CAPITAL_USD=500` caps the equity it sizes from.
+- If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
+  `krakenbot_breakout_state.json`.
 
 ## Profiles
 - **`growth` (default):** volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold / 10% EUR, kill

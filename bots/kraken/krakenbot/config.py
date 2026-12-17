@@ -62,6 +62,24 @@ class Config:
     hedge_max_taker_fee: float = 0.0006           # refuse to run if the account pays more (consumer schedule = 0.25%)
     hedge_state_file: str = "krakenbot_hedge_state.json"
 
+    # --- breakout sleeve (OPTIONAL, OFF): long-only 4h volume breakouts on PF_ perps, no leverage (breakout.py) --
+    breakout_enabled: bool = False
+    breakout_coins: tuple[str, ...] = ("BTC", "ETH", "SOL", "XRP", "DOGE", "AVAX")
+    breakout_risk: float = 0.005                  # 0.5% of sleeve equity per trade: max drawdown ~-8% in the test
+    breakout_boost: float = 1.5                   # x1.5 risk on the strongest breakouts...
+    breakout_boost_at: float = 1.55               # ...when (body_x / body_m) x (vol_x / vol_m) >= this
+    breakout_max_positions: int = 2
+    breakout_max_notional: float = 0.5            # per coin, as a share of sleeve equity (2 x 0.5 = 1x: no leverage)
+    breakout_min_notional: float = 10.0           # USD
+    breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
+    breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
+    breakout_uniform_params: bool = True          # one multiplier set for every coin (tested as good; less fitting)
+    breakout_max_drawdown: float = 0.25           # sleeve equity this far below its peak: close all and halt (sticky)
+    breakout_max_taker_fee: float = 0.0006        # the edge needs the 0.02%/0.05% schedule; 0.25% kills it
+    breakout_fee_confirmed: bool = False          # set true after seeing 0.0200% / 0.0500% under Derivatives -> FEES
+    breakout_capital_usd: float = 0.0             # cap on the equity the sleeve sizes from (0 = whole futures wallet)
+    breakout_state_file: str = "krakenbot_breakout_state.json"
+
     # --- ranking (shared by both sleeves) ----------------------------------------------------------------
     rank_lookbacks: tuple[int, ...] = (30, 60, 90)  # score = mean(return over L / volatility) across L
     trend_lookbacks: tuple[int, ...] = (10, 20, 40, 80, 160)  # asset must be up over most of these to qualify
@@ -115,6 +133,13 @@ class Config:
         conv_h = [a for a in self.harvest_assets if a in FIAT_AND_STABLES]
         if conv_h and not self.allow_conversions:
             p.append(f"harvest assets {conv_h} are currencies; set allow_conversions")
+        if not 0 < self.breakout_risk <= 0.02:
+            p.append("breakout_risk must be in (0, 0.02]")
+        if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \
+                or self.breakout_max_positions * self.breakout_max_notional > 1.0 + 1e-9:
+            p.append("breakout: max_positions x max_notional must be <= 1 (the sleeve never uses leverage)")
+        if not 0.05 <= self.breakout_max_drawdown < 1:
+            p.append("breakout_max_drawdown must be in [0.05, 1)")
         if not 0 < self.hedge_ratio <= 1.0:
             p.append("hedge_ratio must be in (0, 1]: a hedge may never exceed the coins it protects")
         for item in self.hedge_extra:

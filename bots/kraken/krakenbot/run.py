@@ -108,6 +108,15 @@ def _futures(cfg, args) -> int:
     if args.command == "futures-check":
         _print(futures_check(fb, cfg, private))
         return 0
+    if args.command == "breakout-backtest":
+        from .breakout import backtest_report
+        _print(backtest_report(fb, cfg))
+        return 0
+    if args.command == "breakout":
+        from .breakout import BreakoutEngine
+        res = BreakoutEngine(cfg, fb, execute, private).run_once()
+        _print(res)
+        return 1 if any(isinstance(v, dict) and v.get("status") == "FAILED" for v in res.get("coins", {}).values()) else 0
     spot_bal = None
     key, sec = os.environ.get("KRAKEN_API_KEY", ""), os.environ.get("KRAKEN_API_SECRET", "")
     if key and sec:
@@ -119,7 +128,8 @@ def _futures(cfg, args) -> int:
     return 0
 
 
-PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "futures-fund", "futures-withdraw"}
+PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "futures-fund",
+                    "futures-withdraw"}
 
 
 def main(argv=None) -> int:
@@ -134,7 +144,8 @@ def main(argv=None) -> int:
 def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
     ap.add_argument("command", choices=["report", "backtest", "rebuild", "paper", "validate", "live", "harvest",
-                                        "hedge", "futures-check", "futures-fund", "futures-withdraw"])
+                                        "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
+                                        "futures-withdraw"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
     ap.add_argument("--amount", type=float, help="futures-fund/withdraw: amount")
     ap.add_argument("--config", help="TOML file with overrides")
@@ -150,7 +161,7 @@ def _main(argv=None) -> int:
 
     from .broker import KrakenBroker, PaperBroker
 
-    if args.command in ("hedge", "futures-check", "futures-fund", "futures-withdraw"):
+    if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw"):
         return _futures(cfg, args)
 
     if args.command == "report":
