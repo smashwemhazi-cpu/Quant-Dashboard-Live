@@ -1209,3 +1209,11 @@ def test_defensive_profile_turns_on_the_btc_bear_gate_only():
     assert load_config(env={}).harvest_gate_assets == ()                    # growth (default) unchanged
     c = load_config(env={"KRAKENBOT_PROFILE": "defensive", "KRAKENBOT_HARVEST_GATE_ASSETS": "BTC,PAXG"})
     assert c.harvest_gate_assets == ("BTC", "PAXG")                         # explicit override still wins
+
+
+def test_report_shows_harvest_after_the_bear_gate():
+    from bots.kraken.krakenbot.portfolio import harvest_report
+    cfg = dc.replace(HCFG, harvest_gate_assets=("AAA", "GLD"), harvest_state_file="/nonexistent/h.json")
+    r = harvest_report(FakeMarket(market()), cfg)                          # GLD trends down, AAA up
+    assert r["bear_gated"] == ["GLD"] and r["targets"]["GLD"] == 0.0 and r["targets"]["AAA"] > 0.3
+    assert harvest_report(None, dc.replace(cfg, harvest_gate_assets=()))["bear_gated"] == []

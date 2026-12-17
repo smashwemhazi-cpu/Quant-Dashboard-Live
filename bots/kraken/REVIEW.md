@@ -336,6 +336,38 @@ bought back higher (2021). Risk-adjusted return is unchanged.
 bear needs shorts, and every short tested on Kraken at these costs had no edge (§3, §1g). The realistic target in a
 bear year is roughly flat.
 
+## 1i. Making money on the way down: the fall, faster gates, and shorts (Dec 17)
+
+**The fall, measured** (BTC's peak of 124,740 on 6 Oct 2025, to 15 Dec 2026): BTC -64.5%, gold -7.6% (gold's own
+peak, 28 Jan, to now: -33.5%). Momentum -10.4%, breakout -6.5%, harvest -32.8%. None of the engines made money on
+the way down, because all of them only buy. BTC fell below its 200-day average 11 days after the peak (-14.6%), so
+the 200-day line was not late in this fall.
+
+**Faster gates on harvest (2020-2026):** 20-day: +9.6%/yr (411 trades, whipsaw). 50-day: +25.0%, max DD -37.3%.
+100-day: +22.9%, -25.1%. 150-day: +24.7%, -23.5%. 200-day: +21.9%, -40.5% (no gate: +27.1%, -45.2%). No setting makes
+a bear year positive: a gate can only step aside.
+
+**Shorts, fixed in advance, pro fees, real funding (Oct 2022 - Dec 2026):**
+
+| Short sleeve | Per year | Max DD | End-2022 bear | 2023-24 bull | The fall | 2022 bear (BTC only, out of sample) |
+|---|---|---|---|---|---|---|
+| S1 breakout short (mirror of the long sleeve, BTC < EMA200) | +1.0% | -7.6% | **+3.1%** | -4.5% | **+6.0%** | - |
+| S2 trend short (weekly, BTC < EMA200) | -7.8% | -55.9% | -3.3% | -46.5% | +37.8% | **-7.4%** |
+| S2b trend short, confirmed bear (also EMA50 < EMA200) | +1.0% | -29.6% | -3.3% | -3.0% | +11.1% | **-9.8%** |
+
+S2's bull-market losses came from brief dips below the 200-day EMA inside bull markets (Aug 2023, Jul-Sep 2024,
+Mar-Apr 2025). Requiring a confirmed bear fixed those, but on the 2022 bear, which was not used to choose the rule,
+shorting BTC **lost** money while BTC fell 64%: bear-market rallies hit the stops. A rule that works in one bear and
+fails in the other is not an edge. **Rejected.**
+
+S1 was positive in both bears. Its signals fire only when the long side's cannot, so one sleeve can trade both ways:
++9.2%/yr, max DD -10.9%, and the fall -0.4% instead of -6.0%. Its effect on the 3-engine portfolio is small (bear-year
+median -0.7% -> -0.4%). **Not built yet**: it would need a reviewed live short path in breakout.py.
+
+**Conclusion.** With what Kraken allows at this size and these costs, the evidence-backed way to play a bear is to
+step aside early (momentum and breakout already do, the `defensive` profile makes harvest do it) and keep the long
+engines ready for the turn. That brings a bear year to roughly flat; it does not make one profitable.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

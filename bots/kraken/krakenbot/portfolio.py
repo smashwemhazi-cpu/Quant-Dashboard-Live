@@ -25,6 +25,7 @@ from .broker import BelowMinimum, BrokerError, assert_tradeable
 from .config import FIAT_AND_STABLES, Config
 from .engine import Engine, State
 from .harvest import HarvestEngine
+from .harvest import bear_gate as harvest_bear_gate
 from .harvest import targets as harvest_targets
 from .risk import Holding, OrderPlan, check_quote, stop_level
 from .signals import features, target_weights, to_frame
@@ -33,8 +34,14 @@ log = logging.getLogger("krakenbot.portfolio")
 
 
 def harvest_report(broker, cfg: Config) -> dict:
-    out = {"targets": harvest_targets(cfg), "eur_target": round(1 - sum(cfg.harvest_targets), 4),
-           "rebalance_band": cfg.harvest_band}
+    """What harvest would hold today, AFTER the bear gate (the gate is applied at trading time, so the report must too)."""
+    bear: set[str] = set()
+    if broker is not None and cfg.harvest_gate_assets:
+        closes = {a: to_frame(broker.daily_bars(f"{a}/{cfg.quote}", 400))["close"] for a in cfg.harvest_gate_assets}
+        bear = harvest_bear_gate(closes, cfg)
+    tgt = harvest_targets(cfg, bear)
+    out = {"targets": tgt, "eur_target": round(1 - sum(tgt.values()), 4), "rebalance_band": cfg.harvest_band,
+           "bear_gated": sorted(bear)}
     if os.path.exists(cfg.harvest_state_file):
         with open(cfg.harvest_state_file) as fh:
             st = json.load(fh)

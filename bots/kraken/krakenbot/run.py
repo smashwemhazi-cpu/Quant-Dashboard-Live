@@ -171,7 +171,8 @@ def _main(argv=None) -> int:
 
     if args.command == "report":
         from .portfolio import harvest_report, market_report
-        _print({"momentum": market_report(KrakenBroker(cfg), cfg), "harvest": harvest_report(None, cfg)})
+        md = KrakenBroker(cfg)
+        _print({"momentum": market_report(md, cfg), "harvest": harvest_report(md, cfg)})
         return 0
 
     if args.command == "backtest":
