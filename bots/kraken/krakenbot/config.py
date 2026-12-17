@@ -23,17 +23,19 @@ FIAT_AND_STABLES = frozenset({"EUR", "USD", "GBP", "CHF", "CAD", "AUD", "JPY", "
 # Profiles. "growth" (default) came out of the actuarial study (REVIEW.md section 1f): highest median compound growth,
 # still best with the measured edge halved, no borrowing. "balanced" is the earlier, lower-exposure setting.
 PROFILES = {
-    "growth": {},   # = the dataclass defaults below
+    # growth (default): aggressive sizing from the actuarial study, WITH the bear guard built in - harvest holds EUR
+    # instead of BTC while BTC's daily close is below its 200-day average and buys back when it closes above it.
+    # The guard only acts in a falling market; in an uptrend this is full growth. (REVIEW.md 1h, 1k)
+    "growth": {"harvest_gate_assets": ("BTC",)},
+    "growth_unguarded": {},   # = the dataclass defaults below: the earlier growth profile, no bear guard
+    "defensive": {"harvest_gate_assets": ("BTC",)},   # earlier name for growth-with-guard, kept so old setups work
     "balanced": {"target_vol": 0.40, "max_weight": 0.50, "harvest_targets": (0.3333, 0.3333), "max_drawdown_halt": 0.35},
-    # growth + harvest holds EUR instead of BTC while BTC's daily close is below its 200-day average (REVIEW.md 1h):
-    # 2022 -2.7% instead of -32.8%, 2026 -1.2% instead of -8.7%; costs ~5 points/yr over a full cycle (2020-26).
-    "defensive": {"harvest_gate_assets": ("BTC",)},
 }
 
 
 @dataclass(frozen=True)
 class Config:
-    profile: str = "defensive"                    # the user's choice (Dec 17): growth + harvest bear gate on BTC
+    profile: str = "growth"                       # growth sizing with the bear guard built in (see PROFILES)
     quote: str = "EUR"
     timeframe: str = "1d"
 

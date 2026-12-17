@@ -897,7 +897,7 @@ def test_hedge_short_without_saved_levels_gets_exits_from_its_entry(tmp_path):
 def test_profiles_defensive_is_default_with_growth_sizing_and_balanced_restores_lower_exposure():
     g, b = load_config(env={}), load_config(env={"KRAKENBOT_PROFILE": "balanced"})
     assert (g.profile, g.target_vol, g.max_weight, g.harvest_targets, g.max_drawdown_halt) == \
-        ("defensive", 0.60, 0.75, (0.45, 0.45), 0.45)                     # growth sizing + the BTC bear gate
+        ("growth", 0.60, 0.75, (0.45, 0.45), 0.45)                        # growth sizing + the BTC bear guard
     assert (b.target_vol, b.max_weight, b.harvest_targets, b.max_drawdown_halt) == (0.40, 0.50, (0.3333, 0.3333), 0.35)
     assert load_config(env={"KRAKENBOT_PROFILE": "balanced", "KRAKENBOT_MAX_WEIGHT": "0.6"}).max_weight == 0.6
     with pytest.raises(ValueError):
@@ -1164,7 +1164,7 @@ def test_performance_reports_each_engine_from_its_own_ledger(tmp_path):
               open(cfg.breakout_state_file, "w"))
     r = performance(cfg)
     m = r["momentum"]
-    assert m["unit"] == "EUR" and m["result"] == 80 and m["return"] == "+10.00%" and m["max_drawdown"] == "-10.00%"
+    assert m["unit"] == "EUR" and m["profit"] == 80 and m["return"] == "+10.00%" and m["max_drawdown"] == "-10.00%"
     assert m["annualised"].startswith("+")
     assert "no ledger" in r["harvest"]["status"] and "fewer than two" in r["breakout"]["status"]
 
@@ -1216,8 +1216,8 @@ def test_harvest_engine_bear_gate_holds_eur_for_the_falling_asset(tmp_path):
 
 def test_defensive_profile_turns_on_the_btc_bear_gate_only():
     assert load_config(env={"KRAKENBOT_PROFILE": "defensive"}).harvest_gate_assets == ("BTC",)
-    assert load_config(env={}).harvest_gate_assets == ("BTC",)              # defensive is the default (user's choice)
-    assert load_config(env={"KRAKENBOT_PROFILE": "growth"}).harvest_gate_assets == ()
+    assert load_config(env={}).harvest_gate_assets == ("BTC",)              # growth has the bear guard built in
+    assert load_config(env={"KRAKENBOT_PROFILE": "growth_unguarded"}).harvest_gate_assets == ()
     c = load_config(env={"KRAKENBOT_PROFILE": "defensive", "KRAKENBOT_HARVEST_GATE_ASSETS": "BTC,PAXG"})
     assert c.harvest_gate_assets == ("BTC", "PAXG")                         # explicit override still wins
 
@@ -1278,3 +1278,26 @@ def test_breakout_refuses_when_kraken_side_does_not_match(tmp_path):
 def test_breakout_trail_for_shorts_only_moves_down():
     assert bo.trail(10.0, 8.0, 1.0, -1) == 9.0               # lowest close 8 + 1: lowered
     assert bo.trail(10.0, 9.5, 1.0, -1) == 10.0              # would raise it: kept
+
+
+def test_deposit_adds_money_to_a_ledger_only_if_kraken_really_holds_it(tmp_path):
+    from bots.kraken.krakenbot.portfolio import deposit, performance
+    cfg = dc.replace(Config(), state_file=str(tmp_path / "m.json"), harvest_state_file=str(tmp_path / "h.json"),
+                     breakout_state_file=str(tmp_path / "b.json"))
+    State(cash=100.0, history=[{"ts": "2026-01-01T00:05:00", "equity": 1000.0}]).save(cfg.state_file)
+    State(cash=50.0).save(cfg.harvest_state_file)
+    r = deposit(cfg, "momentum", 150, {"EUR": {"free": 200.0, "total": 200.0}}, execute=True)
+    assert r["written"] is False and "refused" in r                        # 100 + 50 + 150 > 200 free
+    r = deposit(cfg, "momentum", 150, {"EUR": {"free": 300.0, "total": 300.0}}, execute=False)
+    assert r["written"] is False and "plan" in r                            # plan only without the flag
+    r = deposit(cfg, "momentum", 150, {"EUR": {"free": 300.0, "total": 300.0}}, execute=True, now="2026-02-01T09:00:00")
+    st = State.load(cfg.state_file, cfg, None)
+    assert r["written"] and st.cash == 250.0 and st.deposits == [{"ts": "2026-02-01T09:00:00", "amount": 150}]
+    st.history.append({"ts": "2026-03-01T00:05:00", "equity": 1265.0})    # +10% on 1,150 after the deposit
+    st.save(cfg.state_file)
+    m = performance(cfg)["momentum"]
+    assert m["deposits"] == 150 and m["profit"] == 115.0 and m["return"] == "+10.00%"   # the 150 is not profit
+    r = deposit(cfg, "breakout", 100, None, execute=True, now="2026-02-02T00:00:00")
+    assert r["written"] and json.load(open(cfg.breakout_state_file))["deposits"][0]["amount"] == 100
+    with pytest.raises(SystemExit):
+        deposit(cfg, "harvest", -5, {}, execute=True)

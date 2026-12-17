@@ -37,6 +37,7 @@ class State:
     last_bar: str = ""
     last_rebalance: str = ""
     history: list[dict] = field(default_factory=list)
+    deposits: list[dict] = field(default_factory=list)     # new money added with `deposit` (never counted as profit)
 
     @classmethod
     def load(cls, path: str, cfg: Config, capital: float | None) -> "State":
@@ -44,7 +45,7 @@ class State:
             with open(path) as fh:
                 d = json.load(fh)
             st = cls(cash=d["cash"], last_bar=d.get("last_bar", ""), last_rebalance=d.get("last_rebalance", ""),
-                     history=d.get("history", [])[-1000:])
+                     history=d.get("history", [])[-1000:], deposits=d.get("deposits", []))
             st.holdings = {a: Holding.from_dict(h) for a, h in d.get("holdings", {}).items()}
             st.guard = DrawdownGuard(**d.get("guard", {}))
         else:
@@ -59,7 +60,8 @@ class State:
         tmp = path + ".tmp"
         with open(tmp, "w") as fh:
             json.dump({"cash": self.cash, "last_bar": self.last_bar, "last_rebalance": self.last_rebalance,
-                       "history": self.history[-1000:], "holdings": {a: h.to_dict() for a, h in self.holdings.items()},
+                       "history": self.history[-1000:], "deposits": self.deposits,
+                       "holdings": {a: h.to_dict() for a, h in self.holdings.items()},
                        "guard": {"peak": self.guard.peak, "halted": self.guard.halted, "reason": self.guard.reason}},
                       fh, indent=2)
         os.replace(tmp, path)  # atomic

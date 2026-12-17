@@ -128,7 +128,7 @@ def _futures(cfg, args) -> int:
     return 0
 
 
-PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "futures-fund",
+PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "deposit", "futures-fund",
                     "futures-withdraw"}
 
 
@@ -143,11 +143,12 @@ def main(argv=None) -> int:
 
 def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
-    ap.add_argument("command", choices=["report", "performance", "backtest", "rebuild", "paper", "validate", "live", "harvest",
+    ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
                                         "futures-withdraw"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
-    ap.add_argument("--amount", type=float, help="futures-fund/withdraw: amount")
+    ap.add_argument("--engine", help="deposit: momentum, harvest or breakout")
+    ap.add_argument("--amount", type=float, help="deposit / futures-fund / futures-withdraw: amount")
     ap.add_argument("--config", help="TOML file with overrides")
     ap.add_argument("--capital", type=float, help="paper/live first run without rebuild: EUR the bot may manage")
     ap.add_argument("--validate", action="store_true", help="rebuild/harvest: Kraken validates, nothing is placed")
@@ -163,6 +164,12 @@ def _main(argv=None) -> int:
 
     if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw"):
         return _futures(cfg, args)
+
+    if args.command == "deposit":
+        from .portfolio import deposit
+        bal = KrakenBroker(cfg, *_keys()).balances() if args.engine in ("momentum", "harvest") else None
+        _print(deposit(cfg, args.engine or "", args.amount or 0.0, bal, bool(args.i_understand_the_risk)))
+        return 0
 
     if args.command == "performance":
         from .portfolio import performance

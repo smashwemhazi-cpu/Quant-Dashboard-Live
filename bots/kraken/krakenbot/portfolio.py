@@ -19,7 +19,7 @@ import logging
 import math
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .broker import BelowMinimum, BrokerError, assert_tradeable
 from .config import FIAT_AND_STABLES, Config
@@ -156,13 +156,18 @@ def execute_rebuild(broker, cfg: Config, plan: dict, state_path: str, harvest_sh
     return {"rebuild": "done" if cfg.mode != "validate" else "validated (nothing placed)", "first_rebalance": result}
 
 
+def _when(x: dict) -> str:
+    return str(x.get("ts") or x.get("bar") or x.get("date") or "")
+
+
 def performance(cfg: Config) -> dict:
     """Per-engine accounting from each engine's own ledger (state file history). Read-only, no keys, no exchange.
 
-    momentum / harvest: equity in EUR from the bot's internal ledgers. Money only enters them via `rebuild`, so the
-    change is the engines' result (fees included: every fill is booked net of its fee).
-    breakout: the futures wallet's margin equity in USD (unrealised P&L and funding included). Deposits or transfers
-    into that wallet show up as gains: note them, or reconcile with Kraken's account log export.
+    TIME-WEIGHTED: money added with `deposit` is taken out before returns are measured, so a EUR 150 deposit is never
+    reported as EUR 150 of profit. Each ledger step's return = equity / (previous equity + deposits made in between).
+    momentum / harvest: EUR, from the bot's internal ledgers (every fill booked net of its fee).
+    breakout: the futures wallet's equity in USD (open P&L and funding included); record transfers into that wallet
+    with `deposit --engine breakout` so they are not counted as gains.
     Currencies differ (EUR vs USD), so the engines are reported side by side, never summed."""
     out = {}
     for name, path, unit in (("momentum", cfg.state_file, "EUR"), ("harvest", cfg.harvest_state_file, "EUR"),
@@ -176,18 +181,66 @@ def performance(cfg: Config) -> dict:
         if len(h) < 2:
             out[name] = {"status": "fewer than two ledger entries so far"}
             continue
-        eq = [float(x["equity"]) for x in h]
-        peak, mdd = eq[0], 0.0
-        for v in eq:
-            peak = max(peak, v); mdd = min(mdd, v / peak - 1)
-        when = [str(x.get("bar") or x.get("ts"))[:10] for x in h]
-        days = max((datetime.fromisoformat(when[-1]) - datetime.fromisoformat(when[0])).days, 0)
-        ret = eq[-1] / eq[0] - 1
-        out[name] = {"unit": unit, "from": when[0], "to": when[-1], "start": round(eq[0], 2), "now": round(eq[-1], 2),
-                     "result": round(eq[-1] - eq[0], 2), "return": f"{ret:+.2%}", "max_drawdown": f"{mdd:.2%}",
+        deps = sorted(st.get("deposits") or [], key=_when)
+        index, idx_peak, mdd, added = 1.0, 1.0, 0.0, 0.0
+        for prev, cur in zip(h, h[1:]):
+            d = sum(float(x["amount"]) for x in deps if _when(prev) < _when(x) <= _when(cur))
+            added += d
+            index *= float(cur["equity"]) / (float(prev["equity"]) + d)
+            idx_peak = max(idx_peak, index); mdd = min(mdd, index / idx_peak - 1)
+        start_eq, now = float(h[0]["equity"]), float(h[-1]["equity"])
+        days = max((datetime.fromisoformat(_when(h[-1])[:10]) - datetime.fromisoformat(_when(h[0])[:10])).days, 0)
+        ret = index - 1
+        out[name] = {"unit": unit, "from": _when(h[0])[:10], "to": _when(h[-1])[:10], "start": round(start_eq, 2),
+                     "deposits": round(added, 2), "now": round(now, 2), "profit": round(now - start_eq - added, 2),
+                     "return": f"{ret:+.2%}", "max_drawdown": f"{mdd:.2%}",
                      "annualised": f"{(1 + ret) ** (365 / days) - 1:+.1%}" if days >= 90 else "after 90 days",
                      "halted": bool((st.get("guard") or {}).get("halted") or st.get("halted"))}
         if name == "breakout":
             out[name]["closed_trades"] = len(st.get("closed") or [])
             out[name]["open"] = sorted(st.get("positions") or {})
     return out
+
+
+def deposit(cfg: Config, engine: str, amount: float, balances: dict | None, execute: bool, now=None) -> dict:
+    """Add new money to ONE engine's ledger, so the bot actually uses it (its ledgers ignore EUR it was not given).
+
+    momentum / harvest: the EUR must already be on Kraken and FREE: refused unless the account's free EUR covers both
+    ledgers' cash plus this amount (a ledger may never claim money the account does not hold). Nothing is traded: the
+    engine invests it at its next run under its own rules. breakout: the sleeve sizes from the futures wallet itself;
+    this only RECORDS the transfer (made in the Kraken app) so it is not reported as profit."""
+    from .engine import State
+    now = now or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    if amount <= 0:
+        raise SystemExit("deposit needs a positive --amount")
+    if engine not in ("momentum", "harvest", "breakout"):
+        raise SystemExit("deposit --engine must be momentum, harvest or breakout")
+    if engine == "breakout":
+        path = cfg.breakout_state_file
+        st = json.load(open(path)) if os.path.exists(path) else {"positions": {}, "history": []}
+        if not execute:
+            return {"plan": f"record a {amount:.2f} USD transfer into the futures wallet", "written": False}
+        st.setdefault("deposits", []).append({"ts": now, "amount": round(amount, 2)})
+        tmp = path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(st, fh, indent=2, default=str)
+        os.replace(tmp, path)
+        return {"recorded": f"{amount:.2f} USD into breakout", "written": True}
+    path = cfg.state_file if engine == "momentum" else cfg.harvest_state_file
+    if not os.path.exists(path):
+        raise SystemExit(f"{path} does not exist: start the engine first (rebuild / --capital)")
+    other = cfg.harvest_state_file if engine == "momentum" else cfg.state_file
+    claimed = amount + sum(json.load(open(f)).get("cash", 0.0) for f in (path, other) if os.path.exists(f))
+    free = float((balances or {}).get(cfg.quote, {}).get("free", 0.0))
+    if balances is None or free + 1e-9 < claimed:
+        return {"refused": f"free {cfg.quote} on Kraken is {free:.2f}, the ledgers would claim {claimed:.2f}: deposit the "
+                           f"money to Kraken first (or check that it is not in Earn)", "written": False}
+    if not execute:
+        return {"plan": f"add {amount:.2f} {cfg.quote} to the {engine} ledger", "free": free, "written": False}
+    st = State.load(path, cfg, None)
+    st.cash += amount
+    st.deposits.append({"ts": now, "amount": round(amount, 2)})
+    last = (st.history or [{}])[-1].get("equity")
+    st.history.append({"ts": now, "equity": round((float(last) if last else st.cash) + amount, 2), "deposit": amount})
+    st.save(path)
+    return {"added": f"{amount:.2f} {cfg.quote} to {engine}", "ledger_cash": round(st.cash, 2), "written": True}

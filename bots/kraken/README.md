@@ -146,19 +146,39 @@ python -m bots.kraken.krakenbot.run performance
   record).
 
 ## Profiles
-- **`growth`:** volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold / 10% EUR, kill
-  switch −45%. This is the highest median compound growth in the actuarial study (REVIEW.md §1f), and still the best
-  with the edge halved. No borrowing.
+- **`growth` (default):** aggressive sizing (volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold /
+  10% EUR) **with the bear guard built in**. In a rising market it runs at full growth. While BTC's daily close is
+  below its 200-day average, harvest holds EUR instead of BTC, and it buys back when BTC closes above the average.
+  - The guard is the safe keeper: on 2020–2026 data, 2022 was −2.7% instead of −32.8%.
+  - It re-enters on a confirmed trend, not on the first bounce. Re-entering earlier (above the 100- or 50-day line)
+    bought back into bear-market rallies (2022 −12.8% / −30.1%) (REVIEW.md §1k).
+- **`growth_unguarded`:** the same without the guard. About 5 points a year more growth over a full cycle, with
+  bear years like 2022's −32.8%.
 - **`balanced`:** the earlier lower-exposure settings.
-- **`defensive` (default, your choice of Dec 17):** growth, plus a bear gate on harvest. While BTC's daily close is below its 200-day average, harvest
-  holds EUR instead of BTC, and it buys BTC back when the close recovers.
-  - 2020–2026: the 2022 bear was −2.7% instead of −32.8%, and 2026 was −1.2% instead of −8.7%.
-  - Cost: about 5 points a year of growth over the full cycle (+21.9% against +27.1%), from re-entering late after
-    bottoms; same risk-adjusted return.
-  - The gate is `harvest_gate_assets` / `harvest_gate_sma` if you want it on its own (REVIEW.md §1h).
+- `defensive` still works and means the same as `growth`.
 ```bash
-KRAKENBOT_PROFILE=balanced python -m bots.kraken.krakenbot.run report
+KRAKENBOT_PROFILE=growth_unguarded python -m bots.kraken.krakenbot.run report
 ```
+
+## Adding money every month
+The spot engines keep their own books and only use money they've been given. To add your monthly amount:
+1. Deposit the EUR to Kraken (SEPA). Keep it in Spot, not in Earn.
+2. Give it to the engines. Each command refuses unless your free EUR on Kraken covers it, and without
+   `--i-understand-the-risk` it only prints the plan. Example split of EUR 150 (40/30/30):
+```bash
+python -m bots.kraken.krakenbot.run deposit --engine momentum --amount 60 --i-understand-the-risk
+```
+```bash
+python -m bots.kraken.krakenbot.run deposit --engine harvest --amount 45 --i-understand-the-risk
+```
+3. For the breakout sleeve, move EUR 45 to the futures wallet in the Kraken app, then record it so it isn't
+   counted as profit (the amount is in USD):
+```bash
+python -m bots.kraken.krakenbot.run deposit --engine breakout --amount 52 --i-understand-the-risk
+```
+- **Nothing is bought at deposit time:** each engine invests the money at its next run, under its own rules. In a
+  downtrend that means it waits in EUR.
+- **`performance` is time-weighted:** deposits are shown separately and never counted as profit.
 
 ## Safety
 - **No currency conversions** (EUR→USDC and similar) unless you set `allow_conversions = true` and list the exact

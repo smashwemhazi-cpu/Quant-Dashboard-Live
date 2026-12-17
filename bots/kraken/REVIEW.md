@@ -405,6 +405,33 @@ Leverage raises the chance of doubling but lowers the median and creates a real 
 lottery ticket, not a plan. Trading alone does not double this account in one year. Trading plus about EUR 150 a
 month reaches EUR 3,160 in most paths.
 
+## 1k. The guard as part of growth, re-entry timing, and monthly deposits (Dec 17)
+
+**Shorts stay on.** `breakout_shorts` defaults to true. Shorts fire only in a confirmed bear (the coin in a daily
+downtrend and BTC below its 200-day EMA), so shorts against an uptrend are ignored.
+
+**The guard is now part of `growth`** (the default). The old behaviour is `growth_unguarded`. In an uptrend nothing
+changes; the guard only acts while BTC is below its 200-day average.
+
+**Buying the dip "in the right position": when should harvest re-enter?** Harvest, Kraken data 2020-2026:
+
+| Rule | Growth/yr | Max DD | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|
+| No guard | +27.1% | -45.2% | +28.2% | -32.8% | +65.4% | +62.1% | +24.3% | -8.7% |
+| **Out below the 200-day, back in above it** (kept) | +21.9% | -40.5% | -11.0% | **-2.7%** | +46.8% | +40.7% | +14.4% | **-1.2%** |
+| Out at the 200-day, back in above the 100-day | +23.6% | -35.0% | +7.0% | -12.8% | +53.8% | +45.3% | +14.0% | -7.0% |
+| Out at the 200-day, back in above the 50-day | +21.4% | -46.5% | +8.2% | -30.1% | +61.8% | +43.1% | +16.9% | -3.6% |
+
+Faster re-entry buys growth but also buys bear-market rallies. The guard's job is protection in the fall, so the
+200-day rule stays. Making money during the fall is the breakout short side's job (§1j).
+
+**Monthly deposits (EUR 150/month, the user's plan).** The spot engines' ledgers only used money they had been given,
+so monthly deposits would have sat idle and been reported as profit. New `deposit` command: it adds EUR to one
+ledger only if Kraken's free EUR covers every ledger's cash plus the new amount, and it records the deposit.
+`performance` is now time-weighted (deposits are excluded from returns). Tests, mutation-checked: a deposit counted
+as profit, and a ledger claiming EUR that Kraken does not hold, are both caught. Mock model (§1j): with EUR 150 a
+month, the account reaches EUR 3,160 by end-2027 in 89% of paths (76% with the edge halved).
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**
