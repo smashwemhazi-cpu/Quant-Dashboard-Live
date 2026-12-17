@@ -91,13 +91,20 @@ KRAKENBOT_HEDGE_ENABLED=true KRAKEN_API_KEY=... KRAKEN_API_SECRET=... KRAKEN_FUT
   venue.
 
 ## Optional: breakout sleeve (off by default)
-Long-only 4h volume breakouts on Kraken Futures `PF_` perps (BTC, ETH, SOL, XRP, DOGE, AVAX), with no leverage.
+4h volume breakouts on Kraken Futures `PF_` perps (BTC, ETH, SOL, XRP, DOGE, AVAX), **long and short**, with no
+leverage.
+- **Long** a big, high-volume up candle while the coin trends up and BTC is above its 200-day EMA.
+- **Short** the mirror: a big, high-volume down candle while the coin trends down and BTC is below its 200-day EMA.
+  The two sides can't fire in the same market. Turn shorts off with `KRAKENBOT_BREAKOUT_SHORTS=false`.
 - **Risk:** 0.5% risk per trade; at most 2 coins, each at most 50% of the futures wallet.
-- **Filter:** it buys only while BTC is above its 200-day EMA.
-- **Stops:** the stop rests on Kraken (reduce-only, mark price) from the moment of entry and trails up every 4 hours.
+- **Filter:** longs only while BTC is above its 200-day EMA, shorts only while it's below.
+- **Stops:** the stop rests on Kraken (reduce-only, mark price) from the moment of entry and trails in the trade's
+  favour: up for a long, down for a short.
 - **Ownership:** it never touches positions or orders it didn't create.
 
-In the backtest it made **+8.6% a year with a −7.7% max drawdown** (REVIEW.md §1g). **It only works on the
+In the backtest (Oct 2022 – Dec 2026) the long side alone made +8.1% a year and lost 6.5% in the fall from BTC's
+October 2025 peak. **Long and short together made +10.2% a year (max drawdown −12.2%) and *gained* 3.4% in that
+fall** (REVIEW.md §1j). **It only works on the
 0.02%/0.05% futures fee schedule**, and it refuses to trade unless that is confirmed.
 
 **Before you start:**
@@ -139,11 +146,11 @@ python -m bots.kraken.krakenbot.run performance
   record).
 
 ## Profiles
-- **`growth` (default):** volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold / 10% EUR, kill
+- **`growth`:** volatility target 0.60, per-asset cap 75%, harvest 45% BTC / 45% gold / 10% EUR, kill
   switch −45%. This is the highest median compound growth in the actuarial study (REVIEW.md §1f), and still the best
   with the edge halved. No borrowing.
 - **`balanced`:** the earlier lower-exposure settings.
-- **`defensive`:** growth, plus a bear gate on harvest. While BTC's daily close is below its 200-day average, harvest
+- **`defensive` (default, your choice of Dec 17):** growth, plus a bear gate on harvest. While BTC's daily close is below its 200-day average, harvest
   holds EUR instead of BTC, and it buys BTC back when the close recovers.
   - 2020–2026: the 2022 bear was −2.7% instead of −32.8%, and 2026 was −1.2% instead of −8.7%.
   - Cost: about 5 points a year of growth over the full cycle (+21.9% against +27.1%), from re-entering late after

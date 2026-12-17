@@ -368,6 +368,43 @@ median -0.7% -> -0.4%). **Not built yet**: it would need a reviewed live short p
 step aside early (momentum and breakout already do, the `defensive` profile makes harvest do it) and keep the long
 engines ready for the turn. That brings a bear year to roughly flat; it does not make one profitable.
 
+## 1j. The short side, built; the defensive default; and doubling by end-2027 (Dec 17)
+
+**Breakout trades both ways.** `breakout.py` now shorts the exact mirror of a long breakout (S1 in §1i), with the
+same code path for live and backtest. On Kraken data, Oct 2022 - Dec 2026, pro fees, real funding:
+
+| Breakout sleeve | Per year | Max DD | End-2022 bear | 2023-25 bull | The fall | Halves |
+|---|---|---|---|---|---|---|
+| Long only | +8.1% | -7.7% | 0.0% | +47.0% | -6.5% | +14.1% / +0.9% |
+| **Long + short** | **+10.2%** | -12.2% | **+4.1%** | +38.3% | **+3.4%** | +13.3% / +5.7% |
+| ...funding stress | +9.2% | -12.4% | +3.8% | +33.9% | +3.3% | |
+| ...0.25% fees | +3.1% | -15.0% | | | -4.0% | |
+
+Shorts: 110 trades at +0.06R on average, which is small. Their value is that they earn in the falls, when the long
+side is idle. Building it exposed a bug before release: the backtest passed no BTC regime to `signals()`, so the
+"never short without a known BTC regime" rule blocked every short. Fixed, and covered by a test that would catch it.
+Mutation tests also cover the short's stop side, a trail that tries to move up, shorts without a BTC bear, the off
+switch, and a Kraken position that doesn't match the sleeve's direction.
+
+**Default profile is now `defensive`** (the user's choice): growth sizing plus the harvest bear gate on BTC (§1h).
+Harvest buys BTC back automatically once BTC closes above its 200-day average.
+
+**Doubling EUR 1,580 to 3,160 by 31 Dec 2027** (mock model; mix: momentum 40 / defensive harvest 30 / two-way
+breakout 30; 20,000 paths of 379 days):
+
+| Scenario | Median | P(double) | P(loss) | P(lose > half) |
+|---|---|---|---|---|
+| History, no leverage | EUR 1,791 | 0.6% | 24% | 0% |
+| History, 3x leverage | EUR 1,698 | 15% | 45% | 6.9% |
+| Edge halved, 3x leverage | EUR 1,289 | 7.5% | 64% | 17.7% |
+| Bear, 3x leverage | EUR 1,229 | 0.9% | 74% | 14.0% |
+| History, no leverage, +EUR 150/month | EUR 3,706 | 89% reach EUR 3,160 | | |
+| Edge halved, +EUR 150/month | EUR 3,464 | 76% reach EUR 3,160 | | |
+
+Leverage raises the chance of doubling but lowers the median and creates a real chance of losing half: it is a
+lottery ticket, not a plan. Trading alone does not double this account in one year. Trading plus about EUR 150 a
+month reaches EUR 3,160 in most paths.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

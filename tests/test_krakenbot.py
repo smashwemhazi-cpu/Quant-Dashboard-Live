@@ -894,10 +894,10 @@ def test_hedge_short_without_saved_levels_gets_exits_from_its_entry(tmp_path):
 
 
 
-def test_profiles_growth_is_default_and_balanced_restores_lower_exposure():
+def test_profiles_defensive_is_default_with_growth_sizing_and_balanced_restores_lower_exposure():
     g, b = load_config(env={}), load_config(env={"KRAKENBOT_PROFILE": "balanced"})
     assert (g.profile, g.target_vol, g.max_weight, g.harvest_targets, g.max_drawdown_halt) == \
-        ("growth", 0.60, 0.75, (0.45, 0.45), 0.45)
+        ("defensive", 0.60, 0.75, (0.45, 0.45), 0.45)                     # growth sizing + the BTC bear gate
     assert (b.target_vol, b.max_weight, b.harvest_targets, b.max_drawdown_halt) == (0.40, 0.50, (0.3333, 0.3333), 0.35)
     assert load_config(env={"KRAKENBOT_PROFILE": "balanced", "KRAKENBOT_MAX_WEIGHT": "0.6"}).max_weight == 0.6
     with pytest.raises(ValueError):
@@ -911,10 +911,15 @@ def test_profiles_growth_is_default_and_balanced_restores_lower_exposure():
 from bots.kraken.krakenbot import breakout as bo  # noqa: E402
 
 
-def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_000_000_000 % (4 * 3600 * 1000))):
-    """Daily uptrend + 4h candles; the LAST closed 4h candle is a big, high-volume up candle when breakout=True."""
+def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_000_000_000 % (4 * 3600 * 1000)),
+             down=False):
+    """Daily uptrend + 4h candles; the LAST closed 4h candle is a big, high-volume up candle when breakout=True.
+    down=True mirrors it: daily DOWNtrend and a big, high-volume DOWN candle (a short breakdown)."""
     d0 = t_end_ms - nd * bo.DAY_MS
-    d = [[d0 + i * bo.DAY_MS, 100 + i * 0.5, 101 + i * 0.5, 99 + i * 0.5, 100.4 + i * 0.5, 1000.0] for i in range(nd)]
+    if down:
+        d = [[d0 + i * bo.DAY_MS, 400 - i * 0.5, 401 - i * 0.5, 399 - i * 0.5, 399.6 - i * 0.5, 1000.0] for i in range(nd)]
+    else:
+        d = [[d0 + i * bo.DAY_MS, 100 + i * 0.5, 101 + i * 0.5, 99 + i * 0.5, 100.4 + i * 0.5, 1000.0] for i in range(nd)]
     h = []
     p = 300.0
     for i in range(n4):
@@ -923,14 +928,14 @@ def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_0
         h.append([ts, o, max(o, c) + 0.3, min(o, c) - 0.3, c, 100.0])
         p = c
     if breakout:
-        o = p; c = o + 5.0
-        h[-1] = [h[-1][0], o, c + 0.2, o - 0.1, c, 600.0]
+        o = p; c = o + (-5.0 if down else 5.0)
+        h[-1] = [h[-1][0], o, max(o, c) + 0.2, min(o, c) - 0.1, c, 600.0]
     return h, d
 
 
 class FakeFut:
-    def __init__(self, equity=1000.0, breakout=True, schedules=None, foreign_pos=False, fail_stop=0):
-        self.h4, self.d1 = _bo_data(breakout)
+    def __init__(self, equity=1000.0, breakout=True, schedules=None, foreign_pos=False, fail_stop=0, down=False):
+        self.h4, self.d1 = _bo_data(breakout, down=down)
         self.eq, self.calls, self.orders, self.pos = equity, [], {}, {}
         self.schedules = [{"name": "MTF Linear Rebate Fees", "tiers": [{"makerFee": 0.02, "takerFee": 0.05}]}] \
             if schedules is None else schedules
@@ -956,11 +961,16 @@ class FakeFut:
         self.pos[sym] = {"side": "long", "contracts": q, "entryPrice": self.h4[-1][4]}
         return {"id": cid}
 
-    def market_close(self, sym, q, cid):
-        self.calls.append(("close", sym, q, cid)); self.pos.pop(sym, None)
+    def market_sell(self, sym, q, cid):
+        self.calls.append(("short", sym, q, cid))
+        self.pos[sym] = {"side": "short", "contracts": q, "entryPrice": self.h4[-1][4]}
+        return {"id": cid}
 
-    def place_stop(self, sym, q, stop, cid):
-        self.calls.append(("stop", sym, q, stop, cid))
+    def market_close(self, sym, q, cid, side=1):
+        self.calls.append(("close", sym, q, cid, side)); self.pos.pop(sym, None)
+
+    def place_stop(self, sym, q, stop, cid, side=1):
+        self.calls.append(("stop", sym, q, stop, cid, side))
         if self.fail_stop > 0:
             self.fail_stop -= 1; raise RuntimeError("stop rejected")
         self.n += 1; oid = f"S{self.n}"
@@ -1206,7 +1216,8 @@ def test_harvest_engine_bear_gate_holds_eur_for_the_falling_asset(tmp_path):
 
 def test_defensive_profile_turns_on_the_btc_bear_gate_only():
     assert load_config(env={"KRAKENBOT_PROFILE": "defensive"}).harvest_gate_assets == ("BTC",)
-    assert load_config(env={}).harvest_gate_assets == ()                    # growth (default) unchanged
+    assert load_config(env={}).harvest_gate_assets == ("BTC",)              # defensive is the default (user's choice)
+    assert load_config(env={"KRAKENBOT_PROFILE": "growth"}).harvest_gate_assets == ()
     c = load_config(env={"KRAKENBOT_PROFILE": "defensive", "KRAKENBOT_HARVEST_GATE_ASSETS": "BTC,PAXG"})
     assert c.harvest_gate_assets == ("BTC", "PAXG")                         # explicit override still wins
 
@@ -1217,3 +1228,53 @@ def test_report_shows_harvest_after_the_bear_gate():
     r = harvest_report(FakeMarket(market()), cfg)                          # GLD trends down, AAA up
     assert r["bear_gated"] == ["GLD"] and r["targets"]["GLD"] == 0.0 and r["targets"]["AAA"] > 0.3
     assert harvest_report(None, dc.replace(cfg, harvest_gate_assets=()))["bear_gated"] == []
+
+
+def test_breakout_shorts_a_breakdown_in_a_bear_with_stop_above_and_trail_only_down(tmp_path):
+    b = FakeFut(down=True)                                   # every coin (and BTC) in a daily downtrend
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert [c[0] for c in b.calls] == ["short", "stop"], b.calls
+    entry, stop, side = b.h4[-1][4], b.calls[1][3], b.calls[1][5]
+    assert side == -1 and stop > entry                       # a short's stop BUYS above the price
+    assert "-S-" in b.calls[0][3] and r["coins"]["BTC"]["status"] == "entered short"
+    first = stop
+    last = b.h4[-1]
+    for k in range(1, 4):                                    # three lower closes: the stop trails DOWN
+        c = last[4] - 4 * k
+        b.h4.append([last[0] + k * bo.H4_MS, c + 1, c + 1.5, c - 0.5, c, 150.0])
+    b.calls.clear()
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert [c[0] for c in b.calls] == ["stop", "cancel"] and b.calls[0][3] < first and b.calls[0][5] == -1
+    low_stop = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["stop"]
+    b.h4.append([b.h4[-1][0] + bo.H4_MS, b.h4[-1][4], b.h4[-1][4] + 1.0, b.h4[-1][4] - 0.2, b.h4[-1][4] + 0.8, 100.0])
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()       # a higher close never raises a short's stop
+    assert json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["stop"] <= low_stop
+
+
+def test_breakout_no_short_when_disabled_or_btc_not_in_a_bear(tmp_path):
+    b = FakeFut(down=True)
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_coins=("BTC",), breakout_shorts=False), b, execute=True).run_once()
+    assert b.calls == [] and r["coins"]["BTC"]["status"] == "no signal"
+    h, d = _bo_data(down=True)
+    up_btc = bo.frame(_bo_data()[1])                         # BTC in an UPtrend: no shorts even on a breakdown
+    s = bo.signals(bo.frame(h), bo.frame(d), "ETH", Config(), bo.btc_filter(up_btc, bo.frame(h).index),
+                   bo.btc_bear(up_btc, bo.frame(h).index))
+    assert s.sig.iloc[-1] == 0
+    s = bo.signals(bo.frame(h), bo.frame(d), "ETH", Config(), None, None)
+    assert s.sig.iloc[-1] == 0                               # BTC regime unknown: never short
+
+
+def test_breakout_refuses_when_kraken_side_does_not_match(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()       # sleeve holds a long
+    b.pos["BTC/USD:USD"]["side"] = "short"                  # someone flipped it by hand
+    b.calls.clear()
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "REFUSED" in r["coins"]["BTC"]["status"] and b.calls == []
+
+
+def test_breakout_trail_for_shorts_only_moves_down():
+    assert bo.trail(10.0, 8.0, 1.0, -1) == 9.0               # lowest close 8 + 1: lowered
+    assert bo.trail(10.0, 9.5, 1.0, -1) == 10.0              # would raise it: kept

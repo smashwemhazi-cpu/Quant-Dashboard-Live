@@ -33,7 +33,7 @@ PROFILES = {
 
 @dataclass(frozen=True)
 class Config:
-    profile: str = "growth"
+    profile: str = "defensive"                    # the user's choice (Dec 17): growth + harvest bear gate on BTC
     quote: str = "EUR"
     timeframe: str = "1d"
 
@@ -78,6 +78,7 @@ class Config:
     breakout_min_notional: float = 10.0           # USD
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
+    breakout_shorts: bool = True                  # also SHORT breakdowns while BTC's daily close < its EMA200 (REVIEW 1j)
     breakout_uniform_params: bool = True          # one multiplier set for every coin (tested as good; less fitting)
     breakout_max_drawdown: float = 0.25           # sleeve equity this far below its peak: close all and halt (sticky)
     breakout_max_taker_fee: float = 0.0006        # the edge needs the 0.02%/0.05% schedule; 0.25% kills it

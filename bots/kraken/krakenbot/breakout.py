@@ -1,4 +1,4 @@
-"""OPTIONAL breakout sleeve (off unless breakout_enabled = true). Kraken Futures linear perps (PF_), LONG ONLY, no leverage.
+"""OPTIONAL breakout sleeve (off unless breakout_enabled = true). Kraken Futures linear perps (PF_), long AND short, no leverage.
 
 Origin: the user's 4H volume-breakout bot, rebuilt after a teardown. What was kept is what the tests supported; every
 change below is backed by a backtest on Kraken's own PF_ candles (Jan 2023 - Dec 2026, see REVIEW.md section 1g).
@@ -7,6 +7,9 @@ The rule, run once per 4-hour candle (cron a few minutes after 00/04/08/12/16/20
   * a coin qualifies on a CLOSED 4h candle when its body is >= body_m x ATR(20), its volume >= vol_m x the 20-candle
     average, the body is >= 55% of the range, the candle closed UP, the coin's own daily trend is up (close > EMA200
     and EMA50 >= EMA200, last CLOSED daily candle) and BTC's daily close is above its EMA200 (market filter);
+  * SHORT side (breakout_shorts, default on, REVIEW.md 1j): the exact mirror - a big, high-volume DOWN candle, the coin's
+    daily DOWNtrend (close < EMA200, EMA50 <= EMA200) and BTC's daily close BELOW its EMA200. The two sides can only
+    fire in opposite BTC regimes. The short's stop buys above the price and trails DOWN from the lowest close;
   * risk per trade = breakout_risk (0.5%) of the sleeve's equity (x1.5 on the strongest breakouts); size = risk /
     (stop_m x ATR), capped at breakout_max_notional (50%) of equity per coin and 2 coins at most: never leverage;
   * entry at market (Kraken 'mkt' = IOC with 1% price protection); the stop-loss is placed ON KRAKEN straight after,
@@ -18,7 +21,8 @@ The rule, run once per 4-hour candle (cron a few minutes after 00/04/08/12/16/20
 What the original got wrong and this does not: the stop never moved (no exit ever made a profit; -14%/yr in the
 replay); stops placed before the entry filled (reduce-only on no position is rejected); prices/sizes rounded to 4
 decimals instead of each contract's tick/lot; HTTP 200 'sendStatus' rejections never read; no check of open
-positions (orders could stack); equity was a constant; shorts (no edge: -0.15R / +0.07R in the two halves); 3% risk
+positions (orders could stack); equity was a constant; shorts in any regime (no edge: -0.15R / +0.07R - with the
+BTC < EMA200 filter they turned positive in both bears); 3% risk
 and 3x leverage (-56% drawdown); an automatic futures->spot sweep that needs a withdrawal-enabled API key.
 
 Hard guards: refuses to trade unless the account's futures fees are confirmed at or below breakout_max_taker_fee
@@ -69,6 +73,14 @@ def daily_uptrend(d1: pd.DataFrame, need_ema50: bool = True) -> pd.Series:
     return up
 
 
+def daily_downtrend(d1: pd.DataFrame, need_ema50: bool = True) -> pd.Series:
+    """Mirror of daily_uptrend: close < EMA200 (and EMA50 <= EMA200). The first 200 bars are never 'down'."""
+    e50, e200 = d1.c.ewm(span=50, adjust=False).mean(), d1.c.ewm(span=200, adjust=False).mean()
+    down = (d1.c < e200) & ((e50 <= e200) if need_ema50 else True)
+    down.iloc[:200] = False
+    return down
+
+
 def at_decision(daily: pd.Series, h4_index: pd.DatetimeIndex) -> np.ndarray:
     """Value of a daily series as known when a 4h candle closes: the last daily candle CLOSED by then."""
     k = np.searchsorted((daily.index + pd.Timedelta(days=1)).values, (h4_index + pd.Timedelta(hours=4)).values,
@@ -76,8 +88,11 @@ def at_decision(daily: pd.Series, h4_index: pd.DatetimeIndex) -> np.ndarray:
     return np.where(k >= 0, daily.values[np.clip(k, 0, None)], False).astype(bool)
 
 
-def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: np.ndarray | None) -> pd.DataFrame:
-    """Per closed 4h candle: atr, sig (1 = long breakout), conviction, stop and trail distances. No look-ahead."""
+def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: np.ndarray | None,
+            btc_down: np.ndarray | None = None) -> pd.DataFrame:
+    """Per closed 4h candle: atr, sig (1 = long breakout, -1 = short breakdown, 0 = none), conviction, stop and trail
+    distances. A short needs the mirror of every long condition: a big high-volume DOWN candle, the coin's daily
+    DOWNtrend, and BTC below its EMA200. Shorts only when breakout_shorts is on. No look-ahead."""
     bm, vm, sm, tm = params(coin, cfg)
     pc = h4.c.shift(1)
     tr = np.maximum(h4.h - h4.l, np.maximum((h4.h - pc).abs(), (h4.l - pc).abs()))
@@ -86,11 +101,15 @@ def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: 
     vsma = h4.v.rolling(20).mean()
     body, rng = (h4.c - h4.o).abs(), (h4.h - h4.l).clip(lower=1e-12)
     bx, vx = body / out.atr, h4.v / vsma.replace(0, np.nan)
-    trend = at_decision(daily_uptrend(d1), h4.index)
-    ok = (bx >= bm) & (vx >= vm) & (body / rng >= cfg.breakout_body_ratio) & (h4.c > h4.o) & trend
-    if cfg.breakout_btc_filter and btc_up is not None:
-        ok &= btc_up
-    out["sig"] = ok.fillna(False).astype(int)
+    big = (bx >= bm) & (vx >= vm) & (body / rng >= cfg.breakout_body_ratio)
+    long_ok = big & (h4.c > h4.o) & at_decision(daily_uptrend(d1), h4.index)
+    short_ok = big & (h4.c < h4.o) & at_decision(daily_downtrend(d1), h4.index)
+    if cfg.breakout_btc_filter:
+        long_ok &= btc_up if btc_up is not None else True
+        short_ok &= btc_down if btc_down is not None else False      # no BTC regime known: never short
+    if not cfg.breakout_shorts:
+        short_ok &= False
+    out["sig"] = long_ok.fillna(False).astype(int) - short_ok.fillna(False).astype(int)
     out["conv"] = (bx / bm) * (vx / vm)
     out["stop_dist"], out["trail_dist"] = sm * out.atr, tm * out.atr
     return out
@@ -100,9 +119,13 @@ def btc_filter(d1_btc: pd.DataFrame, h4_index: pd.DatetimeIndex) -> np.ndarray:
     return at_decision(daily_uptrend(d1_btc, need_ema50=False), h4_index)
 
 
+def btc_bear(d1_btc: pd.DataFrame, h4_index: pd.DatetimeIndex) -> np.ndarray:
+    return at_decision(daily_downtrend(d1_btc, need_ema50=False), h4_index)
+
+
 def size_order(equity: float, price: float, stop_dist: float, conviction: float, open_notional: float,
                cfg: Config) -> float:
-    """Coins to buy: risk-based, capped per coin and in total at 1x equity (no leverage). 0 = do not trade."""
+    """Coins to trade: risk-based, capped per coin and in total at 1x equity (no leverage). 0 = do not trade."""
     if equity <= 0 or price <= 0 or not stop_dist or stop_dist <= 0 or not math.isfinite(stop_dist):
         return 0.0
     risk = equity * cfg.breakout_risk * (cfg.breakout_boost if conviction >= cfg.breakout_boost_at else 1.0)
@@ -111,13 +134,19 @@ def size_order(equity: float, price: float, stop_dist: float, conviction: float,
     return notional / price if notional >= cfg.breakout_min_notional else 0.0
 
 
-def trail(stop: float, highest_close: float, trail_dist: float) -> float:
-    return max(stop, highest_close - trail_dist) if math.isfinite(trail_dist) else stop
+def trail(stop: float, extreme_close: float, trail_dist: float, side: int = 1) -> float:
+    """Chandelier stop that only ever moves in the trade's favour. Long: up from the highest close. Short: down from
+    the lowest close."""
+    if not math.isfinite(trail_dist):
+        return stop
+    return max(stop, extreme_close - trail_dist) if side > 0 else min(stop, extreme_close + trail_dist)
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # Backtest: the same signals(), size_order() and trail() as live. Entry at the next 4h open (taker + slippage, no
-# fill luck), stop resting intrabar (fills at min(open, stop) - slippage), trail raised at each 4h close.
+# fill luck), stop resting intrabar (long: low <= stop fills at min(open, stop); short: high >= stop fills at
+# max(open, stop); slippage against us), trail moved at each 4h close. Margin-style accounting: equity = cash +
+# open P&L; cash moves only by realised P&L, fees and funding (longs pay positive funding, shorts receive it).
 # ---------------------------------------------------------------------------------------------------------------
 @dataclass
 class BTResult:
@@ -127,16 +156,17 @@ class BTResult:
 
 def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start=None, end=None, eq0: float = 1000.0,
              fee: float = 0.0005, slippage: float = 0.0002, funding_stress: float = 0.0) -> BTResult:
-    """funding: {coin: Series of hourly relative rates}; where missing, longs pay funding_stress per year."""
+    """funding: {coin: Series of hourly relative rates}; where missing, every position pays funding_stress per year."""
     coins = [c for c in cfg.breakout_coins if c in h4 and c in d1]
     idx = h4[coins[0]].index
     for c in coins[1:]:
         idx = idx.union(h4[c].index)
-    bu = btc_filter(d1["BTC"], idx) if "BTC" in d1 else None
     S = {}
-    for c in coins:
-        s = signals(h4[c], d1[c], c, cfg, None).reindex(idx)
-        s["sig"] = s["sig"].fillna(0).astype(int) & (bu.astype(int) if (cfg.breakout_btc_filter and bu is not None) else 1)
+    for c in coins:                                       # BTC regimes passed exactly as the live engine passes them
+        bu = btc_filter(d1["BTC"], h4[c].index) if "BTC" in d1 else None
+        bd = btc_bear(d1["BTC"], h4[c].index) if "BTC" in d1 else None
+        s = signals(h4[c], d1[c], c, cfg, bu, bd).reindex(idx)
+        raw = s["sig"].fillna(0).astype(int).values
         px = h4[c].reindex(idx)
         f = pd.Series(0.0, index=idx)
         known = pd.Series(False, index=idx)
@@ -144,48 +174,57 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
             fr = funding[c].resample("4h", label="left", closed="left").sum()
             f = fr.reindex(idx).fillna(0.0)
             known = pd.Series(idx >= funding[c].index[0], index=idx)
-        S[c] = {k: v for k, v in (("o", px.o.values), ("l", px.l.values), ("c", px.c.values), ("sig", s.sig.values),
-                                  ("conv", s.conv.values), ("sd", s.stop_dist.values), ("td", s.trail_dist.values),
-                                  ("f", f.values), ("known", known.values))}
+        S[c] = {k: v for k, v in (("o", px.o.values), ("h", px.h.values), ("l", px.l.values), ("c", px.c.values),
+                                  ("sig", raw), ("conv", s.conv.values), ("sd", s.stop_dist.values),
+                                  ("td", s.trail_dist.values), ("f", f.values), ("known", known.values))}
     lo = 0 if start is None else int(np.searchsorted(idx.values, pd.Timestamp(start).to_datetime64()))
     hi = len(idx) - 1 if end is None else int(np.searchsorted(idx.values, pd.Timestamp(end).to_datetime64()))
     cash, pos, pend, curve, trades = eq0, {}, [], [], []
     peak, halted = eq0, False
+    open_pnl = lambda i, field: sum(p["side"] * p["q"] * (S[k][field][i] - p["e"]) for k, p in pos.items()
+                                    if not np.isnan(S[k][field][i]))
     for i in range(lo, hi):
-        for c, sd, conv in pend:                                   # 1) entries at this candle's open
+        for c, sd, conv, side in pend:                             # 1) entries at this candle's open
             X = S[c]; o = X["o"][i]
-            if np.isnan(o) or c in pos or len(pos) >= cfg.breakout_max_positions or halted:
+            if np.isnan(o) or c in pos or halted or \
+                    sum(1 for p in pos.values() if p["side"] == side) >= cfg.breakout_max_positions:
                 continue
-            px = o * (1 + slippage)
-            eq_now = cash + sum(p["q"] * S[k]["o"][i] for k, p in pos.items() if not np.isnan(S[k]["o"][i]))
-            q = size_order(eq_now, px, sd, conv, sum(p["q"] * p["e"] for p in pos.values()), cfg)
+            px = o * (1 + side * slippage)
+            q = size_order(cash + open_pnl(i, "o"), px, sd, conv, sum(p["q"] * p["e"] for p in pos.values()), cfg)
             if q <= 0:
                 continue
-            cash -= q * px * (1 + fee)
-            pos[c] = dict(q=q, e=px, stop=px - sd, hc=px, cost=q * px * (1 + fee), risk=q * sd, i0=i)
+            cash -= q * px * fee
+            pos[c] = dict(side=side, q=q, e=px, stop=px - side * sd, ext=px, risk=q * sd, i0=i, pnl=-q * px * fee)
         pend = []
         for c in list(pos):                                        # 2) funding, resting stop, trail
-            p, X = pos[c], S[c]; o, l, cl = X["o"][i], X["l"][i], X["c"][i]
+            p, X = pos[c], S[c]; o, h, l, cl = X["o"][i], X["h"][i], X["l"][i], X["c"][i]
             if np.isnan(o):
                 continue
-            rate = X["f"][i] if X["known"][i] else funding_stress / (365 * 6)
-            cash -= rate * p["q"] * o
-            if l <= p["stop"]:
-                px = min(o, p["stop"]) * (1 - slippage); cash += p["q"] * px * (1 - fee)
-                trades.append(dict(coin=c, R=(p["q"] * px * (1 - fee) - p["cost"]) / p["risk"], bars=i - p["i0"], t=idx[i]))
+            pay = (p["side"] * X["f"][i] if X["known"][i] else funding_stress / (365 * 6)) * p["q"] * o
+            cash -= pay; p["pnl"] -= pay
+            if (l <= p["stop"]) if p["side"] > 0 else (h >= p["stop"]):
+                px = (min(o, p["stop"]) if p["side"] > 0 else max(o, p["stop"])) * (1 - p["side"] * slippage)
+                g = p["side"] * p["q"] * (px - p["e"]) - p["q"] * px * fee
+                cash += g; p["pnl"] += g
+                trades.append(dict(coin=c, side=p["side"], R=p["pnl"] / p["risk"], bars=i - p["i0"], t=idx[i]))
                 del pos[c]; continue
-            p["hc"] = max(p["hc"], cl); p["stop"] = trail(p["stop"], p["hc"], X["td"][i])
-        eq = cash + sum(p["q"] * S[c]["c"][i] for c, p in pos.items() if not np.isnan(S[c]["c"][i]))
+            p["ext"] = max(p["ext"], cl) if p["side"] > 0 else min(p["ext"], cl)
+            p["stop"] = trail(p["stop"], p["ext"], X["td"][i], p["side"])
+        eq = cash + open_pnl(i, "c")
         curve.append((idx[i], eq)); peak = max(peak, eq)
         if not halted and 1 - eq / peak >= cfg.breakout_max_drawdown:   # sleeve kill switch: flatten and halt
             halted = True
             for c, p in list(pos.items()):
-                px = S[c]["c"][i] * (1 - slippage); cash += p["q"] * px * (1 - fee); del pos[c]
+                px = S[c]["c"][i] * (1 - p["side"] * slippage)
+                cash += p["side"] * p["q"] * (px - p["e"]) - p["q"] * px * fee; del pos[c]
         if halted:
             continue
-        cands = sorted(((S[c]["conv"][i], c) for c in coins if S[c]["sig"][i] == 1 and c not in pos), reverse=True)
-        pend = [(c, S[c]["sd"][i], conv) for conv, c in cands[:cfg.breakout_max_positions]]
-    return BTResult(pd.Series(dict(curve)), pd.DataFrame(trades, columns=["coin", "R", "bars", "t"]))
+        cands = sorted(((S[c]["conv"][i], c, int(S[c]["sig"][i])) for c in coins if S[c]["sig"][i] != 0 and c not in pos),
+                       reverse=True)
+        pend = []
+        for side in (1, -1):
+            pend += [(c, S[c]["sd"][i], conv, sd_) for conv, c, sd_ in cands if sd_ == side][:cfg.breakout_max_positions]
+    return BTResult(pd.Series(dict(curve)), pd.DataFrame(trades, columns=["coin", "side", "R", "bars", "t"]))
 
 
 def _stats(r: BTResult) -> dict:
@@ -306,7 +345,7 @@ class BreakoutEngine:
         for coin in cfg.breakout_coins:
             try:
                 sym, h4, d1 = self._data(coin)
-                sig = signals(h4, d1, coin, cfg, btc_filter(d_btc, h4.index)).iloc[-1]
+                sig = signals(h4, d1, coin, cfg, btc_filter(d_btc, h4.index), btc_bear(d_btc, h4.index)).iloc[-1]
                 bar = h4.index[-1]
                 pos = positions.get(sym)
                 mine = st["positions"].get(coin)
@@ -322,9 +361,10 @@ class BreakoutEngine:
                     info["status"] = "position NOT opened by this sleeve: left alone (stop the other bot first)"
                 elif foreign:
                     info["status"] = f"{len(foreign)} open order(s) from another bot/manual: no new entry here"
-                elif sig.sig == 1 and st["done_bars"].get(coin) != str(bar):
-                    cands.append((float(sig.conv), coin, sym, float(h4.c.iloc[-1]), float(sig.stop_dist), str(bar)))
-                    info["status"] = "breakout"
+                elif sig.sig != 0 and st["done_bars"].get(coin) != str(bar):
+                    side = int(sig.sig)
+                    cands.append((float(sig.conv), coin, sym, float(h4.c.iloc[-1]), float(sig.stop_dist), str(bar), side))
+                    info["status"] = "breakout" if side > 0 else "breakdown (short)"
                 else:
                     info["status"] = "no signal"
                 out["coins"][coin] = info
@@ -332,20 +372,26 @@ class BreakoutEngine:
                 log.exception("%s breakout step failed", coin)
                 out["coins"][coin] = {"status": "FAILED", "error": repr(e)}
 
-        slots = cfg.breakout_max_positions - len(st["positions"])
-        if cands and slots > 0:
+        held = {1: 0, -1: 0}
+        for p in st["positions"].values():
+            held[int(p.get("side", 1))] += 1
+        picks = []
+        for side in (1, -1):                              # each direction has its own slots; total exposure <= 1x
+            slots = cfg.breakout_max_positions - held[side]
+            picks += [c for c in sorted(cands, reverse=True) if c[6] == side][:max(0, slots)]
+        if picks:
             ok, why = fees_ok(self.b, cfg, self.private)
             out["fees"] = why
             if not ok:
                 out["status"] = "REFUSED new entries: " + why
             else:
-                for conv, coin, sym, px, sd, bar in sorted(cands, reverse=True)[:slots]:
+                for conv, coin, sym, px, sd, bar, side in sorted(picks, reverse=True):
                     q = self.b.qty(sym, size_order(equity, px, sd, conv, open_notional, cfg))
                     if q <= 0:
                         out["coins"][coin]["status"] = "breakout, but size rounds to 0 / below minimum"
                         continue
                     try:
-                        out["coins"][coin].update(self._enter(coin, sym, q, px, sd, bar))
+                        out["coins"][coin].update(self._enter(coin, sym, q, px, sd, bar, side))
                         open_notional += q * px
                     except Exception as e:  # noqa: BLE001 - the pending record lets the next run protect a fill
                         log.exception("%s entry failed", coin)
@@ -356,19 +402,20 @@ class BreakoutEngine:
         out.setdefault("status", "ok")
         return out
 
-    def _enter(self, coin, sym, q, px, sd, bar) -> dict:
+    def _enter(self, coin, sym, q, px, sd, bar, side: int = 1) -> dict:
         st = self.state
-        cid = f"{CID_PREFIX}{coin}-{bar[:13].replace(' ', 'T')}"
+        cid = f"{CID_PREFIX}{coin}-{'L' if side > 0 else 'S'}-{bar[:13].replace(' ', 'T')}"
         st["done_bars"][coin] = bar
+        verb, send = ("BUY", self.b.market_buy) if side > 0 else ("SELL SHORT", self.b.market_sell)
         if not self.execute:
-            self._act(f"BUY {q} {sym} at market (~{px:.6g}), stop {px - sd:.6g}", self.b.market_buy, sym, q, cid)
-            return {"status": "would buy", "qty": q, "stop": px - sd}
+            self._act(f"{verb} {q} {sym} at market (~{px:.6g}), stop {px - side * sd:.6g}", send, sym, q, cid)
+            return {"status": "would buy" if side > 0 else "would short", "qty": q, "stop": px - side * sd}
         # Written BEFORE the order goes out: if anything fails after the fill, the next run knows this position is
         # ours and protects it (otherwise it would be 'not opened by this sleeve' and stay without a stop).
-        st["positions"][coin] = {"pending": True, "cid": cid, "sd": sd, "qty": q, "entry": px, "stop": px - sd,
-                                 "hc": px, "stop_id": None, "opened": self.now().isoformat(), "n": 0}
+        st["positions"][coin] = {"pending": True, "side": side, "cid": cid, "sd": sd, "qty": q, "entry": px,
+                                 "stop": px - side * sd, "hc": px, "stop_id": None, "opened": self.now().isoformat(), "n": 0}
         self._save()
-        self._act(f"BUY {q} {sym} at market (~{px:.6g}), stop {px - sd:.6g}", self.b.market_buy, sym, q, cid)
+        self._act(f"{verb} {q} {sym} at market (~{px:.6g}), stop {px - side * sd:.6g}", send, sym, q, cid)
         return self._protect_new(coin, sym, self.b.positions().get(sym))
 
     def _protect_new(self, coin, sym, pos) -> dict:
@@ -378,24 +425,28 @@ class BreakoutEngine:
         if filled <= 0:
             st["positions"].pop(coin, None)
             return {"status": "entry sent but no position (not filled / rejected): nothing to protect"}
-        cid, sd, px = p["cid"], p["sd"], p["entry"]
+        cid, sd, px, side = p["cid"], p["sd"], p["entry"], int(p.get("side", 1))
+        if str((pos or {}).get("side")) != ("long" if side > 0 else "short"):
+            st["positions"].pop(coin, None)
+            return {"status": f"REFUSED: expected a {'long' if side > 0 else 'short'}, Kraken shows "
+                              f"{(pos or {}).get('side')} - check Kraken now"}
         entry = float((pos or {}).get("entryPrice") or px)
-        stop = float(self.b.price(sym, entry - sd))        # tick-rounded, so the trail compares like with like
-        sid = self._place_stop(sym, filled, stop, f"{cid}-s0")
+        stop = float(self.b.price(sym, entry - side * sd))   # tick-rounded, so the trail compares like with like
+        sid = self._place_stop(sym, filled, stop, f"{cid}-s0", side)
         if sid is None:
             log.critical("%s: stop could not be placed: closing the position", sym)
-            self.b.market_close(sym, filled, f"{cid}-x")
+            self.b.market_close(sym, filled, f"{cid}-x", side)
             st["positions"].pop(coin, None)
             return {"status": "CLOSED: stop could not be placed"}
-        st["positions"][coin] = {"qty": filled, "entry": entry, "stop": stop, "hc": entry, "stop_id": sid,
+        st["positions"][coin] = {"side": side, "qty": filled, "entry": entry, "stop": stop, "hc": entry, "stop_id": sid,
                                  "opened": p.get("opened") or self.now().isoformat(), "cid": cid, "n": 0}
         self._save()
-        return {"status": "entered", "qty": filled, "entry": entry, "stop": stop}
+        return {"status": "entered" if side > 0 else "entered short", "qty": filled, "entry": entry, "stop": stop}
 
-    def _place_stop(self, sym, qty, stop, cid) -> str | None:
+    def _place_stop(self, sym, qty, stop, cid, side: int = 1) -> str | None:
         for attempt in range(3):
             try:
-                o = self.b.place_stop(sym, qty, stop, cid if attempt == 0 else f"{cid}-{attempt}")
+                o = self.b.place_stop(sym, qty, stop, cid if attempt == 0 else f"{cid}-{attempt}", side)
                 return str(o.get("id"))
             except Exception as e:  # noqa: BLE001
                 log.error("stop %s attempt %d failed: %s", sym, attempt + 1, e)
@@ -413,22 +464,24 @@ class BreakoutEngine:
             self._record(coin, p, "stop filled / closed on Kraken")
             st["positions"].pop(coin, None)
             return {"status": f"position closed on Kraken (stop {p['stop']:.6g}); slot freed"}
-        if str(pos.get("side")) != "long":
-            return {"status": "REFUSED: position is not long; this sleeve never shorts - check Kraken"}
+        side = int(p.get("side", 1))
+        if str(pos.get("side")) != ("long" if side > 0 else "short"):
+            return {"status": f"REFUSED: the sleeve holds a {'long' if side > 0 else 'short'} here but Kraken shows "
+                              f"{pos.get('side')} - check Kraken"}
         qty = abs(float(pos.get("contracts") or 0))
         close = float(h4.c.iloc[-1])
-        p["hc"] = max(p["hc"], close)
-        new = float(self.b.price(sym, trail(p["stop"], p["hc"], float(sig.trail_dist))))
-        if close <= new:                                  # price already through the trailed stop
-            self._act(f"close {sym}: close {close} <= stop {new}", self._close, coin, p)
+        p["hc"] = max(p["hc"], close) if side > 0 else min(p["hc"], close)      # highest (long) / lowest (short) close
+        new = float(self.b.price(sym, trail(p["stop"], p["hc"], float(sig.trail_dist), side)))
+        if (close <= new) if side > 0 else (close >= new):                      # price already through the trailed stop
+            self._act(f"close {sym}: close {close} through stop {new}", self._close, coin, p)
             return {"status": "closed: price through trailed stop"}
         resting = self.b.order_open(p.get("stop_id"), sym) if p.get("stop_id") else False
-        moved = new > p["stop"] * (1 + 1e-9)
+        moved = (new > p["stop"] * (1 + 1e-9)) if side > 0 else (new < p["stop"] * (1 - 1e-9))
         if moved or not resting or abs(qty - p["qty"]) > 1e-12:
             p["n"] = int(p.get("n", 0)) + 1
             old = p.get("stop_id")
             sid = self._act(f"stop {sym} {p['stop']:.6g} -> {new:.6g} ({qty})", self._place_stop, sym, qty, new,
-                            f"{p['cid']}-s{p['n']}")
+                            f"{p['cid']}-s{p['n']}", side)
             if self.execute:
                 if sid is None:
                     log.critical("%s: new stop failed; old stop %s kept", sym, old)
@@ -436,13 +489,14 @@ class BreakoutEngine:
                 if old and resting:
                     self.b.cancel(old, sym)
                 p.update(stop=new, stop_id=sid, qty=qty)
-        return {"status": "holding", "stop": p["stop"], "highest_close": p["hc"]}
+        return {"status": "holding" if side > 0 else "holding short", "stop": p["stop"], "extreme_close": p["hc"]}
 
     def _close(self, coin, p):
         sym = self.b.symbol(coin)
         pos = self.b.positions().get(sym)
         if pos is not None:
-            self.b.market_close(sym, abs(float(pos.get("contracts") or 0)), f"{p['cid']}-x{p.get('n', 0)}")
+            self.b.market_close(sym, abs(float(pos.get("contracts") or 0)), f"{p['cid']}-x{p.get('n', 0)}",
+                                int(p.get("side", 1)))
         if p.get("stop_id"):
             self.b.cancel(p["stop_id"], sym)
         self._record(coin, p, "closed by the sleeve")
@@ -451,7 +505,8 @@ class BreakoutEngine:
     def _record(self, coin, p, how) -> None:
         """Closed-trade ledger for accounting. The exit price is NOT taken from ccxt's order 'average' (unreliable
         on Kraken Futures, ccxt issue 27996): reconcile against Kraken's account log / fills export."""
-        self.state.setdefault("closed", []).append({"coin": coin, "opened": p.get("opened"), "closed": self.now().isoformat(),
+        self.state.setdefault("closed", []).append({"coin": coin, "side": int(p.get("side", 1)), "opened": p.get("opened"),
+                                                    "closed": self.now().isoformat(),
                                                     "qty": p.get("qty"), "entry": p.get("entry"), "last_stop": p.get("stop"),
                                                     "how": how, "cid": p.get("cid")})
         self.state["closed"] = self.state["closed"][-1000:]

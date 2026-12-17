@@ -189,12 +189,19 @@ class FuturesBroker:
     def market_buy(self, sym: str, qty: float, cid: str) -> dict:
         return self.ex.create_order(sym, "market", "buy", qty, None, {"clientOrderId": cid})
 
-    def market_close(self, sym: str, qty: float, cid: str) -> dict:
-        return self.ex.create_order(sym, "market", "sell", qty, None, {"reduceOnly": True, "clientOrderId": cid})
+    def market_sell(self, sym: str, qty: float, cid: str) -> dict:
+        """Open (or add to) a SHORT at market."""
+        return self.ex.create_order(sym, "market", "sell", qty, None, {"clientOrderId": cid})
 
-    def place_stop(self, sym: str, qty: float, stop: float, cid: str) -> dict:
-        """Reduce-only stop-loss resting on Kraken, triggered by the MARK price (not the last trade)."""
-        return self.ex.create_order(sym, "market", "sell", qty, None,
+    def market_close(self, sym: str, qty: float, cid: str, side: int = 1) -> dict:
+        """Close a long (sell) or a short (buy), reduce-only: can never open the opposite position."""
+        return self.ex.create_order(sym, "market", "sell" if side > 0 else "buy", qty, None,
+                                    {"reduceOnly": True, "clientOrderId": cid})
+
+    def place_stop(self, sym: str, qty: float, stop: float, cid: str, side: int = 1) -> dict:
+        """Reduce-only stop-loss resting on Kraken, triggered by the MARK price (not the last trade). A long's stop
+        sells below the price; a short's stop buys above it."""
+        return self.ex.create_order(sym, "market", "sell" if side > 0 else "buy", qty, None,
                                     {"stopLossPrice": self.price(sym, stop), "reduceOnly": True,
                                      "triggerSignal": "mark", "clientOrderId": cid})
 
