@@ -197,6 +197,14 @@ environment variables, for example:
 KRAKENBOT_DUAL_WEIGHT=0.7 KRAKENBOT_ROTATION_WEIGHT=0.3 python -m bots.kraken.krakenbot.run report
 ```
 
+## Single-file version (for a PC without the repository)
+```bash
+python bots/kraken/tools/make_single_file.py krakenbot.py
+```
+- **What it is:** `krakenbot.py` embeds the package's modules exactly as they are here and runs them in memory.
+- **How to use it:** every command above works as `python krakenbot.py <command>`, e.g. `python krakenbot.py
+  report`.
+
 ## Tests
 ```bash
 python -m pytest -q tests/test_krakenbot.py
