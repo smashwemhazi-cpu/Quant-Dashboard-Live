@@ -1301,3 +1301,38 @@ def test_deposit_adds_money_to_a_ledger_only_if_kraken_really_holds_it(tmp_path)
     assert r["written"] and json.load(open(cfg.breakout_state_file))["deposits"][0]["amount"] == 100
     with pytest.raises(SystemExit):
         deposit(cfg, "harvest", -5, {}, execute=True)
+
+
+def test_auto_deposit_hands_new_eur_to_the_spot_engines_with_a_cap(tmp_path):
+    from bots.kraken.krakenbot.portfolio import auto_deposit
+    cfg = dc.replace(Config(), state_file=str(tmp_path / "m.json"), harvest_state_file=str(tmp_path / "h.json"),
+                     auto_deposit=True)
+    State(cash=100.0).save(cfg.state_file); State(cash=50.0).save(cfg.harvest_state_file)
+    assert auto_deposit(dc.replace(cfg, auto_deposit=False), {}, True)["status"] == "off"
+    assert auto_deposit(cfg, {"EUR": {"free": 160.0}}, True)["status"] == "nothing new"      # 10 EUR: rounding noise
+    r = auto_deposit(cfg, {"EUR": {"free": 300.0}}, execute=False)                          # plan: writes nothing
+    assert r["status"] == "plan" and State.load(cfg.state_file, cfg, None).cash == 100.0
+    r = auto_deposit(cfg, {"EUR": {"free": 300.0}}, execute=True)                           # 150 new: 57/43
+    m, h = State.load(cfg.state_file, cfg, None), State.load(cfg.harvest_state_file, cfg, None)
+    assert m.cash == pytest.approx(100 + 85.5) and h.cash == pytest.approx(50 + 64.5)
+    assert m.deposits[-1]["amount"] == 85.5 and h.deposits[-1]["amount"] == 64.5
+    assert auto_deposit(cfg, {"EUR": {"free": 300.0}}, True)["status"] == "nothing new"      # already allocated
+    r = auto_deposit(cfg, {"EUR": {"free": 1300.0}}, True)                                  # 1,000 new: cap 300
+    assert sum(x["added"] and 1 for x in r["allocated"].values()) == 2 and r["left_unassigned"] == pytest.approx(700)
+
+
+def test_harvest_invests_new_money_at_the_next_run_even_inside_the_band(tmp_path):
+    from bots.kraken.krakenbot.portfolio import deposit
+    data = market()
+    cfg, broker, eng = _harvest(tmp_path, data)
+    eng.run_once()
+    cfg = dc.replace(cfg, state_file=str(tmp_path / "unused_m.json"))
+    State(cash=0.0).save(cfg.state_file)
+    led = State.load(cfg.harvest_state_file, cfg, None)
+    deposit(cfg, "harvest", 60, {"EUR": {"free": led.cash + 60}}, execute=True)   # ~6% of the ledger: inside the band
+    next_day(data)
+    r = hv.HarvestEngine.load(cfg, broker, None, sleep=lambda s: None).run_once()
+    assert r["status"] == "rebalanced" and r["reason"] == "new money"
+    assert all(x["invested"] for x in State.load(cfg.harvest_state_file, cfg, None).deposits)
+    next_day(data)
+    assert hv.HarvestEngine.load(cfg, broker, None, sleep=lambda s: None).run_once()["status"] == "hold"

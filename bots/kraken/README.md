@@ -161,24 +161,29 @@ KRAKENBOT_PROFILE=growth_unguarded python -m bots.kraken.krakenbot.run report
 ```
 
 ## Adding money every month
-The spot engines keep their own books and only use money they've been given. To add your monthly amount:
-1. Deposit the EUR to Kraken (SEPA). Keep it in Spot, not in Earn.
-2. Give it to the engines. Each command refuses unless your free EUR on Kraken covers it, and without
-   `--i-understand-the-risk` it only prints the plan. Example split of EUR 150 (40/30/30):
+**What you do:** send the EUR from your bank to Kraken by SEPA and leave it in Spot (not Earn). No bot can, or
+should be able to, pull money from your bank.
+
+**What the bot does (with `KRAKENBOT_AUTO_DEPOSIT=true`, set in `run_daily.bat`):** at the next daily run it sees
+new free EUR, meaning free EUR minus what its ledgers already hold, and hands it to the spot engines: 57% momentum,
+43% harvest.
+- **Ignored:** differences under EUR 20 (fee rounding).
+- **Capped:** at most EUR 300 per run, so a large deposit meant for something else is never swept in.
+- **Invested promptly:** harvest invests new money at its next run, even when its normal 10-point band would not
+  trigger. Momentum invests it at its weekly rebalance.
+- **Kept out of profit:** every deposit is recorded, and `performance` is time-weighted, so deposits are never
+  counted as profit.
+
+**Wallet to wallet (spot to futures):** not automated. Kraken marks the spot-side transfer endpoint deprecated, and
+the futures-side one needs a key with withdrawal permission, which this bot never uses. The breakout sleeve keeps
+the futures wallet you fund. If you top it up in the Kraken app, record the transfer so it isn't counted as profit:
 ```bash
-python -m bots.kraken.krakenbot.run deposit --engine momentum --amount 60 --i-understand-the-risk
+python -m bots.kraken.krakenbot.run deposit --engine breakout --amount 50 --i-understand-the-risk
 ```
+Manual allocation still works, and is how you hand over more than EUR 300 at once:
 ```bash
-python -m bots.kraken.krakenbot.run deposit --engine harvest --amount 45 --i-understand-the-risk
+python -m bots.kraken.krakenbot.run deposit --engine momentum --amount 400 --i-understand-the-risk
 ```
-3. For the breakout sleeve, move EUR 45 to the futures wallet in the Kraken app, then record it so it isn't
-   counted as profit (the amount is in USD):
-```bash
-python -m bots.kraken.krakenbot.run deposit --engine breakout --amount 52 --i-understand-the-risk
-```
-- **Nothing is bought at deposit time:** each engine invests the money at its next run, under its own rules. In a
-  downtrend that means it waits in EUR.
-- **`performance` is time-weighted:** deposits are shown separately and never counted as profit.
 
 ## Safety
 - **No currency conversions** (EUR→USDC and similar) unless you set `allow_conversions = true` and list the exact

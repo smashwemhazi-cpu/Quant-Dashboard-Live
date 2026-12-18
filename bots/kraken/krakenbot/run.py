@@ -247,6 +247,13 @@ def _main(argv=None) -> int:
         return 2
     broker = PaperBroker(cfg, KrakenBroker(cfg)) if cfg.mode == "paper" else KrakenBroker(cfg, *_keys())
     out, failed = {}, False
+    if cfg.mode == "live" and cfg.auto_deposit:
+        from .portfolio import auto_deposit
+        try:
+            out["auto_deposit"] = auto_deposit(cfg, broker.balances(), execute=True)
+        except Exception as e:  # noqa: BLE001 - never let money bookkeeping stop the trading engines
+            logging.getLogger("krakenbot").exception("auto deposit failed")
+            out["auto_deposit"] = {"status": "FAILED", "error": repr(e)}
     harvest_exists = os.path.exists(cfg.harvest_state_file) or bool(args.harvest_capital)
     hv = HarvestEngine.load(cfg, broker, args.harvest_capital) if harvest_exists else None
     mom = None

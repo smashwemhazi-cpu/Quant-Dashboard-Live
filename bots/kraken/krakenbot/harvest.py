@@ -98,7 +98,8 @@ class HarvestEngine(Engine):
             return {"status": "already-done", "equity": equity, "weights": weights}
         else:
             d = drift(weights, cfg, side)
-            if not (force_rebalance or not st.last_rebalance or d > cfg.harvest_band):
+            new_money = any(not x.get("invested") for x in st.deposits)   # a deposit is not idle until the band
+            if not (force_rebalance or not st.last_rebalance or d > cfg.harvest_band or new_money):
                 for a in st.holdings:
                     self.protect(a)
                 st.last_bar = bar.date().isoformat()
@@ -107,7 +108,8 @@ class HarvestEngine(Engine):
                 return {"status": "hold", "equity": equity, "weights": weights, "max_drift": d,
                         "rebalances_when_drift_exceeds": cfg.harvest_band, "bear_gated": sorted(bear)}
             tgt = targets(cfg, side)
-            reason = "initial" if not st.last_rebalance else ("forced" if force_rebalance else f"drift {d:.1%}")
+            reason = "initial" if not st.last_rebalance else ("forced" if force_rebalance else
+                                                               ("new money" if new_money else f"drift {d:.1%}"))
             for a, h in st.holdings.items():
                 ratchet(h, mids[a], self.vol.get(a, float("nan")), cfg)
         free_eur = bal.get(cfg.quote, {}).get("free", st.cash) if bal else st.cash
@@ -120,6 +122,8 @@ class HarvestEngine(Engine):
         st.last_bar = bar.date().isoformat()
         if reason != "halt":
             st.last_rebalance = st.last_bar
+            for x in st.deposits:
+                x["invested"] = True
         equity = st.cash + sum(h.qty * mids[a] for a, h in st.holdings.items())
         self._log(equity, {a: st.holdings[a].qty * mids[a] / equity for a in cfg.harvest_assets} if equity else {}, tgt)
         self._commit()

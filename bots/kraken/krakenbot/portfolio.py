@@ -244,3 +244,29 @@ def deposit(cfg: Config, engine: str, amount: float, balances: dict | None, exec
     st.history.append({"ts": now, "equity": round((float(last) if last else st.cash) + amount, 2), "deposit": amount})
     st.save(path)
     return {"added": f"{amount:.2f} {cfg.quote} to {engine}", "ledger_cash": round(st.cash, 2), "written": True}
+
+
+def auto_deposit(cfg: Config, balances: dict, execute: bool, now=None) -> dict:
+    """Hand NEW free EUR on Kraken to the spot engines (daily `live` run, opt-in `auto_deposit`).
+
+    unassigned = free EUR - momentum ledger cash - harvest ledger cash. Below auto_deposit_min nothing happens
+    (fee rounding). At most auto_deposit_max per run is taken, so a large deposit meant for something else is not
+    swept in. Split by auto_deposit_momentum_share. Each part goes through deposit(), which re-checks the balance."""
+    if not cfg.auto_deposit:
+        return {"status": "off"}
+    if not (os.path.exists(cfg.state_file) and os.path.exists(cfg.harvest_state_file)):
+        return {"status": "skipped: both spot ledgers must exist (run rebuild first)"}
+    cash = sum(json.load(open(f)).get("cash", 0.0) for f in (cfg.state_file, cfg.harvest_state_file))
+    free = float((balances or {}).get(cfg.quote, {}).get("free", 0.0))
+    unassigned = free - cash
+    if unassigned < cfg.auto_deposit_min:
+        return {"status": "nothing new", "unassigned": round(unassigned, 2)}
+    amount = min(unassigned, cfg.auto_deposit_max)
+    m = round(amount * cfg.auto_deposit_momentum_share, 2)
+    out = {"status": "allocated" if execute else "plan", "unassigned": round(unassigned, 2), "allocated": {}}
+    for engine, part in (("momentum", m), ("harvest", round(amount - m, 2))):
+        if part > 0:
+            out["allocated"][engine] = deposit(cfg, engine, part, balances, execute, now=now)
+    if unassigned > amount:
+        out["left_unassigned"] = round(unassigned - amount, 2)
+    return out

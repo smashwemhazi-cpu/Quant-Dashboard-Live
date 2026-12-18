@@ -117,6 +117,13 @@ class Config:
     allow_conversions: bool = False
     authorised_conversions: tuple[str, ...] = ()  # exact pairs, e.g. ("USDC/EUR",)
 
+    # --- monthly money: new free EUR on Kraken is handed to the spot engines by the daily `live` run --------
+    auto_deposit: bool = False                    # opt-in: run_daily.bat turns it on
+    auto_deposit_momentum_share: float = 0.57     # the rest goes to harvest (40/30 of the 40/30/30 plan)
+    auto_deposit_min: float = 20.0                # ignore smaller differences (fee rounding, dust)
+    auto_deposit_max: float = 300.0               # never sweep more than this per run: a big deposit meant for
+                                                  # something else stays yours (raise it, or use `deposit`)
+
     # --- ops ------------------------------------------------------------------------------------------
     mode: str = "paper"                           # paper | validate | live
     state_file: str = "krakenbot_state.json"
@@ -148,6 +155,9 @@ class Config:
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \
                 or self.breakout_max_positions * self.breakout_max_notional > 1.0 + 1e-9:
             p.append("breakout: max_positions x max_notional must be <= 1 (the sleeve never uses leverage)")
+        if not 0 <= self.auto_deposit_momentum_share <= 1 or self.auto_deposit_min < 0 \
+                or self.auto_deposit_max < self.auto_deposit_min:
+            p.append("auto_deposit_momentum_share in [0, 1] and auto_deposit_min <= auto_deposit_max")
         if not 0.05 <= self.breakout_max_drawdown < 1:
             p.append("breakout_max_drawdown must be in [0.05, 1)")
         if not 0 < self.hedge_ratio <= 1.0:

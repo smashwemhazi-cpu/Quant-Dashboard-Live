@@ -432,6 +432,27 @@ ledger only if Kraken's free EUR covers every ledger's cash plus the new amount,
 as profit, and a ledger claiming EUR that Kraken does not hold, are both caught. Mock model (§1j): with EUR 150 a
 month, the account reaches EUR 3,160 by end-2027 in 89% of paths (76% with the edge halved).
 
+## 1l. Monthly money: what the code missed, and the corrected projection (Dec 18)
+
+Three gaps between the projection and the code, all fixed with tests (mutation-checked):
+1. Monthly deposits needed a manual command, and a missed month would sit idle. `auto_deposit` (opt-in, on in
+   `run_daily.bat`) now hands new free EUR to the spot engines, 57/43. It ignores less than EUR 20 and takes at most
+   EUR 300 per run.
+2. Harvest ignored new money: EUR 45 into a EUR 475 ledger moves its EUR share by about 8 points, inside the 10-point
+   band, so it sat in cash. Now an uninvested deposit triggers a rebalance at the next run.
+3. The projection put deposits into all three engines and rebalanced between the engines daily. The real bot does
+   neither: deposits go to the spot engines, the futures pot stays as funded, and the engines never rebalance against
+   each other. Re-run as the bot actually behaves:
+
+| Scenario | Median end-2027 | Median profit over the EUR 3,380 put in | P(>= EUR 3,160) | P(below the money put in) |
+|---|---|---|---|---|
+| History | EUR 3,722 | +EUR 342 | 87% | 26% |
+| Edge halved | EUR 3,463 | +EUR 83 | 73% | 44% |
+| Bear year | EUR 3,387 | +EUR 7 | 74% | 49% |
+
+The EUR 3,160 target is below the EUR 3,380 deposited by then, so reaching it is mostly the deposits; the profit
+column is what trading adds.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**
