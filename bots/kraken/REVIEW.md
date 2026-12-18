@@ -484,6 +484,23 @@ Both support the 200-day bear guard on data the bot never trained on.
 year. **It is the plan now.** Rebuild with `--harvest-share 0.375` (30 of the 80 in spot), set
 `KRAKENBOT_BREAKOUT_CAPITAL_USD` to about 20% of the account, and auto-deposit splits 62.5/37.5.
 
+## 1n. Graphify code-graph check: a rejected stop could cancel the working one (Dec 18, fixed)
+
+Graphify (code graph of `main` after the merge) showed every breakout path linked to tests, with one gap: the real
+`FuturesBroker` (the class that sends orders to Kraken) had **no test at all**; the tests use a fake. Testing it with
+ccxt's own krakenfutures code offline (a real PF_XBTUSD instrument, only the HTTP call replaced):
+
+* **What is sent is right**: a stop goes out as `orderType=stp`, `stopPrice` rounded to the tick, `reduceOnly=true`,
+  `triggerSignal=mark`, our `cliOrdId`, `sell` for a long and `buy` for a short; a close is a reduce-only `mkt`.
+* **The bug**: Kraken refuses an order with HTTP 200 and a `sendStatus` status. Of the 35 statuses in Kraken's
+  send-order docs, ccxt 4.5.92 raises for some but returns a normal-looking order **with no id** for 14 of them,
+  among them `tooManyOrders`, `wouldCauseLiquidation`, `marketIsCancelOnly`, `clientOrderIdInvalid`, `cancelled`.
+  `_place_stop` stored `str(None)` = `"None"` as the stop id. On entry the position counted as protected until the
+  next run; on a trail update the sleeve then **cancelled the old, working stop**, leaving no stop until the next run.
+* **Fix**: every order goes through `FuturesBroker._send`, which raises `OrderRejected` unless Kraken returned an
+  order id; `_place_stop` also refuses an empty id. A refused entry stop now closes the position (as before for
+  errors); a refused trail keeps the old stop resting. 8 new tests (98 in total), each failing on the old code.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

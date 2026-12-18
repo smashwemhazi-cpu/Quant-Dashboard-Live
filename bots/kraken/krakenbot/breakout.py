@@ -447,7 +447,10 @@ class BreakoutEngine:
         for attempt in range(3):
             try:
                 o = self.b.place_stop(sym, qty, stop, cid if attempt == 0 else f"{cid}-{attempt}", side)
-                return str(o.get("id"))
+                oid = (o or {}).get("id")
+                if not oid:                 # never store "None" as a stop id: that would cancel the real stop later
+                    raise RuntimeError(f"no order id from Kraken (status {(o or {}).get('status')!r})")
+                return str(oid)
             except Exception as e:  # noqa: BLE001
                 log.error("stop %s attempt %d failed: %s", sym, attempt + 1, e)
         return None

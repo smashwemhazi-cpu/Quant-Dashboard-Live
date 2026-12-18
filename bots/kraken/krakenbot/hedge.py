@@ -60,8 +60,23 @@ def exit_levels(closes, entry: float, cfg: Config) -> tuple[float, float]:
     return entry * (1 - max(cfg.hedge_tp_floor, 2.0 * radius)), entry * (1 + max(cfg.hedge_sl_floor, 1.5 * radius))
 
 
+class OrderRejected(Exception):
+    """Kraken did not accept an order although the HTTP call succeeded."""
+
+
+def checked_order(o, what: str) -> dict:
+    """Kraken Futures answers a refused order with HTTP 200 and a status in sendStatus. ccxt 4.5 raises for some of
+    those statuses but NOT for others (wouldCauseLiquidation, tooManyOrders, marketIsCancelOnly, clientOrderIdInvalid,
+    cancelled, ...): it hands back an order with no id. An order without an id was not accepted: raise, never guess."""
+    if not isinstance(o, dict) or not o.get("id"):
+        status = o.get("status") if isinstance(o, dict) else o
+        raise OrderRejected(f"{what}: Kraken did not accept the order (status {status!r})")
+    return o
+
+
 class FuturesBroker:
-    """Thin, explicit wrapper over ccxt.krakenfutures. Every private call here touches your real Kraken account."""
+    """Thin, explicit wrapper over ccxt.krakenfutures. Every private call here touches your real Kraken account.
+    Every order goes through _send, which raises OrderRejected unless Kraken returned an order id."""
 
     CONSUMER = "consumer"
 
@@ -75,6 +90,9 @@ class FuturesBroker:
         self.ex = ccxt.krakenfutures(opts)
         self.ex.load_markets()
         self.by_id = {m["id"].upper(): m["symbol"] for m in self.ex.markets.values()}
+
+    def _send(self, what: str, sym: str, side: str, qty: float, params: dict) -> dict:
+        return checked_order(self.ex.create_order(sym, "market", side, qty, None, params), f"{what} {side} {qty} {sym}")
 
     def symbol(self, coin: str) -> str:
         sym = self.by_id.get(perp_id(coin))
@@ -128,17 +146,16 @@ class FuturesBroker:
         self.ex.cancel_all_orders(sym)
 
     def short(self, sym: str, qty: float) -> None:
-        self.ex.create_order(sym, "market", "sell", qty, None, {"clientOrderId": str(uuid.uuid4())})
+        self._send("hedge short", sym, "sell", qty, {"clientOrderId": str(uuid.uuid4())})
 
     def buy_back(self, sym: str, qty: float) -> None:
-        self.ex.create_order(sym, "market", "buy", qty, None, {"reduceOnly": True, "clientOrderId": str(uuid.uuid4())})
+        self._send("buy back", sym, "buy", qty, {"reduceOnly": True, "clientOrderId": str(uuid.uuid4())})
 
     def place_exits(self, sym: str, qty: float, stop: float, tp: float) -> None:
         p = lambda x: float(self.ex.price_to_precision(sym, x))
-        self.ex.create_order(sym, "market", "buy", qty, None,
-                             {"stopLossPrice": p(stop), "reduceOnly": True, "triggerSignal": "mark"})
-        self.ex.create_order(sym, "market", "buy", qty, None,
-                             {"takeProfitPrice": p(tp), "reduceOnly": True, "triggerSignal": "mark"})
+        self._send("hedge stop", sym, "buy", qty, {"stopLossPrice": p(stop), "reduceOnly": True, "triggerSignal": "mark"})
+        self._send("hedge take-profit", sym, "buy", qty,
+                   {"takeProfitPrice": p(tp), "reduceOnly": True, "triggerSignal": "mark"})
 
     def qty(self, sym: str, q: float) -> float:
         return float(self.ex.amount_to_precision(sym, q))
@@ -187,23 +204,22 @@ class FuturesBroker:
         return float(self.ex.price_to_precision(sym, x))
 
     def market_buy(self, sym: str, qty: float, cid: str) -> dict:
-        return self.ex.create_order(sym, "market", "buy", qty, None, {"clientOrderId": cid})
+        return self._send("entry", sym, "buy", qty, {"clientOrderId": cid})
 
     def market_sell(self, sym: str, qty: float, cid: str) -> dict:
         """Open (or add to) a SHORT at market."""
-        return self.ex.create_order(sym, "market", "sell", qty, None, {"clientOrderId": cid})
+        return self._send("entry", sym, "sell", qty, {"clientOrderId": cid})
 
     def market_close(self, sym: str, qty: float, cid: str, side: int = 1) -> dict:
         """Close a long (sell) or a short (buy), reduce-only: can never open the opposite position."""
-        return self.ex.create_order(sym, "market", "sell" if side > 0 else "buy", qty, None,
-                                    {"reduceOnly": True, "clientOrderId": cid})
+        return self._send("close", sym, "sell" if side > 0 else "buy", qty, {"reduceOnly": True, "clientOrderId": cid})
 
     def place_stop(self, sym: str, qty: float, stop: float, cid: str, side: int = 1) -> dict:
         """Reduce-only stop-loss resting on Kraken, triggered by the MARK price (not the last trade). A long's stop
         sells below the price; a short's stop buys above it."""
-        return self.ex.create_order(sym, "market", "sell" if side > 0 else "buy", qty, None,
-                                    {"stopLossPrice": self.price(sym, stop), "reduceOnly": True,
-                                     "triggerSignal": "mark", "clientOrderId": cid})
+        return self._send("stop", sym, "sell" if side > 0 else "buy", qty,
+                          {"stopLossPrice": self.price(sym, stop), "reduceOnly": True, "triggerSignal": "mark",
+                           "clientOrderId": cid})
 
     def cancel(self, order_id: str, sym: str) -> None:
         try:
