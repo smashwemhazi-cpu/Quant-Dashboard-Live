@@ -934,12 +934,13 @@ def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_0
 
 
 class FakeFut:
-    def __init__(self, equity=1000.0, breakout=True, schedules=None, foreign_pos=False, fail_stop=0, down=False):
+    def __init__(self, equity=1000.0, breakout=True, schedules=None, foreign_pos=False, fail_stop=0, down=False,
+                 silent_reject=0):
         self.h4, self.d1 = _bo_data(breakout, down=down)
         self.eq, self.calls, self.orders, self.pos = equity, [], {}, {}
         self.schedules = [{"name": "MTF Linear Rebate Fees", "tiers": [{"makerFee": 0.02, "takerFee": 0.05}]}] \
             if schedules is None else schedules
-        self.fail_stop, self.n = fail_stop, 0
+        self.fail_stop, self.n, self.silent_reject = fail_stop, 0, silent_reject
         if foreign_pos:
             self.pos["ETH/USD:USD"] = {"side": "long", "contracts": 1.0, "entryPrice": 300.0}
 
@@ -973,6 +974,8 @@ class FakeFut:
         self.calls.append(("stop", sym, q, stop, cid, side))
         if self.fail_stop > 0:
             self.fail_stop -= 1; raise RuntimeError("stop rejected")
+        if self.silent_reject > 0:                          # what ccxt returns for e.g. sendStatus "tooManyOrders"
+            self.silent_reject -= 1; return {"id": None, "status": "tooManyOrders"}
         self.n += 1; oid = f"S{self.n}"
         self.orders[oid] = {"id": oid, "sym": sym, "open": True, "clientOrderId": cid, "stop": stop}
         return {"id": oid}
@@ -1073,6 +1076,85 @@ def test_breakout_frees_slot_when_stop_filled_and_closes_if_stop_cannot_be_place
                           b2, execute=True).run_once()
     assert [c[0] for c in b2.calls] == ["buy", "stop", "stop", "stop", "close"]
     assert "CLOSED" in r["coins"]["BTC"]["status"] and b2.positions() == {}
+
+
+def test_breakout_never_stores_a_silently_rejected_stop_and_keeps_the_old_one(tmp_path):
+    # Entry: every stop silently refused -> the position is closed, not recorded as protected by a stop id "None".
+    b = FakeFut(silent_reject=3)
+    r = bo.BreakoutEngine(_bocfg(tmp_path, breakout_coins=("BTC",)), b, execute=True).run_once()
+    assert [c[0] for c in b.calls] == ["buy", "stop", "stop", "stop", "close"]
+    assert "CLOSED" in r["coins"]["BTC"]["status"] and b.positions() == {}
+    # Trail: the new stop is silently refused -> the working old stop must NOT be cancelled.
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_state_file=str(tmp_path / "t.json"))
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    old_id = json.load(open(tmp_path / "t.json"))["positions"]["BTC"]["stop_id"]
+    last = b.h4[-1]
+    for k in range(1, 4):
+        c = last[4] + 4 * k
+        b.h4.append([last[0] + k * bo.H4_MS, c - 1, c + 0.5, c - 1.5, c, 150.0])
+    b.calls.clear()
+    b.silent_reject = 3
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "cancel" not in [c[0] for c in b.calls], b.calls
+    assert b.order_open(old_id, "BTC/USD:USD") and "WARNING" in r["coins"]["BTC"]["status"]
+    assert json.load(open(tmp_path / "t.json"))["positions"]["BTC"]["stop_id"] == old_id
+
+
+# A real Kraken Futures instrument (PF_XBTUSD from /derivatives/api/v3/instruments, trimmed). The tests below run
+# ccxt's own krakenfutures code offline: only the HTTP call is replaced, so they check the exact request sent.
+_PF_XBTUSD = {"symbol": "PF_XBTUSD", "type": "flexible_futures", "tickSize": 1, "contractSize": 1, "tradeable": True,
+              "impactMidSize": 0.17, "maxPositionSize": 1600.0, "openingDate": "2022-03-22T13:15:36Z",
+              "fundingRateCoefficient": 8, "maxRelativeFundingRate": 0.005, "contractValueTradePrecision": 4,
+              "postOnly": False, "suspended": False, "base": "BTC", "quote": "USD", "pair": "BTC:USD"}
+
+
+def _real_futures_broker(send_status):
+    ccxt = pytest.importorskip("ccxt")
+    from urllib.parse import parse_qs
+    from bots.kraken.krakenbot.hedge import FuturesBroker
+    b = object.__new__(FuturesBroker)
+    b.ccxt, b.cfg = ccxt, Config()
+    b.ex = ccxt.krakenfutures({"apiKey": "test", "secret": "c2VjcmV0"})
+    b.ex.publicGetInstruments = lambda params={}: {"result": "success", "instruments": [_PF_XBTUSD]}
+    b.ex.load_markets()
+    sent = []
+
+    def fake_fetch(url, method="GET", headers=None, body=None):
+        sent.append({k: v[0] for k, v in parse_qs(url.split("?", 1)[1]).items()})
+        resp = {"result": "success", "serverTime": "2026-12-18T10:00:00Z",
+                "sendStatus": {"status": send_status, "receivedTime": "2026-12-18T10:00:00Z",
+                               **({"order_id": "oid-1"} if send_status in ("placed", "filled") else {})}}
+        b.ex.handle_errors(200, "OK", url, method, {}, json.dumps(resp), resp, headers, body)
+        return resp
+    b.ex.fetch = fake_fetch
+    return b, sent
+
+
+def test_futures_broker_sends_reduce_only_mark_triggered_stops_on_the_right_side():
+    b, sent = _real_futures_broker("placed")
+    sym = "BTC/USD:USD"
+    assert b.place_stop(sym, 0.01, 61234.4, "kbo-BTC-L-1-s0", side=1)["id"] == "oid-1"
+    b.place_stop(sym, 0.01, 70000.6, "kbo-BTC-S-1-s0", side=-1)
+    b.market_close(sym, 0.01, "kbo-BTC-L-1-x", side=1)
+    b.market_sell(sym, 0.01, "kbo-BTC-S-2")
+    assert sent[0] == {"symbol": "PF_XBTUSD", "side": "sell", "size": "0.01", "cliOrdId": "kbo-BTC-L-1-s0",
+                       "triggerSignal": "mark", "stopPrice": "61234", "reduceOnly": "true", "orderType": "stp"}
+    assert sent[1]["side"] == "buy" and sent[1]["orderType"] == "stp" and sent[1]["reduceOnly"] == "true"
+    assert sent[1]["triggerSignal"] == "mark"
+    assert sent[2] == {"symbol": "PF_XBTUSD", "side": "sell", "size": "0.01", "cliOrdId": "kbo-BTC-L-1-x",
+                       "reduceOnly": "true", "orderType": "mkt"}
+    assert sent[3]["side"] == "sell" and "reduceOnly" not in sent[3]
+
+
+@pytest.mark.parametrize("status", ["tooManyOrders", "wouldCauseLiquidation", "marketIsCancelOnly",
+                                    "clientOrderIdInvalid", "cancelled", "insufficientAvailableFunds"])
+def test_futures_broker_raises_when_kraken_refuses_an_order_with_http_200(status):
+    from bots.kraken.krakenbot.hedge import OrderRejected
+    b, _ = _real_futures_broker(status)
+    with pytest.raises(Exception) as e:
+        b.place_stop("BTC/USD:USD", 0.01, 60000, "kbo-x", side=1)
+    assert isinstance(e.value, OrderRejected) or type(e.value).__module__.startswith("ccxt")
 
 
 def test_breakout_drawdown_halt_closes_and_is_sticky(tmp_path):
