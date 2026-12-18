@@ -1312,10 +1312,10 @@ def test_auto_deposit_hands_new_eur_to_the_spot_engines_with_a_cap(tmp_path):
     assert auto_deposit(cfg, {"EUR": {"free": 160.0}}, True)["status"] == "nothing new"      # 10 EUR: rounding noise
     r = auto_deposit(cfg, {"EUR": {"free": 300.0}}, execute=False)                          # plan: writes nothing
     assert r["status"] == "plan" and State.load(cfg.state_file, cfg, None).cash == 100.0
-    r = auto_deposit(cfg, {"EUR": {"free": 300.0}}, execute=True)                           # 150 new: 57/43
+    r = auto_deposit(cfg, {"EUR": {"free": 300.0}}, execute=True)                           # 150 new: 62.5/37.5
     m, h = State.load(cfg.state_file, cfg, None), State.load(cfg.harvest_state_file, cfg, None)
-    assert m.cash == pytest.approx(100 + 85.5) and h.cash == pytest.approx(50 + 64.5)
-    assert m.deposits[-1]["amount"] == 85.5 and h.deposits[-1]["amount"] == 64.5
+    assert m.cash == pytest.approx(100 + 93.75) and h.cash == pytest.approx(50 + 56.25)
+    assert m.deposits[-1]["amount"] == 93.75 and h.deposits[-1]["amount"] == 56.25
     assert auto_deposit(cfg, {"EUR": {"free": 300.0}}, True)["status"] == "nothing new"      # already allocated
     r = auto_deposit(cfg, {"EUR": {"free": 1300.0}}, True)                                  # 1,000 new: cap 300
     assert sum(x["added"] and 1 for x in r["allocated"].values()) == 2 and r["left_unassigned"] == pytest.approx(700)

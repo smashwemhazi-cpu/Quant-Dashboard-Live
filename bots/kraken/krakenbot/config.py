@@ -119,7 +119,7 @@ class Config:
 
     # --- monthly money: new free EUR on Kraken is handed to the spot engines by the daily `live` run --------
     auto_deposit: bool = False                    # opt-in: run_daily.bat turns it on
-    auto_deposit_momentum_share: float = 0.57     # the rest goes to harvest (40/30 of the 40/30/30 plan)
+    auto_deposit_momentum_share: float = 0.625    # the rest goes to harvest (50/30 of the 50/30/20 plan, REVIEW 1m)
     auto_deposit_min: float = 20.0                # ignore smaller differences (fee rounding, dust)
     auto_deposit_max: float = 300.0               # never sweep more than this per run: a big deposit meant for
                                                   # something else stays yours (raise it, or use `deposit`)

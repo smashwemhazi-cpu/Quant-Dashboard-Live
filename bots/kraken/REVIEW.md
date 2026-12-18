@@ -453,6 +453,37 @@ Three gaps between the projection and the code, all fixed with tests (mutation-c
 The EUR 3,160 target is below the EUR 3,380 deposited by then, so reaching it is mostly the deposits; the profit
 column is what trading adds.
 
+## 1m. Independent checks with QuanterLab and TradingCalc, and the engine weights (Dec 18)
+
+**QuanterLab: the 200-day line on years it never saw** (ready test, rule fixed in advance, forward test Dec 2023 -
+Dec 2026, on QuanterLab's own data rather than Kraken's):
+- Gold (GLD): +107% against +81% for holding, Sharpe 1.3, worst drop -22%. Only 2 trades, a small sample.
+- Bitcoin (IBIT, the spot-bitcoin ETF): +26% against -2% for holding, worst drop -30%, 4 trades. (`BTC-USD`
+  returned no data; the ETF stands in.)
+
+Both support the 200-day bear guard on data the bot never trained on.
+
+**TradingCalc on the engines' weekly returns** (Feb 2024 - Dec 2026, 149 weeks):
+- Mix 40/30/30: Sharpe 0.99, 0.89 after the Lo autocorrelation correction; probabilistic Sharpe ratio 96% (the
+  probability the true Sharpe is above 0). The portfolio's edge is very likely real.
+- Breakout sleeve, deflated Sharpe ratio against the 22 variants tried in §1g/§1i/§1j: **0.60**. Its edge is not
+  proven once selection over 22 tries is counted, so it should not get more money than it has.
+- Risk parity (equal risk from each engine): momentum 21% / harvest 29% / breakout 50%. That puts the most money on
+  the least-proven engine, because it is the calmest.
+
+**Weights, mock model** (separate pots, no deposits, 10,000 paths per case):
+
+| Weights | 1-yr median | 3-yr median | P(double in 3 yrs) | Median worst DD (3 yrs) |
+|---|---|---|---|---|
+| 40/30/30 | EUR 1,785 | EUR 2,326 | 20% | -20.4% |
+| Risk parity 21/29/50 | EUR 1,750 | EUR 2,192 | 12% | -16.7% |
+| **50/30/20** | **EUR 1,805** | **EUR 2,390** | **24%** | -22.5% |
+| 34/33/33 | EUR 1,776 | EUR 2,294 | 18% | -19.4% |
+
+50/30/20 has the highest median in every scenario: history, breakout edge halved, all edges halved, and the bear
+year. **It is the plan now.** Rebuild with `--harvest-share 0.375` (30 of the 80 in spot), set
+`KRAKENBOT_BREAKOUT_CAPITAL_USD` to about 20% of the account, and auto-deposit splits 62.5/37.5.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**

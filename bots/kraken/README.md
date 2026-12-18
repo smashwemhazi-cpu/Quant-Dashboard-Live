@@ -166,8 +166,8 @@ should be able to, pull money from your bank.
 
 **Optional.** The bot does not need deposits: every engine sizes from its own equity, so profits are reinvested
 automatically. If you do add money, **with `KRAKENBOT_AUTO_DEPOSIT=true`** at the next daily run it sees
-new free EUR, meaning free EUR minus what its ledgers already hold, and hands it to the spot engines: 57% momentum,
-43% harvest.
+new free EUR, meaning free EUR minus what its ledgers already hold, and hands it to the spot engines: 62.5% momentum,
+37.5% harvest (the 50/30 of the 50/30/20 plan).
 - **Ignored:** differences under EUR 20 (fee rounding).
 - **Capped:** at most EUR 300 per run, so a large deposit meant for something else is never swept in.
 - **Invested promptly:** harvest invests new money at its next run, even when its normal 10-point band would not
