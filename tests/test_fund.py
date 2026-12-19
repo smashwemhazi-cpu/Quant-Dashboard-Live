@@ -183,3 +183,11 @@ def test_roster_session_overlap_is_dst_aware():
     a = BotSpec("A", "breakout", ["EURUSD"], "08:00-09:00", "1", tz="Europe/London")
     b = BotSpec("B", "range", ["EURUSD"], "04:00-05:00", "2", tz="America/New_York")
     assert any("overlapping" in i.message for i in validate_roster([a, b]))
+
+
+def test_roster_checks_only_running_bots_and_rejects_unknown_stage():
+    a = BotSpec("A", "breakout", ["NAS100"], "09:30-11:00", "ACC1", tz="America/New_York")
+    b = BotSpec("B", "breakout", ["NAS100"], "09:30-11:00", "ACC1", tz="America/New_York", stage="stopped")
+    assert validate_roster([a, b]) == []
+    c = BotSpec("C", "trend", ["GER40"], "09:00-10:00", "ACC3", tz="Europe/Berlin", stage="maybe")
+    assert any("unknown stage" in i.message for i in validate_roster([c]))

@@ -162,3 +162,25 @@ def test_ctrader_preset_files_match_engine():
     script = Path(__file__).resolve().parent.parent / "bots" / "ctrader" / "make_presets.py"
     r = subprocess.run([sys.executable, str(script), "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_firm_state_refuses_stale_or_exhausted_calendar(tmp_path):
+    import os
+    from fund.news_gate import NewsEvent
+
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+    future = [NewsEvent(now + timedelta(days=2), "CPI", "high", "USD")]
+    past = [NewsEvent(now - timedelta(days=2), "CPI", "high", "USD")]
+    assert firm_state.calendar_problem(future, now - timedelta(hours=1), now) is None
+    assert "old" in firm_state.calendar_problem(future, now - timedelta(days=8), now)
+    assert "no event after now" in firm_state.calendar_problem(past, now - timedelta(hours=1), now)
+    assert "no event after now" in firm_state.calendar_problem([], now - timedelta(hours=1), now)
+
+    # main() leaves the previous file untouched (so it goes stale) when the calendar is exhausted
+    cal = tmp_path / "cal.csv"
+    cal.write_text("time_utc,title,impact,currency\n2020-01-10T13:30:00Z,NFP,high,USD\n")
+    out = tmp_path / "firm_state.json"
+    out.write_text("{}")
+    os.utime(out, (0, 0))
+    assert firm_state.main(["--calendar", str(cal), "--out", str(out)]) == 1
+    assert out.read_text() == "{}"

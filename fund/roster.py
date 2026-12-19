@@ -18,6 +18,10 @@ from zoneinfo import ZoneInfo
 from fund.independence import factors_for
 
 ARCHETYPES = {"range", "breakout", "trend", "scalp", "index_reversion"}
+# live: real money · demo/paper: running without real money · hold: built, not to be run now ·
+# planned: next step once its condition is met · proposed: idea, not built or tested · stopped: tested, failed.
+STAGES = {"live", "demo", "paper", "hold", "planned", "proposed", "stopped"}
+ACTIVE_STAGES = {"live", "demo", "paper"}
 
 
 def _parse_window(s: str) -> tuple[time, time]:
@@ -58,6 +62,7 @@ class BotSpec:
     risk_pct: float = 0.5            # base risk per trade, % of that account's equity
     notes: str = ""
     factors: set[str] = field(default_factory=set)
+    stage: str = "demo"              # see STAGES; only ACTIVE_STAGES bots are checked against each other
 
     def __post_init__(self):
         if not self.factors:
@@ -73,6 +78,11 @@ class RosterIssue:
 def validate_roster(bots: list[BotSpec], max_bots_per_factor: int = 3,
                     max_risk_pct: float = 2.0) -> list[RosterIssue]:
     issues: list[RosterIssue] = []
+    for b in bots:
+        if b.stage not in STAGES:
+            issues.append(RosterIssue("error", f"{b.bot_id}: unknown stage '{b.stage}'"))
+    # Only bots that actually run can collide; planned, proposed and stopped ones are kept for the record.
+    bots = [b for b in bots if b.stage in ACTIVE_STAGES]
     seen_ids, seen_accounts = set(), {}
     for b in bots:
         if b.bot_id in seen_ids:

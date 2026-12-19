@@ -52,7 +52,7 @@ namespace cAlgo.Robots
     public class IndexPullbackBot : Robot
     {
         // Printed as the first log line, so a log always shows which version of this file was built and run.
-        private const string CodeVersion = "2026-12-16 (firm state off by default)";
+        private const string CodeVersion = "2026-12-19 (news source required live)";
 
         // Each market: symbol aliases (first one the broker has is used) | time zone | cash open-close [| news currencies]
         private const string DefaultMarkets =
@@ -160,6 +160,12 @@ namespace cAlgo.Robots
         [Parameter("Global News Currencies", DefaultValue = "USD", Group = "Firm")]
         public string GlobalNewsCurrencies { get; set; }
 
+        // The fund's rule: no entry from 15 min before to 2 hours after a high-impact release. Live, an entry
+        // is refused unless a news source is active: Use Firm State, or at least one Manual Blackout that has
+        // not yet passed (so a forgotten, out-of-date list does not count). Backtests are not affected.
+        [Parameter("Require News Source (live)", DefaultValue = true, Group = "Firm")]
+        public bool RequireNewsSource { get; set; }
+
         [Parameter("Manual Blackouts UTC (yyyy-MM-dd HH:mm;...)", DefaultValue = "", Group = "Firm")]
         public string ManualBlackoutsUtc { get; set; }
 
@@ -260,6 +266,10 @@ namespace cAlgo.Robots
                 _markets.Count, RsiPeriod, RsiEntryBelow, MomentumSessions, ExitMode, MaxHoldSessions, StopAtr, AtrPeriod,
                 RiskPercent, MaxRiskPercent, MaxOpenPositions, MaxOpenRiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off");
             PrintSizingTable();
+            if (!IsBacktesting && !HasNewsSource(Server.Time))
+                Print(RequireNewsSource
+                    ? "NEWS: no news source is active, so live entries are refused until you add this week's high-impact release times to Manual Blackouts UTC or turn on Use Firm State."
+                    : "WARNING: no news source and Require News Source is off: the 2-hours-after-release rule is NOT enforced.");
             // Each market is evaluated on ITS OWN 15-minute bar event (the bar that opens at the cash close
             // completes the session), and orders are sent from that event. No timer: a market order sent
             // from a timer handler was aborted by timeout in a cTrader 5.10 multi-symbol backtest.
@@ -590,6 +600,8 @@ namespace cAlgo.Robots
             if (MyOpenCount() >= MaxOpenPositions) return "max open positions";
             var bo = BlackoutReason(Server.Time, m);
             if (bo != null) return "news " + bo;
+            if (RequireNewsSource && !IsBacktesting && !HasNewsSource(Server.Time))
+                return "nonews (no news source: add this week's high-impact release times to Manual Blackouts UTC, or turn on Use Firm State)";
             if (UseFirmState && !IsBacktesting)
             {
                 LoadFirmState(Server.Time);
@@ -789,6 +801,15 @@ namespace cAlgo.Robots
                     return string.Format("{0} until {1:HH:mm} UTC", b.Title, b.EndUtc);
             }
             return null;
+        }
+
+        // A news source is active when the firm state is on, or when the manual list still has an event
+        // whose blackout has not ended.
+        private bool HasNewsSource(DateTime nowUtc)
+        {
+            if (UseFirmState) return true;
+            var after = TimeSpan.FromMinutes(BlackoutAfterMinutes);
+            return _manualEvents.Any(e => e + after > nowUtc);
         }
 
         private double FirmMultiplier()

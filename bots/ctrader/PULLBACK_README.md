@@ -15,7 +15,7 @@ Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.m
 
 The very first log line names the code version, for example:
 
-    IndexPullbackBot code version 2026-12-16 (firm state off by default)
+    IndexPullbackBot code version 2026-12-19 (news source required live)
 
 If that line is missing, or shows an older version, cTrader ran an older copy of the code.
 cTrader runs the code that was in its editor at the last **Build**, not the newest file on disk.
@@ -118,3 +118,12 @@ file in live trading only. A missing or stale file blocks new entries, never exi
   not cash-close.
 - **Exchange calendar:** holidays and early closes are not encoded. A session that completes more
   than `Evaluation Window` minutes before the bot sees it is logged as `late` and skipped.
+
+## News rule (live)
+
+`Require News Source` is on by default. Live (not in backtests), entries are refused until a news source is active:
+- `Manual Blackouts UTC` holds at least one release time whose 2-hour window has not passed yet. Paste the week's
+  high-impact times each Sunday, for example `2026-12-23 13:30;2026-12-24 15:00`.
+- Or `Use Firm State` is on and the scheduled `fund.firm_state` job writes `C:\Fund\firm_state.json`.
+
+The log says `nonews` when an entry was refused for this reason. Set it to No only on a demo, knowing the rule is off.

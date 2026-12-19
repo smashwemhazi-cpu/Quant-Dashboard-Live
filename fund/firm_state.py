@@ -18,6 +18,11 @@ evidence supports one. Whatever the policy says, a multiplier is never above 1.
 
 Run it on a schedule (e.g. every hour on the VPS). The write is atomic, so a cBot never reads
 a half-written file.
+
+The calendar must be current: if the CSV file is older than --max-calendar-age-hours (168) or
+has no event after now, nothing is written and the exit code is 1. The old file then goes
+stale and the cBots stop opening trades, instead of trading through news on a fresh-looking
+file with no blackouts.
 """
 from __future__ import annotations
 
@@ -56,6 +61,18 @@ def blackout_windows(events: list[NewsEvent], now: datetime, horizon_days: int =
                     "title": ev.title, "currencies": [ev.currency] if ev.currency else [],
                     "symbols": [ev.symbol] if ev.symbol else []})
     return out
+
+
+def calendar_problem(events: list[NewsEvent], file_mtime_utc: datetime, now: datetime,
+                     max_age_hours: float = 168.0) -> str | None:
+    """Why the calendar can't be trusted, or None. A calendar must be recently refreshed and
+    must still cover the future (its last event is after now)."""
+    age_h = (now - file_mtime_utc).total_seconds() / 3600
+    if age_h > max_age_hours:
+        return f"calendar file is {age_h:.0f} h old (max {max_age_hours:.0f} h): refresh it"
+    if not events or max(e.time_utc for e in events) <= now:
+        return "calendar has no event after now: load the coming week's releases"
+    return None
 
 
 def build(events: list[NewsEvent], vix_df: pd.DataFrame | None, now: datetime,
@@ -102,9 +119,15 @@ def main(argv=None) -> int:
     ap.add_argument("--vix", help="CSV of daily VIX closes (date,vix,vix3m)")
     ap.add_argument("--fetch-vix", action="store_true", help="download VIX with yfinance")
     ap.add_argument("--policy", help="JSON {regime: {archetype: multiplier}}")
+    ap.add_argument("--max-calendar-age-hours", type=float, default=168.0)
     a = ap.parse_args(argv)
     try:
         events = load_events_csv(a.calendar)
+        now = datetime.now(timezone.utc)
+        mtime = datetime.fromtimestamp(os.path.getmtime(a.calendar), timezone.utc)
+        problem = calendar_problem(events, mtime, now, a.max_calendar_age_hours)
+        if problem:
+            raise RuntimeError(problem)
         vix_df = None
         if a.vix:
             from fund.research.run import load_vix_csv
@@ -113,7 +136,9 @@ def main(argv=None) -> int:
             from fund.research.run import fetch_vix
             vix_df = fetch_vix(pd.Timestamp.now() - pd.Timedelta(days=30))
         policy = json.loads(Path(a.policy).read_text()) if a.policy else None
-        state = build(events, vix_df, datetime.now(timezone.utc), policy)
+        state = build(events, vix_df, now, policy)
+        state["calendar"] = {"file_mtime_utc": mtime.strftime("%Y-%m-%dT%H:%M:%SZ"), "events": len(events),
+                             "last_event_utc": max(e.time_utc for e in events).strftime("%Y-%m-%dT%H:%M:%SZ")}
         write_atomic(state, a.out)
     except Exception as e:
         # Leave the old file in place: the cBots' staleness check then stops new entries in time.
