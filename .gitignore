@@ -5,3 +5,5 @@ __pycache__/
 /vertex1-update.*
 dist/
 fund_data/
+krakenbot_*state.json*
+krakenbot*.log
