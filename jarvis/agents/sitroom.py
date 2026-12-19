@@ -53,6 +53,7 @@ ORDERS: list[tuple[str, str, str, float]] = [
     ("day", "Open your day with the morning message", "morning", 26.0),
     ("day", "Close your day with the evening message", "evening", 26.0),
     ("trading", "Read your trading account every few minutes while markets are open", "ctrader_positions", 1.0),
+    ("trading", "Run the krakenbot paper bot once a day", "krakenbot_paper", 26.0),
     ("compliance", "Load the back-office reports", "backoffice_ingest", 1.0),
     ("compliance", "Refresh the sanctions lists daily", "sanctions_lists", 26.0),
     ("desk", "Send the daily wrap", "daily_wrap", 26.0),

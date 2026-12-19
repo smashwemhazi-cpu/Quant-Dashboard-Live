@@ -5,6 +5,7 @@ uvicorn==0.54.0
 pydantic==2.13.5
 aiohttp==3.14.5
 requests==2.34.2
+ccxt==4.5.92            # krakenbot (bots/kraken): the version its REVIEW.md was checked against
 pandas==3.0.5
 numpy==2.5.3
 plotly==7.1.0
