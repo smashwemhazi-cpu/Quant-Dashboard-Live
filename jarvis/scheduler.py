@@ -354,6 +354,27 @@ def job_pad_pack() -> None:
         notify("pad_pack", r.get("delivery"))
 
 
+def job_krakenbot_paper() -> None:
+    """krakenbot on simulated fills with live Kraken prices, once a day after 00:05 UTC, weekends included
+    (fund/ops.py). FUND_KRAKEN_PAPER=0 turns it off."""
+    if os.getenv("FUND_KRAKEN_PAPER", "1") == "0":
+        return
+    from fund import ops
+
+    r = ops.run_paper()
+    if "skipped" not in r:
+        notify("krakenbot_paper", r)
+
+
+def job_fund_review() -> None:
+    """The monthly fund review (cTrader journal + krakenbot ledgers + pass marks) on Telegram, on FUND_REVIEW_DAY."""
+    from fund import ops
+
+    r = ops.monthly_review()
+    if "skipped" not in r:
+        notify("fund_review", r.get("delivery"))
+
+
 def job_morning() -> None:
     notify("morning", agents()["rhythm"].morning(send=True).get("delivery"))
 
@@ -439,6 +460,9 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("weekly_pack", 60 * 24, int(os.getenv("JARVIS_PACK_UTC_HOUR", "5")), job_weekly_pack),  # PDF on DONNA_PACK_WEEKDAY
     ("weekly_picture", 60 * 24, int(os.getenv("JARVIS_WEEKLY_UTC_HOUR", "13")), job_weekly_picture),  # Fridays
     ("pad_pack", 60 * 24, int(os.getenv("JARVIS_PACK_UTC_HOUR", "5")), job_pad_pack),  # PDF on DONNA_PAD_PACK_DAY
+    # the fund: no fixed hour, so they also run at weekends (crypto never closes); each job decides when it is due
+    ("krakenbot_paper", 15, None, job_krakenbot_paper),                                    # daily after 00:05 UTC
+    ("fund_review", 60, None, job_fund_review),                                            # monthly, FUND_REVIEW_DAY
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals
     ("selfcare", 60 * 24, int(os.getenv("DONNA_SELFCARE_UTC_HOUR", "3")), job_selfcare),   # tidy, retune, heal

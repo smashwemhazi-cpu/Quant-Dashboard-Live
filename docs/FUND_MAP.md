@@ -57,13 +57,15 @@ Every arrow drawn solid exists in code today. Dotted arrows are optional or stil
 | When | What | Where it runs | Automated today? |
 |---|---|---|---|
 | Every 15 min, at each market's cash close | IndexPullbackBot checks entries and exits: Sydney 05:00–06:00, Japan 06:30, Hong Kong 08:00, Europe 16:30, US 21:00 (winter times) | Inside cTrader, on a PC or VPS that stays on | **Yes**, while cTrader runs |
-| Daily 00:05 | `krakenbot live`: momentum rebalances on Mondays, harvest on drift, both check stops | Any always-on machine (cron or Task Scheduler) | **No.** The README has a cron line; nothing installs it |
+| Daily after 00:05, weekends too | `krakenbot paper`: simulated fills on live Kraken prices, no keys. Ledgers in `/var/lib/vertex1/krakenbot_paper` | Vertex 1 server (JARVIS job `krakenbot_paper`, `fund/ops.py`) | **Yes**, once PR #98 is merged. `FUND_KRAKEN_PAPER=0` turns it off |
+| Daily 00:05 (later) | `krakenbot live`: momentum rebalances on Mondays, harvest on drift, both check stops | Any always-on machine with the keys | **No, on purpose.** Live starts only after the paper weeks and `rebuild --validate` |
 | Hourly | `python -m fund.firm_state` writes news blackouts and the VIX regime for the cBots | The same Windows machine as cTrader (`C:\Fund\firm_state.json`) | **No.** Needs Task Scheduler and a calendar CSV each week |
 | Weekly (Sunday) | Export the coming week's high-impact releases to the calendar CSV | You | **No.** No free calendar feed is wired in |
 | Every 5 min (`DONNA_CTRADER_POLL_MINUTES`) | JARVIS reads cTrader positions (read-only token) into the journal; DONNA alerts on Telegram | Vertex 1 server (systemd) | **Yes**, once the cTrader token is set |
 | Every 30 min | The Vertex 1 update timer installs `main` once its tests pass | Vertex 1 server | **Yes**, but only for code merged to `main` |
 | 01:30 | Database backup | Vertex 1 server | **Yes** |
-| Monthly | Compare live trades with the research (mean R, fills, swap) | You + this repo's scripts | **No** |
+| Monthly, 1st at 07:00 UTC | Fund review on Telegram: last 31 days of cTrader trades, krakenbot ledgers, the roster, the pass marks | Vertex 1 server (JARVIS job `fund_review`). Preview: `python -m fund.ops review` | **Yes**, once PR #98 is merged and the Telegram bot is set |
+| Monthly | Decide: keep, fix or stop each bot against its pass marks | You | No: the review gives you the numbers, the decision stays yours |
 
 ## 3. Gaps that stop the fund being hands-off, in order
 
@@ -71,17 +73,31 @@ Every arrow drawn solid exists in code today. Dotted arrows are optional or stil
    - The fund code (`fund/`, the cBots, the research) is only on this branch.
    - The Vertex 1 server installs from `main` only.
    - Graphify indexes `main` only on the free plan, so it can't map or check the fund code until the merge.
-2. **Schedule krakenbot.**
-   - One daily task: `python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log krakenbot.log`, run at 00:05 UTC with the keys in the environment.
-   - Run `paper` for 2–4 weeks first.
+2. **krakenbot: paper is scheduled; live is your step.**
+   - Done: the server runs `krakenbot paper` every day (see section 2) once PR #98 is merged.
+   - After 2–4 clean paper weeks: `rebuild --validate`, then one daily task on an always-on machine with the keys: `python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log krakenbot.log` at 00:05 UTC.
 3. **News source for the pullback bot.**
    - Live entries are now refused until there is one (`Require News Source`, on by default). Pick one:
      - **(a)** Each Sunday, paste the week's high-impact release times into `Manual Blackouts UTC`.
      - **(b)** Schedule `fund.firm_state` hourly with a calendar CSV and turn on `Use Firm State`. It refuses a calendar older than 7 days or one with no future events, so a forgotten export stops new trades instead of trading through news.
-4. **One combined view.**
-   - JARVIS sees cTrader but not krakenbot's ledgers.
-   - A small job that reads `python -m bots.kraken.krakenbot.run performance` into the journal would put both sleeves on one page.
-5. **Monthly review.** It is written down here, but nothing reminds you. A JARVIS scheduler job could post it to Telegram.
+4. **One combined view: done as a monthly message.**
+   - The `fund_review` job puts the cTrader journal and krakenbot's ledgers in one Telegram message each month.
+   - Not done: a live page that shows both. The review is enough until there is real money in both.
+
+## Venues: which hub trades what
+
+There is no single hub. Each asset goes where it is cheapest to hold at €1,000, and each bot has its own account.
+
+| Asset | Venue | Bot | Status |
+|---|---|---|---|
+| Stock indices (US500, GER40, JP225 and others) | cTrader CFD broker | IndexPullbackBot | Demo. The only tested edge on cTrader |
+| Crypto (BTC, ETH, SOL and others) | Kraken spot | krakenbot momentum | Paper. Spot: no financing, fractional coins |
+| Gold | Kraken spot (PAXG, tokenised gold) | krakenbot harvest | Paper. A gold CFD pays about 5%/yr financing; PAXG pays none |
+| Silver, oil | cTrader CFD | none | No tested edge. The commodity trend tests failed; nothing trades them |
+| Forex | cTrader CFD | none | No tested edge. The FX checks failed; nothing trades it |
+| Index micro futures | IBKR | IDX-PULLBACK-FUT | Planned, from about €25k |
+
+**Why Kraken and not cTrader for crypto and gold:** the trend sleeve holds positions for weeks. On a CFD that costs financing every night (the BTCUSD backtest showed €170–350 a year it did not charge). On Kraken spot the coins are owned outright, the fees are known, and the stops rest on the exchange.
 
 ## 4. Adopting it: the first three months
 
@@ -126,5 +142,5 @@ How the account grows:
 - **Graphify** (on `main`) confirmed:
   - The JARVIS scheduler only reads cTrader positions (`job_ctrader_positions`).
   - krakenbot is self-contained; its CLI drives every engine.
-  - Nothing in `main` schedules krakenbot or the firm state.
+  - When this map was first written, nothing in `main` scheduled krakenbot or the firm state. krakenbot paper and the monthly review are now JARVIS jobs (section 2); the firm state still is not.
 - **Tests:** 550 pass. All cBots build against cTrader.Automate 1.0.21.
