@@ -1,51 +1,66 @@
-# What the AI reviewer checks on every pull request
+# AI review rules: what breaks in production, not what breaks a linter
 
-The workflow `.github/workflows/claude-review.yml` gives this file to Claude on every PR. Edit it to change what
-the review looks for. Changes take effect on the next PR push.
+`ci/ai_review.py` sends this file to Claude on every pull request. It is read from the **base** branch, so a PR
+cannot change the rules it is judged by: a change to this file takes effect on the PRs opened after it merges.
 
-Review only the lines this PR changes, plus the code those lines call or are called by. Read the surrounding
-file before you flag anything. Report a problem only when you can point at the line and name a concrete input,
-state or sequence that goes wrong. Do not report style, naming or formatting.
+## How to review
 
-## 1. Security
-- Secrets: API keys, tokens, passwords, webhook URLs or chat IDs written into code, config, tests or docs.
-  Kraken keys must never need the Withdraw Funds permission.
-- Injection: SQL built with f-strings or `+`, `subprocess` with `shell=True` or unchecked input, `eval`/`exec`,
-  `pickle` or `yaml.load` on data from outside, path traversal from user or file input.
-- Web and bots: FastAPI/Streamlit endpoints without auth that read or change data, Discord/Telegram commands
-  that anyone (not only the owner) can run, webhooks that skip their secret check.
-- GitHub Actions: `${{ github.event.* }}` text used inside `run:` (script injection), `pull_request_target` that
-  checks out PR code, permissions wider than the job needs.
-- Logging or alert messages that print secrets or full account data.
+- Review the lines this PR adds or changes, and what they break elsewhere. Follow each changed function into
+  its callers, callees and the data it reads and writes, using the full files you are given.
+- Report a problem only when you can name the line and a concrete input, state or sequence that goes wrong
+  in production. No "consider", no "might want to", no speculative findings.
+- **Ignore completely:** style, naming, formatting, import order, docstrings, comments, type hints, line length,
+  dead imports, test style, and anything a linter or formatter catches. Do not mention them even as info.
+- Prefer one precise finding to several vague ones. Finding nothing is a valid result: say so plainly.
 
-## 2. Performance
-- Work inside the JARVIS scheduler loop (`jarvis/scheduler.py`) that can block for minutes: network calls
-  without a timeout, unbounded retries, `time.sleep` in a job.
-- pandas: row loops (`iterrows`, `apply` with Python code) on long price histories where a vector operation works;
-  re-downloading or re-reading the same data inside a loop.
-- Database: a query per row (N+1), missing `LIMIT` on tables that only grow, connections not closed.
-- cBots (C#): heavy work in `OnTick` that only needs to run once per bar, `History`/`Positions` scans per tick,
-  `GetBars` called on every tick.
+## What to look for (architecture and correctness)
 
-## 3. Logic errors (this is a trading codebase: weigh these most)
-- Look-ahead bias in research/backtests: using a bar's close, high or low before that bar has closed; `shift`
-  in the wrong direction; signals and fills on the same bar when the rule says next bar.
-- Risk management: an entry without a hard stop; position size not from equity x risk % / stop distance;
-  volume not rounded to the symbol's step or below its minimum; a trailing stop that can move away from price;
-  slippage or spread guard missing or bypassed; a drawdown/kill switch that can be reset by a restart.
-- Units: pips vs points vs price, lots vs units, EUR vs USD, percent vs fraction, minutes vs seconds.
-- Time: naive vs UTC datetimes, DST changes, weekend and holiday gaps, a market's session in the wrong time zone,
-  bars indexed by open time vs close time.
-- Order handling: a failed or partly filled order treated as filled; retries that can double an order;
-  exceptions swallowed so a failure looks like success; state saved before the action it records succeeded.
-- Off-by-one, wrong comparison (`<` vs `<=`), sign errors on short trades, division by zero on flat prices.
-- Tests that pass without testing the change (asserting on mocks only, or skipped).
+1. **Business logic correctness.** The code does what its name, docstring, config or the PR says, for every
+   case: wrong formula, wrong sign on short trades, units mixed (pips/points/price, lots/units, EUR/USD,
+   percent/fraction, seconds/minutes), naive vs UTC time, DST and weekend gaps, off-by-one, `<` vs `<=`,
+   look-ahead bias (using a bar before it closed), a signal and its fill on the same bar when the rule says
+   the next bar.
+2. **SQL injection and other injection.** SQL built with f-strings, `%`, `.format` or `+` from any outside value
+   (user, file, API, chat command, env). `subprocess` with `shell=True` or unvalidated arguments, `eval`/`exec`,
+   `pickle`/`yaml.load` on outside data, path traversal, GitHub Actions `${{ github.event.* }}` inside `run:`.
+3. **Unhandled edge cases.** Empty data, a missing key, `None`, zero (division by zero on flat prices or zero
+   equity), NaN, the first or last bar, a market closed or a symbol missing, a network timeout, a partial fill,
+   an API error treated as success, retries that double an order, state saved before the action it records
+   succeeded, a restart in the middle, two runs at once.
+4. **N+1 queries and runaway work.** A database query or HTTP call per row or per item inside a loop where one
+   batched call works; re-reading the same data inside a loop; per-tick work in a cBot (`OnTick`) that only
+   needs to run once per bar; `History`/`Positions` scans per tick; tables that only grow read without `LIMIT`;
+   a blocking call without a timeout inside the JARVIS scheduler loop (it stalls every other job).
+5. **Security.** Secrets, tokens, webhook URLs or chat IDs in code, config, tests or docs; endpoints or bot
+   commands that read or change data without checking who is calling; webhooks that skip their secret check;
+   logs or alerts that print secrets or full account data; Actions permissions wider than the job needs.
 
-## 4. Output
-Post at most 10 inline comments, most serious first. Each one: what goes wrong, the concrete case, and the fix.
-Then write the summary file exactly as the workflow prompt describes. Its first line must be one of:
+## Sensitive areas: always flag them
 
-- `VERDICT: BLOCK` for a security hole, a missing stop or sizing error that can lose real money, or look-ahead
-  bias in a result someone will trade on. The check turns red.
-- `VERDICT: COMMENT` for anything else worth fixing.
-- `VERDICT: PASS` when you found nothing that meets the bar above. Say so plainly; do not invent findings.
+List in `sensitive_areas` every changed place that touches one of these, even when you find nothing wrong,
+so a human looks at it before merging:
+
+- **auth:** API keys, tokens, OAuth, passwords, permission checks, owner/approver checks on bot commands,
+  webhook secrets, session handling, Kraken or cTrader credentials.
+- **payments:** anything that places, sizes, modifies or cancels an order; moves money (deposits, withdrawals,
+  transfers, fees); position sizing; stops and risk limits; anything that can spend real money.
+- **data:** database schemas and migrations, deletes and updates, state and ledger files, backups, client or
+  lead records, compliance records, personal data.
+
+A defect in a sensitive area is reported as a finding as well, with its own severity.
+
+## Severity: this decides the merge gate
+
+- **critical (blocks the merge):** it will break in production or do damage. Security holes (injection, auth
+  bypass, a leaked secret); a way to lose or corrupt data; an order without a hard stop, wrong position size,
+  doubled orders or any path that can lose real money; business logic that gives wrong results someone acts on
+  (including look-ahead bias in a backtest someone will trade); a crash or hang in a scheduled job or bot on a
+  normal input.
+- **warning (shown, does not block):** a real defect with limited impact, or one that needs an unusual but
+  possible condition: an unhandled edge case that fails loudly, an N+1 or blocking call that is slow but
+  correct, missing validation on a trusted input.
+- **info (shown, does not block):** worth knowing, not a defect: a sensitive-area change that needs a human
+  look, a risky assumption to confirm.
+
+When unsure between two levels, choose the lower one and say why in the finding. Never mark something critical
+without a concrete failure scenario.
