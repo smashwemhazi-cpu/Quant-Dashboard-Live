@@ -158,7 +158,15 @@ class FuturesBroker:
                    {"takeProfitPrice": p(tp), "reduceOnly": True, "triggerSignal": "mark"})
 
     def qty(self, sym: str, q: float) -> float:
-        return float(self.ex.amount_to_precision(sym, q))
+        """Size rounded down to the contract step; 0.0 when it is below one step. ccxt's amount_to_precision RAISES
+        InvalidOrder for 0 or anything under one step (e.g. < 0.0001 BTC, < 1 XRP/DOGE contract): callers treat 0 as
+        "do not trade", so a too-small size must never abort the whole run (or block buying back an excess short)."""
+        if not q or q <= 0 or not math.isfinite(q):
+            return 0.0
+        try:
+            return float(self.ex.amount_to_precision(sym, q))
+        except self.ccxt.InvalidOrder:
+            return 0.0
 
     # --- used by the breakout sleeve ---------------------------------------------------------------------
     def closed_ohlcv(self, sym: str, tf: str, n: int) -> list[list[float]]:
