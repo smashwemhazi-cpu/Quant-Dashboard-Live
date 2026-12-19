@@ -50,7 +50,8 @@ jobs:
       - name: Review
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The repo secret may be named ANTHROPIC_API_KEY or ANTHRIOICAPIDASHBOARD (the name it was created under).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTHRIOICAPIDASHBOARD }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_EFFORT: ${{ vars.AI_REVIEW_EFFORT }}
