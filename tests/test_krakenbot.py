@@ -1,6 +1,7 @@
 """Offline tests for bots/kraken/krakenbot (two-sleeve momentum on Kraken spot). No network, no keys."""
 import dataclasses as dc
 import json
+import os
 import time
 
 import numpy as np
@@ -1418,3 +1419,161 @@ def test_harvest_invests_new_money_at_the_next_run_even_inside_the_band(tmp_path
     assert all(x["invested"] for x in State.load(cfg.harvest_state_file, cfg, None).deposits)
     next_day(data)
     assert hv.HarvestEngine.load(cfg, broker, None, sleep=lambda s: None).run_once()["status"] == "hold"
+
+
+# =============================================================== command line: the safety switches (found with Graphify:
+# run._main / run._futures had no tests). No test here may reach Kraken: every broker is replaced by one that fails.
+@pytest.fixture
+def cli(tmp_path, monkeypatch):
+    from bots.kraken.krakenbot import broker as brk, engine as eng, harvest as hvm, hedge as hgm, portfolio as pf
+    from bots.kraken.krakenbot import run as runmod
+    monkeypatch.chdir(tmp_path)
+    for k in list(os.environ):
+        if k.startswith(("KRAKEN_", "KRAKENBOT_")):
+            monkeypatch.delenv(k)
+
+    class NoConnect:
+        def __init__(self, *a, **k):
+            raise AssertionError("this command must not connect to Kraken")
+    monkeypatch.setattr(brk, "KrakenBroker", NoConnect)
+    monkeypatch.setattr(hgm, "FuturesBroker", NoConnect)
+    return type("Cli", (), {"run": runmod, "brk": brk, "eng": eng, "hv": hvm, "hg": hgm, "pf": pf, "mp": monkeypatch,
+                            "NoConnect": NoConnect})
+
+
+def test_cli_never_trades_live_or_harvests_without_the_explicit_flag(cli):
+    assert cli.run._main(["live"]) == 2
+    assert cli.run._main(["harvest"]) == 2
+
+
+def test_cli_rebuild_refuses_an_account_already_managed_and_a_bad_share(cli):
+    cli.mp.setenv("KRAKEN_API_KEY", "k")
+    cli.mp.setenv("KRAKEN_API_SECRET", "s")
+    cli.mp.setattr(cli.brk, "KrakenBroker", lambda *a, **k: object())
+    cli.mp.setattr(cli.pf, "plan_rebuild", lambda b, c: {"adopt": []})
+    sent = []
+    cli.mp.setattr(cli.pf, "execute_rebuild", lambda *a, **k: sent.append(a) or {})
+    assert cli.run._main(["rebuild"]) == 0 and sent == []                       # no flag: plan only
+    with pytest.raises(SystemExit, match="--harvest-share"):
+        cli.run._main(["rebuild", "--i-understand-the-risk", "--harvest-share", "0.95"])
+    open("krakenbot_state.json", "w").write("{}")
+    with pytest.raises(SystemExit, match="already managed"):
+        cli.run._main(["rebuild", "--i-understand-the-risk"])
+    assert sent == []
+
+
+def test_cli_futures_commands_need_keys_to_act_and_only_plan_without_the_flag(cli, capsys):
+    for cmd in (["breakout"], ["hedge"], ["futures-fund", "--asset", "EUR", "--amount", "50"]):
+        with pytest.raises(SystemExit, match="KRAKEN_FUTURES_API_KEY"):
+            cli.run._main(cmd + ["--i-understand-the-risk"])
+    out = cli.run._main(["futures-fund", "--asset", "eur", "--amount", "50"])    # no flag: nothing moves
+    assert out == 0 and '"sent": false' in capsys.readouterr().out
+    cli.mp.setenv("KRAKEN_FUTURES_API_KEY", "k")
+    cli.mp.setenv("KRAKEN_FUTURES_API_SECRET", "s")
+    with pytest.raises(SystemExit, match="positive --amount"):                 # checked before any transfer
+        cli.run._main(["futures-fund", "--asset", "EUR", "--amount", "-5", "--i-understand-the-risk"])
+
+
+def test_cli_hedge_refuses_without_spot_keys_to_prove_the_coins_exist(cli):
+    cli.mp.setenv("KRAKEN_FUTURES_API_KEY", "k")
+    cli.mp.setenv("KRAKEN_FUTURES_API_SECRET", "s")
+    cli.mp.setattr(cli.hg, "FuturesBroker", lambda *a, **k: object())
+    with pytest.raises(SystemExit, match="spot keys"):
+        cli.run._main(["hedge", "--i-understand-the-risk"])
+
+
+def test_cli_live_run_keeps_harvest_going_when_momentum_crashes_and_exits_1(cli, capsys):
+    cli.mp.setenv("KRAKEN_API_KEY", "k")
+    cli.mp.setenv("KRAKEN_API_SECRET", "s")
+    cli.mp.setattr(cli.brk, "KrakenBroker", lambda *a, **k: object())
+    open("krakenbot_state.json", "w").write("{}")
+    open("krakenbot_harvest_state.json", "w").write("{}")
+    st = type("St", (), {"holdings": {}})()
+
+    class Mom:
+        def __init__(self, *a, **k): self.st = st
+        def run_once(self): raise RuntimeError("momentum blew up")
+
+    class Hv:
+        st = type("St", (), {"holdings": {}})()
+        reserved = {}
+        @classmethod
+        def load(cls, *a, **k): return cls()
+        def run_once(self): return {"status": "hold"}
+    cli.mp.setattr(cli.eng, "Engine", Mom)
+    cli.mp.setattr(cli.eng.State, "load", staticmethod(lambda *a, **k: st))
+    cli.mp.setattr(cli.hv, "HarvestEngine", Hv)
+    assert cli.run._main(["live", "--i-understand-the-risk"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["momentum"]["status"] == "FAILED" and out["harvest"]["status"] == "hold"
+
+
+# A real Kraken spot pair (XBTEUR from /0/public/AssetPairs, trimmed to what ccxt reads). ccxt's own kraken code runs
+# offline: only the HTTP call is replaced, so this checks the exact form fields Kraken receives.
+_XBTEUR = {"XXBTZEUR": {"altname": "XBTEUR", "wsname": "XBT/EUR", "aclass_base": "currency", "base": "XXBT",
+                        "aclass_quote": "currency", "quote": "ZEUR", "lot": "unit", "cost_decimals": 5,
+                        "pair_decimals": 1, "lot_decimals": 8, "lot_multiplier": 1, "leverage_buy": [],
+                        "leverage_sell": [], "fees": [[0, 0.4]], "fees_maker": [[0, 0.25]], "fee_volume_currency": "ZUSD",
+                        "margin_call": 80, "margin_stop": 40, "ordermin": "0.00005", "costmin": "0.5",
+                        "tick_size": "0.1", "status": "online"}}
+_ASSETS = {"XXBT": {"aclass": "currency", "altname": "XBT", "decimals": 10, "display_decimals": 5, "status": "enabled"},
+           "ZEUR": {"aclass": "currency", "altname": "EUR", "decimals": 4, "display_decimals": 2, "status": "enabled"}}
+
+
+@pytest.mark.parametrize("mode", ["live", "validate"])
+def test_spot_broker_sends_kraken_stop_loss_post_only_and_ioc_exactly(mode):
+    ccxt = pytest.importorskip("ccxt")
+    from urllib.parse import parse_qs
+    from bots.kraken.krakenbot.broker import KrakenBroker
+    b = object.__new__(KrakenBroker)
+    b.ccxt, b.cfg = ccxt, dc.replace(Config(), mode=mode)
+    b.ex = ccxt.kraken({"apiKey": "test", "secret": "c2VjcmV0"})
+    b.transient = (ccxt.NetworkError, ccxt.InvalidNonce)
+    b.permanent = (ccxt.AuthenticationError, ccxt.PermissionDenied, ccxt.InsufficientFunds, ccxt.InvalidOrder,
+                   ccxt.BadSymbol, ccxt.BadRequest)
+    b.ex.publicGetAssetPairs = lambda params={}: {"error": [], "result": _XBTEUR}
+    b.ex.publicGetAssets = lambda params={}: {"error": [], "result": _ASSETS}
+    b.ex.load_markets()
+    sent = []
+
+    def fake_fetch(url, method="GET", headers=None, body=None):
+        if "OpenOrders" in url or "ClosedOrders" in url:
+            return {"error": [], "result": {"open": {}, "closed": {}}}
+        sent.append({k: v[0] for k, v in parse_qs(body or "").items() if k != "nonce"})
+        return {"error": [], "result": {"descr": {"order": "sell 0.00100000 XBTEUR @ stop loss 60000.0"},
+                                        "txid": ["OABCDE-12345-FGHIJK"]}}
+    b.ex.fetch = fake_fetch
+    b.place_stop("BTC/EUR", 0.001, 60000.04, "kb-1")
+    b.place_limit("BTC/EUR", "buy", 0.001, 61000, True, "kb-2")
+    b.place_limit("BTC/EUR", "buy", 0.001, 61000, False, "kb-3")
+    v = {"validate": "true"} if mode == "validate" else {}
+    assert sent[0] == {"pair": "XXBTZEUR", "type": "sell", "ordertype": "stop-loss", "volume": "0.001",
+                       "cl_ord_id": "kb-1", "price": "60000", **v}
+    assert sent[1] == {"pair": "XXBTZEUR", "type": "buy", "ordertype": "limit", "volume": "0.001", "cl_ord_id": "kb-2",
+                       "price": "61000", "oflags": "post", **v}
+    assert sent[2]["timeinforce"] == "IOC" and "oflags" not in sent[2] and sent[2].get("validate") == v.get("validate")
+
+
+def test_futures_qty_below_one_contract_step_is_zero_not_an_error():
+    # Kraken PF_XBTUSD trades in 0.0001 BTC steps. ccxt's amount_to_precision raises for 0 and for anything under one
+    # step; the breakout sleeve and the hedge treat 0 as "do not trade", so qty() must return 0.0 instead.
+    b, _ = _real_futures_broker("placed")
+    assert b.qty("BTC/USD:USD", 0.0) == 0.0
+    assert b.qty("BTC/USD:USD", 0.00003) == 0.0
+    assert b.qty("BTC/USD:USD", 0.00017) == 0.0001                     # rounded DOWN, never up
+    assert b.qty("BTC/USD:USD", float("nan")) == 0.0
+
+
+def test_spot_dust_below_the_lot_step_is_below_minimum_not_an_order_error():
+    ccxt = pytest.importorskip("ccxt")
+    from bots.kraken.krakenbot.broker import KrakenBroker
+    b = object.__new__(KrakenBroker)
+    b.ccxt, b.cfg = ccxt, Config()
+    b.ex = ccxt.kraken({})
+    b.ex.publicGetAssetPairs = lambda params={}: {"error": [], "result": _XBTEUR}
+    b.ex.publicGetAssets = lambda params={}: {"error": [], "result": _ASSETS}
+    b.ex.load_markets()
+    for q in (0.000000001, 0.0, 0.00001):                               # under the 1e-8 step, zero, under ordermin
+        with pytest.raises(BelowMinimum):
+            b.normalise("BTC/EUR", q, 60000.0)
+    assert b.normalise("BTC/EUR", 0.001234567891, 60000.04) == (0.00123456, 60000.0)

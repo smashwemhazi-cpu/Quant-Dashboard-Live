@@ -90,6 +90,11 @@ def assert_tradeable(symbol: str, cfg: Config) -> None:
         raise ConversionNotAuthorised(f"{symbol}: bot only trades against {cfg.quote}; refusing {quote} pair")
 
 
+# Kraken AddOrder: "If set to `true` the order will be validated only". ccxt form-encodes a Python True as "True"
+# (capital T); send the exact documented string so a validate run can never be read as a real order.
+VALIDATE_ONLY = "true"
+
+
 class KrakenBroker:
     def __init__(self, cfg: Config, api_key: str = "", secret: str = ""):
         import ccxt  # lazy: unit tests and paper backtests do not need ccxt installed
@@ -154,7 +159,10 @@ class KrakenBroker:
 
     # --- orders -----------------------------------------------------------------------------------------
     def normalise(self, symbol: str, qty: float, price: float) -> tuple[float, float]:
-        q = float(self.ex.amount_to_precision(symbol, qty))
+        try:   # ccxt raises InvalidOrder (not a minimum error) for amounts under one lot step, e.g. fee dust
+            q = float(self.ex.amount_to_precision(symbol, qty)) if qty > 0 else 0.0
+        except self.ccxt.InvalidOrder as e:
+            raise BelowMinimum(f"{symbol} order {qty} below Kraken's lot step: {e}") from e
         p = float(self.ex.price_to_precision(symbol, price))
         lim = self.market(symbol)["limits"]
         min_amt = (lim.get("amount") or {}).get("min") or 0
@@ -182,7 +190,7 @@ class KrakenBroker:
         else:
             params["timeInForce"] = "IOC"  # crossing order: fill what is available at <= cap, cancel the rest
         if self.cfg.mode == "validate":
-            params["validate"] = True
+            params["validate"] = VALIDATE_ONLY
         try:
             o = self.ex.create_order(symbol, "limit", side, q, p, params)
         except self.permanent:
@@ -208,7 +216,7 @@ class KrakenBroker:
         q, p = self.normalise(symbol, qty, trigger)
         params = {"stopLossPrice": p, "clientOrderId": cid}
         if self.cfg.mode == "validate":
-            params["validate"] = True
+            params["validate"] = VALIDATE_ONLY
         existing = self.find_by_client_id(symbol, cid)
         if existing and existing.get("status") == "open":
             return existing

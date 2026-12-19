@@ -501,6 +501,58 @@ ccxt's own krakenfutures code offline (a real PF_XBTUSD instrument, only the HTT
   order id; `_place_stop` also refuses an empty id. A refused entry stop now closes the position (as before for
   errors); a refused trail keeps the old stop resting. 8 new tests (98 in total), each failing on the old code.
 
+## 1o. Graphify sweep of the rest of the bot (Dec 19)
+
+Every krakenbot file was checked for code with no linked test (Graphify `tests_for` / `file_neighbors` on `main`):
+
+| File | Linked tests | Result |
+|---|---|---|
+| engine.py, risk.py, signals.py, config.py, backtest.py, portfolio.py | 5-60 each | covered |
+| broker.py (spot) | 24, but all on a hand-made fake exchange | checked against ccxt's real kraken code: one fix (below) |
+| harvest.py | graph showed no test for the live cycle | **false alarm**: tested through a helper the graph cannot follow (lines 527-681) |
+| run.py (the command line) | 1 (the lock) | **real gap**: every safety switch untested; 7 tests added |
+
+* **Command line** (`run._main`, `run._futures`): tests now prove that live trading and `harvest` refuse without
+  `--i-understand-the-risk`; `rebuild` refuses an account already managed and a harvest share above 0.9; breakout,
+  hedge and futures-fund refuse without Futures keys; futures-fund without the flag only prints its plan; the hedge
+  refuses without spot keys (it must see the coins it hedges); a live run whose momentum engine crashes still runs
+  harvest and exits 1. Deleting any one of those six guards makes a test fail (checked one by one).
+* **Spot orders against ccxt's real kraken code** (a real XBTEUR pair, only the HTTP call replaced): a stop goes out as
+  `ordertype=stop-loss` with our `cl_ord_id`, post-only as `oflags=post`, a crossing order as `timeinforce=IOC`. Correct.
+  One fix: `--validate` was sent as `validate=True` (ccxt form-encodes Python's True with a capital T). Kraken's AddOrder
+  docs say the order is only validated "if set to `true`". Whether Kraken also accepts `True` could not be proven
+  without live keys, and if it did not, a validate run would place real orders, so the bot now sends `validate=true`.
+* Not a bug, noted: `futures-fund --i-understand-the-risk` also asks for Futures keys although the transfer uses the spot
+  key. Stricter than needed, harmless.
+
+## 1p. Every traded symbol checked against Kraken's live lists (Dec 19)
+
+Pulled live: spot `/0/public/AssetPairs` (1,440 pairs) and `/0/public/Assets`, Futures `/derivatives/api/v3/instruments`,
+then ran ccxt 4.5.92's own kraken / krakenfutures code on them offline, the way the bot calls it.
+
+| Coin | Kraken spot pair (altname) | bot sees | Kraken perp | bot sees | spot min | perp step |
+|---|---|---|---|---|---|---|
+| BTC | XXBTZEUR (XBTEUR) | BTC/EUR | PF_XBTUSD | BTC/USD:USD | 0.00006 | 0.0001 |
+| PAXG | PAXGEUR | PAXG/EUR | PF_PAXGUSD | PAXG/USD:USD | 0.0012 | 0.001 |
+| ETH | XETHZEUR (ETHEUR) | ETH/EUR | PF_ETHUSD | ETH/USD:USD | 0.002 | 0.001 |
+| SOL | SOLEUR | SOL/EUR | PF_SOLUSD | SOL/USD:USD | 0.05 | 0.01 |
+| XRP | XXRPZEUR (XRPEUR) | XRP/EUR | PF_XRPUSD | XRP/USD:USD | 4 | 1 |
+| DOGE | XDGEUR (Kraken calls it XDG) | DOGE/EUR | PF_DOGEUSD | DOGE/USD:USD | 50 | 1 |
+| LINK | LINKEUR | LINK/EUR | (PF_LINKUSD) | - | 0.35 | - |
+| AVAX | (AVAXEUR) | - | PF_AVAXUSD | AVAX/USD:USD | - | 0.01 |
+
+All online / tradeable, none suspended, no symbol shared by two contracts. Minimum order value on spot is EUR 0.45.
+Balances map correctly too: XXBT -> BTC, XXDG -> DOGE, XBT.F -> BTC.F (Rewards, merged into BTC by the bot),
+ETH2.S stays separate (staked, not tradable). `PERP_ID` (BTC -> PF_XBTUSD, DOGE -> PF_DOGEUSD) is right.
+
+**One real bug found**: Kraken perps have a size STEP but ccxt reports no minimum, and ccxt's `amount_to_precision`
+RAISES `InvalidOrder` for 0 or anything under one step (it does not return 0). The tests' fake broker floored to 0, so
+this never showed. Live it meant: (1) a breakout signal too small to trade (sizing returns 0 under the $10 minimum or
+when the account is fully used) aborted the WHOLE breakout run, outside the per-coin error handling, so the other
+coins were skipped and the state not saved; (2) the hedge computing the size to keep when the coins are gone
+(`qty(0)`) failed before buying back the excess short. Fixed: `FuturesBroker.qty` returns 0.0 below one step; spot
+`normalise` reports amounts under the lot step as `BelowMinimum` (dust), not an order error. Tests run ccxt's real code.
+
 ## 2. Your account: what happened and how to rebuild it
 
 **October in numbers.**
