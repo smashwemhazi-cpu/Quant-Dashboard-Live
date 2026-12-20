@@ -88,7 +88,7 @@ ENV = {"ANTHROPIC_API_KEY": "k", "BASE_SHA": "b", "HEAD_SHA": "h", "REVIEW_RULES
 def run(data=None, env=None, gh=None, client=None, diff=DIFF):
     gh = gh or FakeGH()
     client = client or FakeClient(data)
-    code = ar.run({**ENV, **(env or {})}, client=client, gh=gh, gather_fn=lambda b, h: (diff, {"app/db.py": "x"}, []))
+    code = ar.run({**ENV, **(env or {})}, client=client, gh=gh, gather_fn=lambda b, h: (diff, {"app/db.py": "x"}, [], diff))
     return code, gh, client
 
 
@@ -147,7 +147,7 @@ def test_an_unfinished_review_fails_closed(client, why):
 
 def test_no_api_key_fails_closed():
     gh = FakeGH()
-    assert ar.run({**ENV, "ANTHROPIC_API_KEY": ""}, gh=gh, gather_fn=lambda b, h: (DIFF, {}, [])) == 1
+    assert ar.run({**ENV, "ANTHROPIC_API_KEY": ""}, gh=gh, gather_fn=lambda b, h: (DIFF, {}, [], DIFF)) == 1
     assert "ANTHROPIC_API_KEY" in gh.summaries[0]
 
 
@@ -169,3 +169,34 @@ def test_workflow_cannot_be_skipped_past_and_uses_base_branch_rules():
     assert "\n    if:" not in job                      # a skipped job would count as a passed required check
     assert 'git show "$BASE_SHA:.github/REVIEW_RULES.md"' in wf and 'git show "$BASE_SHA:ci/ai_review.py"' in wf
     assert "pull_request_target" not in wf
+
+
+def test_gather_hides_lockfiles_and_anchors_on_githubs_3_line_context(tmp_path, monkeypatch):
+    import subprocess as sp
+
+    def git(*a):
+        sp.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t"), git("config", "user.name", "t")
+    (tmp_path / "a.py").write_text("".join(f"line{i}\n" for i in range(1, 21)))
+    (tmp_path / "poetry.lock").write_text("old\n")
+    git("add", "."), git("commit", "-qm", "base")
+    (tmp_path / "a.py").write_text("".join(("CHANGED\n" if i == 10 else f"line{i}\n") for i in range(1, 21)))
+    (tmp_path / "poetry.lock").write_text("new\n" * 1000)
+    git("commit", "-qam", "head")
+    monkeypatch.chdir(tmp_path)
+    diff, files, notes, anchor_diff = ar.gather("HEAD~1", "HEAD")
+    assert "poetry.lock" not in diff and "poetry.lock" not in anchor_diff and "poetry.lock" in notes[-1]
+    assert list(files) == ["a.py"]
+    assert ar.commentable_lines(anchor_diff)["a.py"] == set(range(7, 14))    # 3 lines either side of line 10
+    assert ar.commentable_lines(diff)["a.py"] == set(range(5, 16))           # Claude sees 5
+
+
+def test_fingerprints_are_read_from_review_bodies_too():
+    gh = ar.GitHub.__new__(ar.GitHub)
+    gh.pr = 1
+    pages = {"/pulls/1/comments": [{"body": "x <!-- ai-review-fp:aaaaaaaaaaaa -->"}],
+             "/pulls/1/reviews": [{"body": "fallback <!-- ai-review-fp:bbbbbbbbbbbb -->"}, {"body": None}]}
+    gh._pages = lambda path: pages[path]
+    assert gh.posted_fingerprints() == {"aaaaaaaaaaaa", "bbbbbbbbbbbb"}

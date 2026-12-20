@@ -151,14 +151,20 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def gather(base: str, head: str) -> tuple[str, dict[str, str], list[str]]:
-    """(diff, {path: full text at head}, notes) for the PR's changed files."""
-    diff = _git("diff", "--no-color", "--unified=5", f"{base}...{head}")
+def gather(base: str, head: str) -> tuple[str, dict[str, str], list[str], str]:
+    """(diff for Claude, {path: full text at head}, notes, diff for inline anchors) for the PR's changed files.
+
+    The anchor diff uses 3 lines of context, like GitHub's own PR diff: a comment on a line GitHub does not show
+    is refused. Lockfiles, minified files and binaries are left out of both diffs (only named in the notes)."""
     notes: list[str] = []
     files: dict[str, str] = {}
+    skipped: list[str] = []
     for status_line in _git("diff", "--name-status", "--no-renames", f"{base}...{head}").splitlines():
         status, _, path = status_line.partition("\t")
-        if status.startswith("D") or SKIP_FILES.search(path):
+        if SKIP_FILES.search(path):
+            skipped.append(path)
+            continue
+        if status.startswith("D"):
             continue
         try:
             text = _git("show", f"{head}:{path}")
@@ -170,7 +176,12 @@ def gather(base: str, head: str) -> tuple[str, dict[str, str], list[str]]:
             notes.append(f"{path}: {len(text):,} characters, reviewed from its diff only")
             continue
         files[path] = text
-    return diff, files, notes
+    if skipped:
+        notes.append("changed but not shown (generated or binary): " + ", ".join(skipped))
+    spec = ["--", ".", *(f":(exclude,literal){p}" for p in skipped)]
+    diff = _git("diff", "--no-color", "--unified=5", f"{base}...{head}", *spec)
+    anchor_diff = _git("diff", "--no-color", "--unified=3", f"{base}...{head}", *spec)
+    return diff, files, notes, anchor_diff
 
 
 def build_prompt(rules: str, title: str, body: str, diff: str, files: dict[str, str], notes: list[str]) -> str:
@@ -277,7 +288,11 @@ class GitHub:
             page += 1
 
     def posted_fingerprints(self) -> set[str]:
-        return {m for c in self._pages(f"/pulls/{self.pr}/comments") for m in FP_RE.findall(c.get("body") or "")}
+        """Fingerprints already on the PR: in inline comments and in review bodies (where comments land when
+        GitHub refused their line anchors)."""
+        bodies = [c.get("body") or "" for c in self._pages(f"/pulls/{self.pr}/comments")]
+        bodies += [r.get("body") or "" for r in self._pages(f"/pulls/{self.pr}/reviews")]
+        return {m for b in bodies for m in FP_RE.findall(b)}
 
     def post_review(self, commit: str, body: str, comments: list[dict]) -> None:
         try:
@@ -340,7 +355,7 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
     try:
         if not env.get("ANTHROPIC_API_KEY") and client is None:
             raise ReviewError("the ANTHROPIC_API_KEY repository secret is not set")
-        diff, files, notes = gather_fn(env["BASE_SHA"], env["HEAD_SHA"])
+        diff, files, notes, anchor_diff = gather_fn(env["BASE_SHA"], env["HEAD_SHA"])
         if not diff.strip():
             report(f"{MARKER}\n## AI review\n✅ **Passed:** the PR changes no files.")
             return 0
@@ -364,7 +379,7 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
 
     findings = parse_findings(data)
     blocked = blocking(findings, block_on)
-    anchors = commentable_lines(diff)
+    anchors = commentable_lines(anchor_diff)
     try:
         seen = gh.posted_fingerprints()
     except Exception as e:  # noqa: BLE001

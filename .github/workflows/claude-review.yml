@@ -46,7 +46,7 @@ jobs:
           git show "$BASE_SHA:.github/REVIEW_RULES.md" > "$RUNNER_TEMP/review/REVIEW_RULES.md" 2>/dev/null \
             || cp .github/REVIEW_RULES.md "$RUNNER_TEMP/review/REVIEW_RULES.md"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
