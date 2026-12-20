@@ -200,3 +200,27 @@ def test_fingerprints_are_read_from_review_bodies_too():
              "/pulls/1/reviews": [{"body": "fallback <!-- ai-review-fp:bbbbbbbbbbbb -->"}, {"body": None}]}
     gh._pages = lambda path: pages[path]
     assert gh.posted_fingerprints() == {"aaaaaaaaaaaa", "bbbbbbbbbbbb"}
+
+
+def test_a_pr_with_only_skipped_files_says_it_was_not_reviewed():
+    gh = FakeGH()
+    code = ar.run(ENV, client=FakeClient({}), gh=gh,
+                  gather_fn=lambda b, h: ("", {}, ["changed but not shown (generated or binary): data.db"], ""))
+    assert code == 0 and "not reviewed" in gh.summaries[0] and "data.db" in gh.summaries[0]
+
+
+def test_non_utf8_files_do_not_crash_the_review(tmp_path, monkeypatch):
+    import subprocess as sp
+
+    def git(*a):
+        sp.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t"), git("config", "user.name", "t")
+    (tmp_path / "x.txt").write_text("a\n")
+    git("add", "."), git("commit", "-qm", "base")
+    (tmp_path / "x.txt").write_bytes("caf\xe9 cr\xe8me\n".encode("latin-1"))
+    git("commit", "-qam", "head")
+    monkeypatch.chdir(tmp_path)
+    _, files, _, _ = ar.gather("HEAD~1", "HEAD")
+    assert "x.txt" in files and "\ufffd" in files["x.txt"]

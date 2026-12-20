@@ -3,6 +3,8 @@ name: claude-review
 # The job's check, "AI review", is a required status check on main:
 #   a critical finding fails it and blocks the merge; warnings and info are posted but do not block.
 #   It fails closed: no ANTHROPIC_API_KEY secret, an API error or an unfinished review also fails it.
+# Dependabot PRs get no Actions secrets, so they fail this check: add the key under Settings > Secrets > Dependabot
+# too, or review and merge them by hand.
 # Repository variables (optional): AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
 #   AI_REVIEW_BLOCK_ON (critical, or warning to block on warnings too).
 on:

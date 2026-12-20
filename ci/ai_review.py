@@ -148,7 +148,9 @@ def commentable_lines(diff: str) -> dict[str, set[int]]:
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    # errors="replace": a file in another encoding must not crash the review (and leave no explanation)
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace").stdout
 
 
 def gather(base: str, head: str) -> tuple[str, dict[str, str], list[str], str]:
@@ -357,7 +359,12 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
             raise ReviewError("the ANTHROPIC_API_KEY repository secret is not set")
         diff, files, notes, anchor_diff = gather_fn(env["BASE_SHA"], env["HEAD_SHA"])
         if not diff.strip():
-            report(f"{MARKER}\n## AI review\n✅ **Passed:** the PR changes no files.")
+            only = next((n for n in notes if n.startswith("changed but not shown")), "")
+            text = (f"{MARKER}\n## AI review\n✅ **Passed, not reviewed:** this PR only changes generated or binary "
+                    f"files, which the AI review does not read ({only.partition(': ')[2]}). Check them by hand."
+                    if only else f"{MARKER}\n## AI review\n✅ **Passed:** the PR changes no files.")
+            report(text)
+            gh.upsert_summary(text)
             return 0
         prompt = build_prompt(env.get("REVIEW_RULES", ""), env.get("PR_TITLE", ""), env.get("PR_BODY", ""),
                               diff, files, notes)
@@ -410,7 +417,17 @@ def main() -> int:
     rules_path = env.get("REVIEW_RULES_FILE", "")
     if rules_path and Path(rules_path).exists():
         env["REVIEW_RULES"] = Path(rules_path).read_text()
-    return run(env)
+    try:
+        return run(env)
+    except Exception as e:  # noqa: BLE001 - an unexpected crash still fails the check, with a reason on the PR
+        print(f"::error::AI review crashed: {type(e).__name__}: {e}")
+        try:
+            GitHub(env["GITHUB_TOKEN"], env["GITHUB_REPOSITORY"], int(env["PR_NUMBER"])).upsert_summary(
+                f"{MARKER}\n## AI review\n🛑 **Review not completed:** the reviewer crashed "
+                f"({type(e).__name__}: {e}). The check fails closed; see the workflow log.")
+        except Exception as post_err:  # noqa: BLE001
+            print(f"::warning::could not post the crash summary: {post_err}")
+        return 1
 
 
 if __name__ == "__main__":
