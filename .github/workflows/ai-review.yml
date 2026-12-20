@@ -1,0 +1,60 @@
+name: ai-review
+# Claude reviews every pull request for production failures (logic, security, edge cases,
+# N+1, money/auth/data paths) and posts inline comments (.github/scripts/ai_review.py).
+# The job `ai-review` is a REQUIRED status check on main: a CRITICAL finding fails it and
+# blocks the merge; warnings are informational only. It fails closed when the review cannot run.
+#
+# Why pull_request_target: GitHub then runs THIS file and the reviewer as they are on the base
+# branch (main), never the PR's copies, so a PR cannot edit its way past the gate. Its changes to
+# them take effect only after they are merged. The PR is read through the GitHub API only: nothing
+# from it is checked out, installed or run. Keep it that way. This job holds a secret and a write
+# token, so no step may run, import, install or build anything from the PR.
+# A PR that changes a workflow, .github/actions/, .github/scripts/ or CODEOWNERS is blocked as
+# critical. To let one through after checking it, set the repository variable AI_REVIEW_ALLOW_PR
+# to its number (Settings > Secrets and variables > Actions > Variables), re-run this check, then
+# delete the variable.
+# Optional repository variables: AI_REVIEW_MODEL, AI_REVIEW_EFFORT, AI_REVIEW_ALLOW_PR.
+on:
+  pull_request_target:
+    # `edited` re-runs the review when a PR is retargeted to another base branch, so a pass earned
+    # against one base cannot carry over to main (it also re-runs on a title or body edit).
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}                       # nothing by default; the job asks for what it needs
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-review:                          # the required check's exact name: keep it in step with main's protection
+    # No job-level `if`: a skipped job counts as a passed required check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Refuse pull requests from forks
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::Pull requests from forks are not reviewed automatically. The owner reviews and merges these by hand."
+          exit 1
+      - name: Check out the base branch (the reviewer that judges this PR)
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install "anthropic>=2.22,<3"
+      - name: Review
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The repo secret may be named ANTHROPIC_API_KEY or ANTHRIOICAPIDASHBOARD (the name it was created under).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTHRIOICAPIDASHBOARD }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          AI_REVIEW_EFFORT: ${{ vars.AI_REVIEW_EFFORT }}
+          AI_REVIEW_ALLOW_PR: ${{ vars.AI_REVIEW_ALLOW_PR }}
+        run: python -I .github/scripts/ai_review.py
