@@ -3,17 +3,27 @@ name: ai-review
 # N+1, money/auth/data paths) and posts inline comments.
 # The job `ai-review` is a REQUIRED status check on main: a CRITICAL finding fails it and
 # blocks the merge; warnings are informational only.
+#
+# Trigger: pull_request_target runs the workflow file from MAIN, not from the PR, so a PR
+# cannot edit this file to pass its own review. It is safe here because no PR code is ever
+# checked out or executed: the reviewer script comes from the base commit and reads the diff
+# through the GitHub API as text. Fork PRs fail closed inside the script without calling
+# Claude, so strangers cannot spend the API key on this public repo.
+#
+# `pull_request` stays for ONE transition PR only: pull_request_target always uses main's
+# workflow, and main gets that trigger only once this file is merged. The next PR removes it.
 on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-# Never pull_request_target: PR code must not run with secrets and write access.
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  group: ai-review-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -21,27 +31,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # The reviewer runs from the BASE branch, so a PR cannot weaken the reviewer that
-      # judges it. Only while main has no reviewer yet (the PR that adds it) is the PR's
-      # own copy used.
+      # The base commit's reviewer only. Never the PR head: no PR code runs in this job.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: head
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Pick reviewer script
+      - name: Reviewer must exist on the base branch
         run: |
-          if [ -f base/.github/scripts/ai_review.py ]; then
-            echo "REVIEWER=base/.github/scripts/ai_review.py" >> "$GITHUB_ENV"
-          else
-            echo "::warning::main has no reviewer yet; using this PR's copy (bootstrap only)."
-            echo "REVIEWER=head/.github/scripts/ai_review.py" >> "$GITHUB_ENV"
+          if [ ! -f base/.github/scripts/ai_review.py ]; then
+            echo "::error::The base branch has no .github/scripts/ai_review.py; refusing to run a PR's own reviewer."
+            exit 1
           fi
       - uses: actions/setup-python@v5
         with:
@@ -55,4 +55,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_EFFORT: ${{ vars.AI_REVIEW_EFFORT }}
-        run: python -I "$REVIEWER"
+        run: python -I base/.github/scripts/ai_review.py

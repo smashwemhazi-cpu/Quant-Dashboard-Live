@@ -60,16 +60,31 @@ def test_auth_money_and_data_are_flagged_and_style_files_are_not():
     assert ar.sensitive_reasons(plain) == []
 
 
-def test_lockfiles_binaries_and_deletions_are_skipped_with_a_note():
+def test_only_images_are_skipped_and_lockfiles_deletions_vendor_are_reviewed():
     files = [
         {"filename": "poetry.lock", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
         {"filename": "img/logo.png", "status": "added"},
-        {"filename": "old.py", "status": "removed", "patch": "@@ -1 +0,0 @@\n-x"},
+        {"filename": "auth/guard.py", "status": "removed", "patch": "@@ -1 +0,0 @@\n-check()"},
+        {"filename": "vendor/lib.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
         {"filename": "src/app.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
     ]
     reviewed, skipped, text = ar.build_diff(files, 10_000)
-    assert [fd.path for fd in reviewed] == ["src/app.py"]
-    assert len(skipped) == 3 and "### FILE: src/app.py" in text
+    assert [fd.path for fd in reviewed] == ["poetry.lock", "auth/guard.py", "vendor/lib.py", "src/app.py"]
+    assert skipped == ["img/logo.png (image/PDF/node_modules)"]
+    assert "### FILE: auth/guard.py (removed)" in text and "- check()" in text
+    assert ar.sensitive_reasons(reviewed[1]) == ["path"]  # deleting auth code is flagged
+
+
+def test_a_huge_deletion_without_a_patch_is_still_shown_as_deleted():
+    f = {"filename": "risk/limits.py", "status": "removed", "deletions": 4000, "changes": 4000}
+    reviewed, _, text = ar.build_diff([f], 10_000)
+    assert "whole file deleted; 4000 lines" in text and reviewed[0].commentable == set()
+
+
+@pytest.mark.parametrize("name", ["dist/pkg.whl", "drop/payload.zip", "a/b.tar.gz"])
+def test_archives_fail_closed_because_they_can_carry_code(name):
+    with pytest.raises(ar.ReviewError, match="no text diff"):
+        ar.build_diff([{"filename": name, "status": "added", "additions": 0, "changes": 0}], 10_000)
 
 
 @pytest.mark.parametrize("name", ["big.py", "models/state.pkl", "data/trades.sqlite"])
@@ -82,12 +97,12 @@ def test_a_file_github_sends_without_a_diff_fails_closed(name):
 
 
 @pytest.mark.parametrize("path,skipped", [
-    ("build/out.js", True), ("dist/app.js", True), ("vendor/lib.py", True),
-    ("web/node_modules/x/index.js", True),
-    ("tools/build/deploy.py", False), ("src/vendor/exchange_client.py", False),
-    ("scripts/dist/release.sh", False),
+    ("web/node_modules/x/index.js", True), ("docs/chart.png", True), ("docs/report.pdf", True),
+    ("build/out.js", False), ("dist/app.js", False), ("vendor/lib.py", False),
+    ("tools/build/deploy.py", False), ("img/icon.svg", False), ("static/app.min.js", False),
+    ("poetry.lock", False),
 ])
-def test_build_dirs_are_skipped_only_at_the_repo_root(path, skipped):
+def test_only_files_that_cannot_carry_code_are_skipped(path, skipped):
     assert ar.should_skip(path) is skipped
 
 
@@ -98,7 +113,7 @@ def test_a_pr_github_lists_only_partly_fails_closed(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (
-        {"number": 7, "title": "t", "body": "", "head": {"sha": "abc"}, "changed_files": 2}
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "abc", "repo": {"full_name": "o/r"}}, "changed_files": 2}
         if p.endswith("/pulls/7") else
         [{"filename": "src/x.py", "status": "modified", "patch": PATCH}], {}))
     monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: pytest.fail("must not review a partial PR"))
@@ -142,7 +157,7 @@ def test_end_to_end_critical_finding_posts_inline_and_exits_1(monkeypatch):
 
     def fake_gh(method, path, token, body=None):
         if path.endswith("/pulls/7"):
-            return {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234def"}}, {}
+            return {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234def", "repo": {"full_name": "o/r"}}}, {}
         if "/files" in path:
             return [{"filename": "bots/broker.py", "status": "modified", "patch": PATCH}], {}
         posted.append((method, path, body))
@@ -170,7 +185,7 @@ def test_end_to_end_warnings_only_passes(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (
-        {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234"}} if p.endswith("/pulls/7")
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234", "repo": {"full_name": "o/r"}}} if p.endswith("/pulls/7")
         else [{"filename": "src/x.py", "status": "modified", "patch": PATCH}] if "/files" in p else {}, {}))
     monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: {"summary": "s", "findings": [
         {"path": "src/x.py", "line": 41, "severity": "warning", "category": "performance",
@@ -202,3 +217,65 @@ def test_network_errors_become_a_clear_fail_closed_message(monkeypatch):
     monkeypatch.setattr(ar.urllib.request, "urlopen", boom)
     with pytest.raises(ar.ReviewError, match="URLError"):
         ar.gh("GET", "/repos/o/r/pulls/1", "t")
+
+
+def _env(monkeypatch):
+    for k, v in {"GITHUB_TOKEN": "x", "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "7",
+                 "ANTHROPIC_API_KEY": "dummy"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
+def test_fork_prs_fail_closed_without_spending_on_a_review(monkeypatch, capsys):
+    _env(monkeypatch)
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "a", "repo": {"full_name": "stranger/r"}}}, {}))
+    monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: pytest.fail("must not pay for a fork review"))
+    assert ar.main() == 1
+    assert "forks are not auto-reviewed" in capsys.readouterr().out
+
+
+def test_model_text_cannot_inject_workflow_commands(monkeypatch, capsys):
+    _env(monkeypatch)
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "a", "repo": {"full_name": "o/r"}}}
+        if p.endswith("/pulls/7") else
+        [{"filename": "src/x.py", "status": "modified", "patch": PATCH}] if "/files" in p else {}, {}))
+    monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: {"summary": "s", "findings": [
+        {"path": "src/x.py", "line": 41, "severity": "warning", "category": "logic",
+         "title": "x\n::stop-commands::tok\r\n::error::fake", "explanation": "e", "suggestion": ""}]})
+    assert ar.main() == 0
+    out = capsys.readouterr().out
+    assert not any(line.startswith("::stop-commands") or line.startswith("::error::fake")
+                   for line in out.splitlines())
+    assert "x%0A::stop-commands::tok%0D%0A::error::fake" in out
+
+
+def test_inline_fallback_only_on_422_never_after_a_timeout(monkeypatch):
+    calls = []
+
+    def fail(status):
+        def gh(m, p, t, b=None):
+            calls.append(b)
+            raise ar.ReviewError("boom", status=status)
+        return gh
+    finding = [{"path": "a.py", "line": 1, "severity": "warning", "category": "logic",
+                "title": "t", "explanation": "e", "suggestion": ""}]
+    for status in (None, 502):  # timeout / server error: the first POST may have landed
+        calls.clear()
+        monkeypatch.setattr(ar, "gh", fail(status))
+        with pytest.raises(ar.ReviewError):
+            ar.post_review("o/r", 1, "t", "sha", "body", finding)
+        assert len(calls) == 1
+    calls.clear()
+    monkeypatch.setattr(ar, "gh", fail(422))
+    with pytest.raises(ar.ReviewError):
+        ar.post_review("o/r", 1, "t", "sha", "body", finding)
+    assert len(calls) == 2 and "comments" not in calls[1]  # body-only retry
+
+
+def test_review_body_stays_under_githubs_size_limit():
+    many = [f"`f{i}.py` — path" for i in range(5000)]
+    body = ar.review_body("s" * 70_000, [], [], many, many, "abcdef1", "m")
+    assert len(ar.cap_body(body)) <= ar.MAX_BODY + 200
+    assert "... and 4975 more" in body

@@ -32,17 +32,14 @@ API = "https://api.github.com"
 MARKER = "<!-- ai-review -->"
 DEFAULT_MODEL = "claude-opus-5-5"
 
-# Files whose diffs carry no reviewable logic.
+# Only files that cannot carry code are skipped. Everything else (lockfiles, vendor/, build/,
+# dist/, minified JS, SVG) is reviewed; archives and data files fail closed (see OPAQUE).
 SKIP_PATTERNS = [
-    r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|composer\.lock)$",
-    # Images/archives only. Data files (.pkl, .db, .sqlite, .parquet) are NOT skipped: pickles can
-    # carry code, so with no text diff they fail closed and get a human look.
-    r"\.(png|jpe?g|gif|ico|svg|webp|pdf|zip|gz|whl)$",
-    r"\.min\.(js|css)$",
-    # Build output only at the repo root: tools/build/deploy.py is real source and is reviewed.
-    r"^(dist|build|vendor)/",
+    r"\.(png|jpe?g|gif|ico|webp|bmp|pdf)$",
     r"(^|/)node_modules/",
 ]
+MAX_LIST = 25           # entries per list in the review body
+MAX_BODY = 60_000       # GitHub rejects review bodies over 65,536 characters
 
 # Deterministic "sensitive area" pass: auth, secrets, payments/money movement, data.
 SENSITIVE_PATH = re.compile(
@@ -136,6 +133,10 @@ OUTPUT_SCHEMA = {
 class ReviewError(Exception):
     """The review could not be completed; the check must fail (fail closed)."""
 
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
 
 # --------------------------------------------------------------------------- diff handling
 
@@ -199,7 +200,7 @@ def sensitive_reasons(fd: FileDiff) -> list[str]:
 
 # Data/binary formats that can carry code or state. GitHub reports 0 changed lines for binaries,
 # so for these "0 lines" does NOT mean "nothing changed".
-OPAQUE = re.compile(r"\.(pkl|pickle|joblib|db|sqlite3?|parquet|feather|npy|npz|h5|hdf5|bin|so|dll|dylib|exe|pyc|jar|class|wasm)$", re.I)
+OPAQUE = re.compile(r"\.(pkl|pickle|joblib|db|sqlite3?|parquet|feather|npy|npz|h5|hdf5|bin|so|dll|dylib|exe|pyc|jar|class|wasm|zip|gz|tgz|bz2|xz|7z|tar|whl|egg)$", re.I)
 
 
 def no_content_change(f: dict) -> bool:
@@ -218,13 +219,13 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
     skipped: list[str] = []
     for f in files:
         path, status = f["filename"], f.get("status", "modified")
-        if status == "removed":
-            skipped.append(f"{path} (deleted)")
-            continue
         if should_skip(path):
-            skipped.append(f"{path} (lockfile/binary/generated)")
+            skipped.append(f"{path} (image/PDF/node_modules)")
             continue
         patch = f.get("patch")
+        if status == "removed" and not patch:
+            # Too big for GitHub to show: the model still learns the file is gone.
+            patch = f"@@ -1,{f.get('deletions', 0)} +0,0 @@\n-(whole file deleted; {f.get('deletions', 0)} lines not shown by GitHub)"
         if not patch and no_content_change(f):
             skipped.append(f"{path} (rename, empty file or mode change: no content to review)")
             continue
@@ -232,8 +233,8 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
             # GitHub omits the patch for very large or binary files. Unseen code must not pass.
             raise ReviewError(
                 f"GitHub returned no text diff for {path} (binary or too large to show), so it "
-                "cannot be reviewed. Split the change, or have a human review this file and merge "
-                "with an admin override."
+                "cannot be reviewed. Split the change; if the file must go in as is, a human reviews "
+                "it and the owner lifts the branch rule for that one merge."
             )
         reviewed.append(annotate_patch(path, status, patch))
     parts = [f"### FILE: {fd.path} ({fd.status})\n{fd.annotated}" for fd in reviewed]
@@ -275,6 +276,18 @@ def comment_body(f: dict) -> str:
     return body
 
 
+def bounded(items: list[str]) -> list[str]:
+    if len(items) <= MAX_LIST:
+        return items
+    return items[:MAX_LIST] + [f"... and {len(items) - MAX_LIST} more"]
+
+
+def cap_body(body: str) -> str:
+    if len(body) <= MAX_BODY:
+        return body
+    return body[:MAX_BODY] + "\n\n_(review truncated to fit GitHub's size limit; full text in the job summary)_"
+
+
 def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive: list[str],
                 skipped: list[str], head_sha: str, model: str) -> str:
     crit = sum(f["severity"] == "critical" for f in findings)
@@ -287,14 +300,14 @@ def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive
     if sensitive:
         lines += ["", "### Sensitive areas touched (auth / secrets / money / data)",
                   "These always get a human look before merge, whatever the verdict:"]
-        lines += [f"- {s}" for s in sensitive]
+        lines += [f"- {s}" for s in bounded(sensitive)]
     if loose:
         lines += ["", "### Findings not on a changed line"]
-        for f in loose:
+        for f in loose[:MAX_LIST]:
             lines += [f"- `{f.get('path')}`:{f.get('line')} — " + comment_body(f).replace("\n\n", " ")]
     if skipped:
         lines += ["", "<details><summary>Files not reviewed</summary>", ""]
-        lines += [f"- {s}" for s in skipped]
+        lines += [f"- {s}" for s in bounded(skipped)]
         lines += ["", "</details>"]
     lines += ["", "<sub>Critical findings fail the `ai-review` check and block the merge; warnings never do. "
               "This review reads only the diff, so treat it as a second pair of eyes, not a sign-off.</sub>"]
@@ -316,7 +329,7 @@ def gh(method: str, path: str, token: str, body: dict | None = None) -> tuple[ob
             return (json.loads(raw) if raw else None), dict(r.headers)
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:500]
-        raise ReviewError(f"GitHub {method} {path} failed: HTTP {e.code} {detail}") from e
+        raise ReviewError(f"GitHub {method} {path} failed: HTTP {e.code} {detail}", status=e.code) from e
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         raise ReviewError(f"GitHub {method} {path} failed: {type(e).__name__}: {e}") from e
 
@@ -398,20 +411,31 @@ def validate_output(data: dict) -> dict:
 
 
 def post_review(repo: str, pr: int, token: str, head_sha: str, body: str, inline: list[dict]) -> None:
-    payload = {"commit_id": head_sha, "event": "COMMENT", "body": body,
+    payload = {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(body),
                "comments": [{"path": f["path"], "line": f["line"], "side": "RIGHT", "body": comment_body(f)}
                             for f in inline]}
     try:
         gh("POST", f"/repos/{repo}/pulls/{pr}/reviews", token, payload)
     except ReviewError as e:
-        if not inline:
+        # Only a 422 (GitHub refused an anchor or the payload) is safe to retry: after a timeout
+        # or 5xx the first review may already be posted, and a retry would duplicate it.
+        if not inline or e.status != 422:
             raise
         # One bad anchor makes GitHub reject the whole review: fall back to a body-only review.
         print(f"::warning::Inline comments rejected ({e}); posting them in the review body instead.")
         extra = "\n\n### Inline findings\n" + "\n".join(
             f"- `{f['path']}`:{f['line']} — " + comment_body(f).replace("\n\n", " ") for f in inline)
         gh("POST", f"/repos/{repo}/pulls/{pr}/reviews", token,
-           {"commit_id": head_sha, "event": "COMMENT", "body": body + extra})
+           {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(body + extra)})
+
+
+def wf_escape(value: object, prop: bool = False) -> str:
+    """Escape text for a GitHub workflow command, so model output (which a PR author can steer)
+    can never start a new command line such as ::stop-commands::."""
+    out = str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if prop:
+        out = out.replace(":", "%3A").replace(",", "%2C")
+    return out
 
 
 def step_summary(text: str) -> None:
@@ -444,6 +468,9 @@ def main() -> int:
     try:
         meta, _ = gh("GET", f"/repos/{repo}/pulls/{pr}", token)
         head_sha = meta["head"]["sha"]
+        if (meta["head"].get("repo") or {}).get("full_name") != repo:
+            raise ReviewError("PRs from forks are not auto-reviewed (this public repo would pay for "
+                              "strangers' reviews). The owner reviews it by hand.")
         files = fetch_files(repo, pr, token)
         if isinstance(meta.get("changed_files"), int) and len(files) < meta["changed_files"]:
             raise ReviewError(f"GitHub listed {len(files)} of {meta['changed_files']} changed files; "
@@ -451,7 +478,7 @@ def main() -> int:
         reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
         if not reviewed:
-            body = review_body("No reviewable code changes (only deleted, generated or binary files).",
+            body = review_body("No reviewable code changes (only images, PDFs or empty/renamed files).",
                                [], [], sensitive, skipped, head_sha, model)
             findings, inline, loose = [], [], []
         else:
@@ -474,7 +501,7 @@ def main() -> int:
     step_summary(body)
     for f in findings:
         level = "error" if f["severity"] == "critical" else "warning"
-        print(f"::{level} file={f['path']},line={f['line']}::{f['title']}")
+        print(f"::{level} file={wf_escape(f['path'], True)},line={wf_escape(f['line'], True)}::{wf_escape(f['title'])}")
     if not gate(findings):
         print(f"::error::{len(crit)} critical issue(s): merge blocked until fixed.")
         return 1
