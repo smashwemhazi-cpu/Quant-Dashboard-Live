@@ -3,13 +3,27 @@ name: claude-review
 # The job's check, "AI review", is a required status check on main:
 #   a critical finding fails it and blocks the merge; warnings and info are posted but do not block.
 #   It fails closed: no ANTHROPIC_API_KEY secret, an API error or an unfinished review also fails it.
-# Dependabot PRs get no Actions secrets, so they fail this check: add the key under Settings > Secrets > Dependabot
-# too, or review and merge them by hand.
+#
+# Why pull_request_target: GitHub then runs THIS file, the reviewer and the rules as they are on the base branch
+# (main), never the PR's copies. A PR cannot edit its way past the gate: its changes to this workflow, the
+# reviewer or the rules only take effect after they are merged. The PR's code is fetched as data for `git diff`
+# and is never checked out into the working tree, installed or run. Keep it that way: no step may run, import,
+# install or build anything from the PR's commits, because this job holds secrets and a write token.
+# Consequence: this workflow only runs once it is on main, so the PR that changes it is reviewed by the old copy.
+#
+# A PR that changes the gate itself (.github/workflows/, .github/actions/, ci/ai_review.py, REVIEW_RULES.md,
+# CODEOWNERS) is blocked as critical. To let one such PR through, the owner sets the repository variable
+# AI_REVIEW_ALLOW_GATE_CHANGE to that PR's number (Settings > Secrets and variables > Actions > Variables),
+# re-runs this check, then deletes the variable.
+#
+# Dependabot PRs may get no secrets, so they fail this check: review and merge them by hand.
 # Repository variables (optional): AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-#   AI_REVIEW_BLOCK_ON (critical, or warning to block on warnings too).
+#   AI_REVIEW_BLOCK_ON (critical, or warning to block on warnings too), AI_REVIEW_ALLOW_GATE_CHANGE (see above).
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}                     # nothing by default; the job asks for what it needs
 
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
@@ -29,24 +43,23 @@ jobs:
       - name: Refuse pull requests from forks
         if: github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "::error::Pull requests from forks get no secrets, so the AI review cannot run. The owner reviews and merges these by hand."
+          echo "::error::Pull requests from forks are not reviewed automatically. The owner reviews and merges these by hand."
           exit 1
 
-      - uses: actions/checkout@v6
+      - name: Check out the base branch (the reviewer and rules that judge this PR)
+        uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0            # the base commit is needed for the diff
+          fetch-depth: 0            # the merge base is needed for the diff
+          persist-credentials: false
 
-      - name: Use the reviewer and rules from the base branch
+      - name: Fetch the PR's commits as data (never checked out or run)
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # a PR must not be able to rewrite the reviewer or the rules it is judged by
-          mkdir -p "$RUNNER_TEMP/review"
-          git show "$BASE_SHA:ci/ai_review.py" > "$RUNNER_TEMP/review/ai_review.py" 2>/dev/null \
-            || cp ci/ai_review.py "$RUNNER_TEMP/review/ai_review.py"
-          git show "$BASE_SHA:.github/REVIEW_RULES.md" > "$RUNNER_TEMP/review/REVIEW_RULES.md" 2>/dev/null \
-            || cp .github/REVIEW_RULES.md "$RUNNER_TEMP/review/REVIEW_RULES.md"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin "$HEAD_SHA"
+          git cat-file -e "${HEAD_SHA}^{commit}"
 
       - uses: actions/setup-python@v6
         with:
@@ -65,8 +78,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          REVIEW_RULES_FILE: ${{ runner.temp }}/review/REVIEW_RULES.md
+          REVIEW_RULES_FILE: .github/REVIEW_RULES.md
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_EFFORT: ${{ vars.AI_REVIEW_EFFORT }}
           AI_REVIEW_BLOCK_ON: ${{ vars.AI_REVIEW_BLOCK_ON }}
-        run: python "$RUNNER_TEMP/review/ai_review.py"
+          AI_REVIEW_ALLOW_GATE_CHANGE: ${{ vars.AI_REVIEW_ALLOW_GATE_CHANGE }}
+        run: python ci/ai_review.py

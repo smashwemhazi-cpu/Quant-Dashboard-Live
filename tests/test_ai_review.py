@@ -82,7 +82,14 @@ class FakeGH:
         self.reviews.append((commit, comments))
 
 
-ENV = {"ANTHROPIC_API_KEY": "k", "BASE_SHA": "b", "HEAD_SHA": "h", "REVIEW_RULES": "rules", "PR_TITLE": "t"}
+ENV = {"ANTHROPIC_API_KEY": "k", "BASE_SHA": "b", "HEAD_SHA": "h", "REVIEW_RULES": "rules", "PR_TITLE": "t",
+       "PR_NUMBER": "7"}
+
+
+@pytest.fixture(autouse=True)
+def _no_gate_files(monkeypatch):
+    """By default the fake PR changes one ordinary file (tests that need gate files override this)."""
+    monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["app/db.py"])
 
 
 def run(data=None, env=None, gh=None, client=None, diff=DIFF):
@@ -162,13 +169,42 @@ def test_invalid_findings_are_dropped_not_trusted():
     assert [f.severity for f in out] == ["critical"]
 
 
-def test_workflow_cannot_be_skipped_past_and_uses_base_branch_rules():
+def test_workflow_cannot_be_skipped_past_and_runs_only_base_branch_code():
     wf = (ROOT / ".github/workflows/claude-review.yml").read_text()
+    on = wf.split("\non:", 1)[1].split("\npermissions:", 1)[0]
     job = wf.split("jobs:", 1)[1]
     assert "name: AI review" in job
     assert "\n    if:" not in job                      # a skipped job would count as a passed required check
-    assert 'git show "$BASE_SHA:.github/REVIEW_RULES.md"' in wf and 'git show "$BASE_SHA:ci/ai_review.py"' in wf
-    assert "pull_request_target" not in wf
+    # the workflow, reviewer and rules come from the base branch: a PR cannot edit its way past the gate
+    assert "pull_request_target:" in on and "pull_request:" not in on.replace("pull_request_target:", "")
+    assert "\npermissions: {}" in wf and "persist-credentials: false" in job
+    # the PR's commits are fetched as data, never checked out (no `ref:` on checkout) or run
+    assert "ref:" not in job and "head.ref" not in job
+    assert "run: python ci/ai_review.py" in job and "REVIEW_RULES_FILE: .github/REVIEW_RULES.md" in job
+    assert "AI_REVIEW_ALLOW_GATE_CHANGE: ${{ vars.AI_REVIEW_ALLOW_GATE_CHANGE }}" in job
+
+
+def test_a_pr_that_changes_the_gate_is_blocked_even_if_claude_finds_nothing(monkeypatch):
+    monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["app/db.py", ".github/workflows/sneaky.yml"])
+    code, gh, _ = run({"summary": "s", "sensitive_areas": [], "findings": []})
+    assert code == 1
+    assert "Changes the merge gate" in gh.summaries[0] and ".github/workflows/sneaky.yml" in gh.summaries[0]
+
+
+def test_the_owner_can_allow_one_gate_change_by_pr_number(monkeypatch):
+    monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["ci/ai_review.py", ".github/REVIEW_RULES.md"])
+    empty = {"summary": "s", "sensitive_areas": [], "findings": []}
+    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": ENV["PR_NUMBER"]})[0] == 0
+    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": "999999"})[0] == 1      # another PR's number
+    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": ""})[0] == 1
+
+
+@pytest.mark.parametrize("path, gate", [
+    (".github/workflows/tests.yml", True), (".github/actions/x/action.yml", True), ("ci/ai_review.py", True),
+    (".github/REVIEW_RULES.md", True), ("CODEOWNERS", True), (".github/CODEOWNERS", True),
+    ("ci/other.py", False), ("docs/REVIEW_RULES.md", False), ("app/workflows/x.py", False)])
+def test_gate_files(path, gate):
+    assert bool(ar.GATE_FILES.search(path)) is gate
 
 
 def test_gather_hides_lockfiles_and_anchors_on_githubs_3_line_context(tmp_path, monkeypatch):
@@ -224,3 +260,28 @@ def test_non_utf8_files_do_not_crash_the_review(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _, files, _, _ = ar.gather("HEAD~1", "HEAD")
     assert "x.txt" in files and "\ufffd" in files["x.txt"]
+
+
+REAL_CHANGED_PATHS = ar.changed_paths   # saved at import, before the autouse fixture replaces it
+
+
+def test_changed_paths_sees_renames_and_deletes_of_gate_files(tmp_path, monkeypatch):
+    import subprocess as sp
+
+    def git(*a):
+        sp.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t"), git("config", "user.name", "t")
+    (tmp_path / ".github/workflows").mkdir(parents=True)
+    (tmp_path / ".github/workflows/claude-review.yml").write_text("name: x\n")
+    (tmp_path / ".github/workflows/tests.yml").write_text("name: y\n")
+    git("add", "."), git("commit", "-qm", "base")
+    (tmp_path / "docs").mkdir()
+    git("mv", ".github/workflows/claude-review.yml", "docs/old-review.yml")    # moved out of the way
+    git("rm", "-q", ".github/workflows/tests.yml")
+    git("commit", "-qm", "head")
+    monkeypatch.chdir(tmp_path)
+    paths = REAL_CHANGED_PATHS("HEAD~1", "HEAD")
+    gates = {f.path for f in ar.gate_findings(paths, "7", "")}
+    assert gates == {".github/workflows/claude-review.yml", ".github/workflows/tests.yml"}

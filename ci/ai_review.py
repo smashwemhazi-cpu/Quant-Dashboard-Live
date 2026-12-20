@@ -8,12 +8,17 @@ required status check on main, so a PR cannot merge until it passes.
   Fail closed: no API key, an API error, a refusal, a cut-off or unreadable answer -> the check fails, because
          the review did not happen. The repository owner can still merge past it as an admin.
 
-What Claude looks for is in .github/REVIEW_RULES.md, read from the BASE branch so a PR cannot rewrite the rules
-it is judged by. Claude answers in a fixed JSON schema (structured outputs); nothing it writes is executed.
+What Claude looks for is in .github/REVIEW_RULES.md. The workflow runs on pull_request_target, so this script, the
+rules and the workflow all come from the BASE branch: a PR cannot rewrite what judges it. The PR's commits are read
+as data only (git diff / git show). Claude answers in a fixed JSON schema; nothing it writes is executed.
+
+Gate files: a PR that changes the workflows, this script, the rules or CODEOWNERS gets a critical finding of its
+own (it could otherwise add a second, always-green check under the same name). The owner lets one such PR through
+by setting the repository variable AI_REVIEW_ALLOW_GATE_CHANGE to its number; the finding is then a warning.
 
 Environment: ANTHROPIC_API_KEY, GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, BASE_SHA, HEAD_SHA,
 optional AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-AI_REVIEW_BLOCK_ON (critical | warning), GITHUB_STEP_SUMMARY.
+AI_REVIEW_BLOCK_ON (critical | warning), AI_REVIEW_ALLOW_GATE_CHANGE (a PR number), GITHUB_STEP_SUMMARY.
 """
 from __future__ import annotations
 
@@ -36,6 +41,10 @@ FP_RE = re.compile(r"<!-- ai-review-fp:([0-9a-f]{12}) -->")
 MAX_FILE_CHARS = 150_000           # a changed file larger than this is reviewed from its diff only (and we say so)
 MAX_PROMPT_CHARS = 2_400_000       # about 600k tokens: above this the PR is too large to review in one pass
 MAX_INLINE = 25
+# files that decide the merge gate: workflows (any of them can create a check named "AI review"), the reviewer,
+# its rules and code owners
+GATE_FILES = re.compile(r"^(\.github/(workflows|actions)/|ci/ai_review\.py$|\.github/REVIEW_RULES\.md$|"
+                        r"(\.github/|docs/)?CODEOWNERS$)")
 SKIP_FILES = re.compile(r"(^|/)(package-lock\.json|yarn\.lock|poetry\.lock|.*\.min\.(js|css)|.*\.(png|jpg|jpeg|gif|"
                         r"ico|pdf|pkl|parquet|zip|gz|db|sqlite|xlsx))$", re.IGNORECASE)
 
@@ -184,6 +193,26 @@ def gather(base: str, head: str) -> tuple[str, dict[str, str], list[str], str]:
     diff = _git("diff", "--no-color", "--unified=5", f"{base}...{head}", *spec)
     anchor_diff = _git("diff", "--no-color", "--unified=3", f"{base}...{head}", *spec)
     return diff, files, notes, anchor_diff
+
+
+def changed_paths(base: str, head: str) -> list[str]:
+    """Every path the PR adds, changes or deletes (a rename counts as both of its paths)."""
+    return [p for p in _git("diff", "--name-only", "--no-renames", f"{base}...{head}").splitlines() if p]
+
+
+def gate_findings(paths: list[str], pr_number: str, allowed: str) -> list[Finding]:
+    """One finding per changed gate file: critical, or a warning if the owner allowed this PR by its number."""
+    ok = allowed.strip().lstrip("#") == str(pr_number).strip() and allowed.strip() != ""
+    note = ("The owner allowed this PR with AI_REVIEW_ALLOW_GATE_CHANGE: delete that variable after the merge."
+            if ok else "If the change is intended, the owner sets the repository variable AI_REVIEW_ALLOW_GATE_CHANGE "
+                       "to this PR's number and re-runs the check.")
+    return [Finding("warning" if ok else "critical", "security", p, 0, "Changes the merge gate",
+                    f"`{p}` decides how pull requests are checked. A change here can weaken or bypass the required "
+                    "\"AI review\" check (for example a second workflow with a job of the same name that always "
+                    "passes), and the review of this PR still runs the old version from the base branch.",
+                    "A PR that adds an always-green job named \"AI review\" could satisfy the required check "
+                    "without a real review.", note)
+            for p in paths if GATE_FILES.search(p)]
 
 
 def build_prompt(rules: str, title: str, body: str, diff: str, files: dict[str, str], notes: list[str]) -> str:
@@ -340,7 +369,8 @@ def summary_text(data: dict[str, Any], findings: list[Finding], blocked: list[Fi
     return "\n".join(lines)
 
 
-def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gather) -> int:
+def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gather,
+        changed_fn=None) -> int:
     block_on = env.get("AI_REVIEW_BLOCK_ON", "critical").strip().lower() or "critical"
     model = env.get("AI_REVIEW_MODEL", "").strip() or "claude-opus-5-5"
     effort = env.get("AI_REVIEW_EFFORT", "").strip() or "high"
@@ -357,8 +387,10 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
     try:
         if not env.get("ANTHROPIC_API_KEY") and client is None:
             raise ReviewError("the ANTHROPIC_API_KEY repository secret is not set")
+        gate = gate_findings((changed_fn or changed_paths)(env["BASE_SHA"], env["HEAD_SHA"]), env.get("PR_NUMBER", ""),
+                             env.get("AI_REVIEW_ALLOW_GATE_CHANGE", "") or "")
         diff, files, notes, anchor_diff = gather_fn(env["BASE_SHA"], env["HEAD_SHA"])
-        if not diff.strip():
+        if not diff.strip() and not gate:
             only = next((n for n in notes if n.startswith("changed but not shown")), "")
             text = (f"{MARKER}\n## AI review\n✅ **Passed, not reviewed:** this PR only changes generated or binary "
                     f"files, which the AI review does not read ({only.partition(': ')[2]}). Check them by hand."
@@ -384,7 +416,7 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
         print(f"::error::AI review not completed: {e}")
         return 1
 
-    findings = parse_findings(data)
+    findings = gate + parse_findings(data)
     blocked = blocking(findings, block_on)
     anchors = commentable_lines(anchor_diff)
     try:
