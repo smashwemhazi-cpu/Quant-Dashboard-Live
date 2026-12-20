@@ -11,17 +11,19 @@ name: claude-review
 # install or build anything from the PR's commits, because this job holds secrets and a write token.
 # Consequence: this workflow only runs once it is on main, so the PR that changes it is reviewed by the old copy.
 #
-# A PR that changes the gate itself (.github/workflows/, .github/actions/, ci/ai_review.py, REVIEW_RULES.md,
-# CODEOWNERS) is blocked as critical. To let one such PR through, the owner sets the repository variable
-# AI_REVIEW_ALLOW_GATE_CHANGE to that PR's number (Settings > Secrets and variables > Actions > Variables),
-# re-runs this check, then deletes the variable.
+# Blocked as critical whatever Claude says: a PR that changes the gate itself (.github/workflows/, .github/actions/,
+# ci/ai_review.py, REVIEW_RULES.md, CODEOWNERS) or a binary/data file Claude cannot read (.db, .pkl, archives...).
+# To let one such PR through after checking it, the owner sets the repository variable AI_REVIEW_ALLOW_PR to that
+# PR's number (Settings > Secrets and variables > Actions > Variables), re-runs this check, then deletes it.
 #
 # Dependabot PRs may get no secrets, so they fail this check: review and merge them by hand.
 # Repository variables (optional): AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-#   AI_REVIEW_BLOCK_ON (critical, or warning to block on warnings too), AI_REVIEW_ALLOW_GATE_CHANGE (see above).
+#   AI_REVIEW_BLOCK_ON (critical, or warning to block on warnings too), AI_REVIEW_ALLOW_PR (see above).
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # `edited` re-runs the review when the PR is retargeted to another base branch, so a green check earned
+    # against one base cannot carry over to main. It also re-runs on a title or body edit (they are in the prompt).
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions: {}                     # nothing by default; the job asks for what it needs
 
@@ -82,5 +84,5 @@ jobs:
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_EFFORT: ${{ vars.AI_REVIEW_EFFORT }}
           AI_REVIEW_BLOCK_ON: ${{ vars.AI_REVIEW_BLOCK_ON }}
-          AI_REVIEW_ALLOW_GATE_CHANGE: ${{ vars.AI_REVIEW_ALLOW_GATE_CHANGE }}
+          AI_REVIEW_ALLOW_PR: ${{ vars.AI_REVIEW_ALLOW_PR }}
         run: python ci/ai_review.py

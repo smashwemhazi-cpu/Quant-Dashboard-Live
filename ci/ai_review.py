@@ -12,13 +12,17 @@ What Claude looks for is in .github/REVIEW_RULES.md. The workflow runs on pull_r
 rules and the workflow all come from the BASE branch: a PR cannot rewrite what judges it. The PR's commits are read
 as data only (git diff / git show). Claude answers in a fixed JSON schema; nothing it writes is executed.
 
-Gate files: a PR that changes the workflows, this script, the rules or CODEOWNERS gets a critical finding of its
-own (it could otherwise add a second, always-green check under the same name). The owner lets one such PR through
-by setting the repository variable AI_REVIEW_ALLOW_GATE_CHANGE to its number; the finding is then a warning.
+Needs the owner: two kinds of change get a critical finding of their own, whatever Claude says.
+  - gate files: the workflows, this script, the rules or CODEOWNERS (a PR could otherwise add a second,
+    always-green check under the same name);
+  - opaque files Claude cannot read: databases, pickles (which run code when loaded), parquet, archives,
+    spreadsheets, minified code.
+The owner lets one such PR through by setting the repository variable AI_REVIEW_ALLOW_PR to its number; those
+findings are then warnings. Lockfiles and images are generated or harmless: left out, named, never blocking.
 
 Environment: ANTHROPIC_API_KEY, GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, BASE_SHA, HEAD_SHA,
 optional AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-AI_REVIEW_BLOCK_ON (critical | warning), AI_REVIEW_ALLOW_GATE_CHANGE (a PR number), GITHUB_STEP_SUMMARY.
+AI_REVIEW_BLOCK_ON (critical | warning), AI_REVIEW_ALLOW_PR (a PR number), AI_REVIEW_BOT_LOGIN (default github-actions[bot]), GITHUB_STEP_SUMMARY.
 """
 from __future__ import annotations
 
@@ -45,8 +49,13 @@ MAX_INLINE = 25
 # its rules and code owners
 GATE_FILES = re.compile(r"^(\.github/(workflows|actions)/|ci/ai_review\.py$|\.github/REVIEW_RULES\.md$|"
                         r"(\.github/|docs/)?CODEOWNERS$)")
-SKIP_FILES = re.compile(r"(^|/)(package-lock\.json|yarn\.lock|poetry\.lock|.*\.min\.(js|css)|.*\.(png|jpg|jpeg|gif|"
-                        r"ico|pdf|pkl|parquet|zip|gz|db|sqlite|xlsx))$", re.IGNORECASE)
+# left out of what Claude reads. GENERATED never blocks; OPAQUE needs the owner (see gate_findings)
+GENERATED_FILES = re.compile(r"(^|/)(package-lock\.json|yarn\.lock|poetry\.lock|.*\.(png|jpg|jpeg|gif|ico|svg|pdf))$",
+                             re.IGNORECASE)
+OPAQUE_FILES = re.compile(r"(^|/).*\.(min\.js|min\.css|pkl|pickle|joblib|parquet|feather|npy|npz|h5|zip|gz|tar|7z|"
+                          r"db|sqlite|sqlite3|xlsx|xls|bin|exe|dll|so|whl)$", re.IGNORECASE)
+SKIP_FILES = re.compile(f"(?:{GENERATED_FILES.pattern})|(?:{OPAQUE_FILES.pattern})", re.IGNORECASE)
+BOT_LOGIN = "github-actions[bot]"    # who GITHUB_TOKEN comments as: only its comments are read back
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -201,18 +210,29 @@ def changed_paths(base: str, head: str) -> list[str]:
 
 
 def gate_findings(paths: list[str], pr_number: str, allowed: str) -> list[Finding]:
-    """One finding per changed gate file: critical, or a warning if the owner allowed this PR by its number."""
-    ok = allowed.strip().lstrip("#") == str(pr_number).strip() and allowed.strip() != ""
-    note = ("The owner allowed this PR with AI_REVIEW_ALLOW_GATE_CHANGE: delete that variable after the merge."
-            if ok else "If the change is intended, the owner sets the repository variable AI_REVIEW_ALLOW_GATE_CHANGE "
-                       "to this PR's number and re-runs the check.")
-    return [Finding("warning" if ok else "critical", "security", p, 0, "Changes the merge gate",
-                    f"`{p}` decides how pull requests are checked. A change here can weaken or bypass the required "
-                    "\"AI review\" check (for example a second workflow with a job of the same name that always "
-                    "passes), and the review of this PR still runs the old version from the base branch.",
-                    "A PR that adds an always-green job named \"AI review\" could satisfy the required check "
-                    "without a real review.", note)
-            for p in paths if GATE_FILES.search(p)]
+    """Changes that need the owner: gate files and opaque files. Critical, or a warning once the owner allowed
+    this PR by setting AI_REVIEW_ALLOW_PR to its number."""
+    ok = allowed.strip() != "" and allowed.strip().lstrip("#") == str(pr_number).strip()
+    how = ("The owner allowed this PR with AI_REVIEW_ALLOW_PR: delete that variable after the merge." if ok else
+           "Once the owner has checked it, they set the repository variable AI_REVIEW_ALLOW_PR to this PR's number "
+           "and re-run the check.")
+    sev = "warning" if ok else "critical"
+    out = []
+    for p in paths:
+        if GATE_FILES.search(p):
+            out.append(Finding(sev, "security", p, 0, "Changes the merge gate",
+                               f"`{p}` decides how pull requests are checked. A change here can weaken or bypass the "
+                               "required \"AI review\" check, and the review of this PR still runs the old version "
+                               "from the base branch.",
+                               "A PR that adds an always-green job named \"AI review\" could satisfy the required "
+                               "check without a real review.", how))
+        elif OPAQUE_FILES.search(p):
+            out.append(Finding(sev, "data_integrity", p, 0, "Binary or data file the AI review cannot read",
+                               f"`{p}` is a database, pickle, archive, spreadsheet or minified file. The review "
+                               "cannot see what changed inside it.",
+                               "A modified database or ledger, or a pickle that runs code when it is loaded, would "
+                               "merge with nobody having looked at it.", how))
+    return out
 
 
 def build_prompt(rules: str, title: str, body: str, diff: str, files: dict[str, str], notes: list[str]) -> str:
@@ -302,6 +322,11 @@ class GitHub:
                                "X-GitHub-Api-Version": "2022-11-28"})
         self.base = f"https://api.github.com/repos/{repo}"
         self.pr = pr
+        self.bot = os.environ.get("AI_REVIEW_BOT_LOGIN", "").strip() or BOT_LOGIN
+
+    def _mine(self, items: list[dict]) -> list[dict]:
+        """Only what this reviewer posted: anyone can write a comment that starts with the marker."""
+        return [i for i in items if (i.get("user") or {}).get("login") == getattr(self, "bot", BOT_LOGIN)]
 
     def _call(self, method: str, path: str, **kw) -> Any:
         r = self.s.request(method, self.base + path, timeout=30, **kw)
@@ -321,8 +346,8 @@ class GitHub:
     def posted_fingerprints(self) -> set[str]:
         """Fingerprints already on the PR: in inline comments and in review bodies (where comments land when
         GitHub refused their line anchors)."""
-        bodies = [c.get("body") or "" for c in self._pages(f"/pulls/{self.pr}/comments")]
-        bodies += [r.get("body") or "" for r in self._pages(f"/pulls/{self.pr}/reviews")]
+        bodies = [c.get("body") or "" for c in self._mine(self._pages(f"/pulls/{self.pr}/comments"))]
+        bodies += [r.get("body") or "" for r in self._mine(self._pages(f"/pulls/{self.pr}/reviews"))]
         return {m for b in bodies for m in FP_RE.findall(b)}
 
     def post_review(self, commit: str, body: str, comments: list[dict]) -> None:
@@ -338,7 +363,8 @@ class GitHub:
                        json={"commit_id": commit, "event": "COMMENT", "body": body + "\n\n" + extra})
 
     def upsert_summary(self, body: str) -> None:
-        mine = [c for c in self._pages(f"/issues/{self.pr}/comments") if (c.get("body") or "").startswith(MARKER)]
+        mine = [c for c in self._mine(self._pages(f"/issues/{self.pr}/comments"))
+                if (c.get("body") or "").startswith(MARKER)]
         if mine:
             self._call("PATCH", f"/issues/comments/{mine[-1]['id']}", json={"body": body})
         else:
@@ -388,23 +414,27 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
         if not env.get("ANTHROPIC_API_KEY") and client is None:
             raise ReviewError("the ANTHROPIC_API_KEY repository secret is not set")
         gate = gate_findings((changed_fn or changed_paths)(env["BASE_SHA"], env["HEAD_SHA"]), env.get("PR_NUMBER", ""),
-                             env.get("AI_REVIEW_ALLOW_GATE_CHANGE", "") or "")
+                             env.get("AI_REVIEW_ALLOW_PR", "") or "")
         diff, files, notes, anchor_diff = gather_fn(env["BASE_SHA"], env["HEAD_SHA"])
-        if not diff.strip() and not gate:
+        if not diff.strip():
             only = next((n for n in notes if n.startswith("changed but not shown")), "")
-            text = (f"{MARKER}\n## AI review\n✅ **Passed, not reviewed:** this PR only changes generated or binary "
-                    f"files, which the AI review does not read ({only.partition(': ')[2]}). Check them by hand."
-                    if only else f"{MARKER}\n## AI review\n✅ **Passed:** the PR changes no files.")
-            report(text)
-            gh.upsert_summary(text)
-            return 0
-        prompt = build_prompt(env.get("REVIEW_RULES", ""), env.get("PR_TITLE", ""), env.get("PR_BODY", ""),
-                              diff, files, notes)
-        if client is None:
-            import anthropic
+            if not gate:
+                text = (f"{MARKER}\n## AI review\n✅ **Passed, not reviewed:** this PR only changes generated files "
+                        f"(lockfiles, images), which the AI review does not read ({only.partition(': ')[2]})."
+                        if only else f"{MARKER}\n## AI review\n✅ **Passed:** the PR changes no files.")
+                report(text)
+                gh.upsert_summary(text)
+                return 0
+            data = {"summary": "No text changes for Claude to review; only files that need the owner's check.",
+                    "sensitive_areas": [], "findings": []}
+        else:
+            prompt = build_prompt(env.get("REVIEW_RULES", ""), env.get("PR_TITLE", ""), env.get("PR_BODY", ""),
+                                  diff, files, notes)
+            if client is None:
+                import anthropic
 
-            client = anthropic.Anthropic()
-        data = ask_claude(client, prompt, model, effort)
+                client = anthropic.Anthropic()
+            data = ask_claude(client, prompt, model, effort)
     except ReviewError as e:
         text = (f"{MARKER}\n## AI review\n🛑 **Review not completed:** {e}.\n\nThe check fails closed: the PR cannot "
                 "merge until a review runs. Re-run the check once the cause is fixed.")
@@ -433,12 +463,16 @@ def run(env: dict[str, str], client: Any = None, gh: Any = None, gather_fn=gathe
             off_diff.append(f)
     text = summary_text(data, findings, blocked, block_on, off_diff, model)
     report(text)
+    # posting problems never change the verdict; one failing must not stop the other
     try:
         gh.upsert_summary(text)
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::could not post the summary comment: {e}")
+    try:
         if inline:
             gh.post_review(env["HEAD_SHA"], f"AI review: {len(inline)} new inline comment(s).", inline)
-    except Exception as e:  # noqa: BLE001 - posting problems never change the verdict
-        print(f"::warning::could not post the review comments: {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"::warning::could not post the inline comments: {e}")
     for f in blocked:
         print(f"::error file={f.path},line={max(f.line, 1)}::{f.severity.upper()}: {f.title}")
     return 1 if blocked else 0

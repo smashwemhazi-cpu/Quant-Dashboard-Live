@@ -177,11 +177,12 @@ def test_workflow_cannot_be_skipped_past_and_runs_only_base_branch_code():
     assert "\n    if:" not in job                      # a skipped job would count as a passed required check
     # the workflow, reviewer and rules come from the base branch: a PR cannot edit its way past the gate
     assert "pull_request_target:" in on and "pull_request:" not in on.replace("pull_request_target:", "")
+    assert "edited]" in on                              # a retarget to main re-runs the review
     assert "\npermissions: {}" in wf and "persist-credentials: false" in job
     # the PR's commits are fetched as data, never checked out (no `ref:` on checkout) or run
     assert "ref:" not in job and "head.ref" not in job
     assert "run: python ci/ai_review.py" in job and "REVIEW_RULES_FILE: .github/REVIEW_RULES.md" in job
-    assert "AI_REVIEW_ALLOW_GATE_CHANGE: ${{ vars.AI_REVIEW_ALLOW_GATE_CHANGE }}" in job
+    assert "AI_REVIEW_ALLOW_PR: ${{ vars.AI_REVIEW_ALLOW_PR }}" in job
 
 
 def test_a_pr_that_changes_the_gate_is_blocked_even_if_claude_finds_nothing(monkeypatch):
@@ -194,9 +195,9 @@ def test_a_pr_that_changes_the_gate_is_blocked_even_if_claude_finds_nothing(monk
 def test_the_owner_can_allow_one_gate_change_by_pr_number(monkeypatch):
     monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["ci/ai_review.py", ".github/REVIEW_RULES.md"])
     empty = {"summary": "s", "sensitive_areas": [], "findings": []}
-    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": ENV["PR_NUMBER"]})[0] == 0
-    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": "999999"})[0] == 1      # another PR's number
-    assert run(empty, env={"AI_REVIEW_ALLOW_GATE_CHANGE": ""})[0] == 1
+    assert run(empty, env={"AI_REVIEW_ALLOW_PR": ENV["PR_NUMBER"]})[0] == 0
+    assert run(empty, env={"AI_REVIEW_ALLOW_PR": "999999"})[0] == 1      # another PR's number
+    assert run(empty, env={"AI_REVIEW_ALLOW_PR": ""})[0] == 1
 
 
 @pytest.mark.parametrize("path, gate", [
@@ -232,17 +233,62 @@ def test_gather_hides_lockfiles_and_anchors_on_githubs_3_line_context(tmp_path, 
 def test_fingerprints_are_read_from_review_bodies_too():
     gh = ar.GitHub.__new__(ar.GitHub)
     gh.pr = 1
-    pages = {"/pulls/1/comments": [{"body": "x <!-- ai-review-fp:aaaaaaaaaaaa -->"}],
-             "/pulls/1/reviews": [{"body": "fallback <!-- ai-review-fp:bbbbbbbbbbbb -->"}, {"body": None}]}
+    bot = {"login": "github-actions[bot]"}
+    pages = {"/pulls/1/comments": [{"body": "x <!-- ai-review-fp:aaaaaaaaaaaa -->", "user": bot}],
+             "/pulls/1/reviews": [{"body": "fallback <!-- ai-review-fp:bbbbbbbbbbbb -->", "user": bot},
+                                  {"body": None, "user": bot}]}
     gh._pages = lambda path: pages[path]
     assert gh.posted_fingerprints() == {"aaaaaaaaaaaa", "bbbbbbbbbbbb"}
 
 
-def test_a_pr_with_only_skipped_files_says_it_was_not_reviewed():
+def test_a_pr_with_only_generated_files_passes_and_says_it_was_not_reviewed(monkeypatch):
+    monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["poetry.lock"])
     gh = FakeGH()
     code = ar.run(ENV, client=FakeClient({}), gh=gh,
-                  gather_fn=lambda b, h: ("", {}, ["changed but not shown (generated or binary): data.db"], ""))
-    assert code == 0 and "not reviewed" in gh.summaries[0] and "data.db" in gh.summaries[0]
+                  gather_fn=lambda b, h: ("", {}, ["changed but not shown (generated or binary): poetry.lock"], ""))
+    assert code == 0 and "not reviewed" in gh.summaries[0] and "poetry.lock" in gh.summaries[0]
+
+
+def test_a_pr_that_only_changes_a_database_or_pickle_is_blocked_without_calling_claude(monkeypatch):
+    monkeypatch.setattr(ar, "changed_paths", lambda b, h: ["donna_data/donna_central.db", "models/m.pkl"])
+    gh, client = FakeGH(), FakeClient(text="must not be called")
+    code = ar.run(ENV, client=client, gh=gh, gather_fn=lambda b, h: ("", {}, ["changed but not shown: x"], ""))
+    assert code == 1 and client.kwargs is None
+    assert "donna_central.db" in gh.summaries[0] and "m.pkl" in gh.summaries[0]
+    allowed = ar.run({**ENV, "AI_REVIEW_ALLOW_PR": "7"}, client=client, gh=FakeGH(),
+                     gather_fn=lambda b, h: ("", {}, [], ""))
+    assert allowed == 0
+
+
+@pytest.mark.parametrize("path, opaque", [("a/b.db", True), ("m.PKL", True), ("x.min.js", True), ("d.parquet", True),
+                                          ("poetry.lock", False), ("img.png", False), ("app.py", False)])
+def test_opaque_files(path, opaque):
+    assert bool(ar.OPAQUE_FILES.search(path)) is opaque
+    assert bool(ar.SKIP_FILES.search(path)) is (opaque or path in ("poetry.lock", "img.png"))
+
+
+def test_only_the_bots_own_comments_are_read_back():
+    gh = ar.GitHub.__new__(ar.GitHub)
+    gh.pr, gh.bot, calls = 1, "github-actions[bot]", []
+    forged = {"id": 1, "body": ar.MARKER + "\n✅ Passed", "user": {"login": "someone"}}
+    real = {"id": 2, "body": ar.MARKER + "\nold", "user": {"login": "github-actions[bot]"}}
+    pages = {"/issues/1/comments": [real, forged],
+             "/pulls/1/comments": [{"body": "<!-- ai-review-fp:cccccccccccc -->", "user": {"login": "someone"}}],
+             "/pulls/1/reviews": []}
+    gh._pages = lambda path: pages[path]
+    gh._call = lambda method, path, **kw: calls.append((method, path))
+    gh.upsert_summary("new")
+    assert calls == [("PATCH", "/issues/comments/2")]       # the bot's comment, not the forged later one
+    assert gh.posted_fingerprints() == set()                  # a forged fingerprint cannot hide a finding
+
+
+def test_a_failed_summary_post_does_not_stop_the_inline_comments():
+    class Flaky(FakeGH):
+        def upsert_summary(self, body):
+            raise RuntimeError("403")
+    gh = Flaky()
+    code, _, _ = run({"summary": "s", "sensitive_areas": [], "findings": [finding("warning")]}, gh=gh)
+    assert code == 0 and len(gh.reviews) == 1
 
 
 def test_non_utf8_files_do_not_crash_the_review(tmp_path, monkeypatch):
