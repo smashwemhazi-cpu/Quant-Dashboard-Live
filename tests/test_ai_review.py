@@ -65,12 +65,44 @@ def test_lockfiles_binaries_and_deletions_are_skipped_with_a_note():
         {"filename": "poetry.lock", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
         {"filename": "img/logo.png", "status": "added"},
         {"filename": "old.py", "status": "removed", "patch": "@@ -1 +0,0 @@\n-x"},
-        {"filename": "big.py", "status": "modified"},  # GitHub omits patch for huge diffs
         {"filename": "src/app.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
     ]
     reviewed, skipped, text = ar.build_diff(files, 10_000)
     assert [fd.path for fd in reviewed] == ["src/app.py"]
-    assert len(skipped) == 4 and "### FILE: src/app.py" in text
+    assert len(skipped) == 3 and "### FILE: src/app.py" in text
+
+
+@pytest.mark.parametrize("name", ["big.py", "models/state.pkl", "data/trades.sqlite"])
+def test_a_file_github_sends_without_a_diff_fails_closed(name):
+    files = [{"filename": "src/app.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
+             {"filename": name, "status": "modified"}]  # no patch: too large or binary
+    with pytest.raises(ar.ReviewError, match="no text diff"):
+        ar.build_diff(files, 10_000)
+
+
+@pytest.mark.parametrize("path,skipped", [
+    ("build/out.js", True), ("dist/app.js", True), ("vendor/lib.py", True),
+    ("web/node_modules/x/index.js", True),
+    ("tools/build/deploy.py", False), ("src/vendor/exchange_client.py", False),
+    ("scripts/dist/release.sh", False),
+])
+def test_build_dirs_are_skipped_only_at_the_repo_root(path, skipped):
+    assert ar.should_skip(path) is skipped
+
+
+def test_a_pr_github_lists_only_partly_fails_closed(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("PR_NUMBER", "7")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "abc"}, "changed_files": 2}
+        if p.endswith("/pulls/7") else
+        [{"filename": "src/x.py", "status": "modified", "patch": PATCH}], {}))
+    monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: pytest.fail("must not review a partial PR"))
+    assert ar.main() == 1
+    assert "listed 1 of 2" in capsys.readouterr().out
 
 
 def test_a_diff_too_large_to_review_whole_fails_closed():

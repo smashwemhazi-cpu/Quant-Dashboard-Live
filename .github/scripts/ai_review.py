@@ -35,9 +35,13 @@ DEFAULT_MODEL = "claude-opus-5-5"
 # Files whose diffs carry no reviewable logic.
 SKIP_PATTERNS = [
     r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|composer\.lock)$",
-    r"\.(png|jpe?g|gif|ico|svg|webp|pdf|zip|gz|whl|parquet|feather|pkl|db|sqlite3?)$",
+    # Images/archives only. Data files (.pkl, .db, .sqlite, .parquet) are NOT skipped: pickles can
+    # carry code, so with no text diff they fail closed and get a human look.
+    r"\.(png|jpe?g|gif|ico|svg|webp|pdf|zip|gz|whl)$",
     r"\.min\.(js|css)$",
-    r"(^|/)(dist|build|node_modules|vendor)/",
+    # Build output only at the repo root: tools/build/deploy.py is real source and is reviewed.
+    r"^(dist|build|vendor)/",
+    r"(^|/)node_modules/",
 ]
 
 # Deterministic "sensitive area" pass: auth, secrets, payments/money movement, data.
@@ -208,8 +212,12 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
             continue
         patch = f.get("patch")
         if not patch:
-            skipped.append(f"{path} (no text diff from GitHub: binary or too large)")
-            continue
+            # GitHub omits the patch for very large or binary files. Unseen code must not pass.
+            raise ReviewError(
+                f"GitHub returned no text diff for {path} (binary or too large to show), so it "
+                "cannot be reviewed. Split the change, or have a human review this file and merge "
+                "with an admin override."
+            )
         reviewed.append(annotate_patch(path, status, patch))
     parts = [f"### FILE: {fd.path} ({fd.status})\n{fd.annotated}" for fd in reviewed]
     text = "\n\n".join(parts)
@@ -303,7 +311,7 @@ def fetch_files(repo: str, pr: int, token: str) -> list[dict]:
             return files
         page += 1
         if page > 30:  # GitHub caps this listing at 3,000 files
-            return files
+            raise ReviewError("The PR changes 3,000+ files, more than GitHub lists; split it.")
 
 
 def ask_claude(model: str, effort: str, pr_meta: dict, sensitive: list[str], diff_text: str) -> dict:
@@ -417,7 +425,11 @@ def main() -> int:
     try:
         meta, _ = gh("GET", f"/repos/{repo}/pulls/{pr}", token)
         head_sha = meta["head"]["sha"]
-        reviewed, skipped, diff_text = build_diff(fetch_files(repo, pr, token), max_chars)
+        files = fetch_files(repo, pr, token)
+        if isinstance(meta.get("changed_files"), int) and len(files) < meta["changed_files"]:
+            raise ReviewError(f"GitHub listed {len(files)} of {meta['changed_files']} changed files; "
+                              "a partial review cannot pass. Split the PR.")
+        reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
         if not reviewed:
             body = review_body("No reviewable code changes (only deleted, generated or binary files).",
