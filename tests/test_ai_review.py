@@ -334,3 +334,23 @@ def test_workflow_has_no_pr_controlled_trigger():
     block = re.search(r"^on:\n((?:[ \t]+.*\n)+)", text, re.M).group(1)
     triggers = re.findall(r"^  ([a-z_]+):", block, re.M)
     assert triggers == ["pull_request_target"]
+
+
+def test_long_findings_fit_without_the_hard_cut(monkeypatch):
+    big = [{"path": f"f{i}.py", "line": 1, "severity": "warning", "category": "logic",
+            "title": "t" * 300, "explanation": "e" * 20_000, "suggestion": "s" * 5_000} for i in range(40)]
+    big[-1]["severity"] = "critical"
+    big[-1]["title"] = "LAST CRITICAL"
+    body = ar.review_body("S" * 90_000, big, big, [], [], "abcdef1", "m")
+    sent = []
+
+    def gh(m, p, t, b=None):
+        sent.append(b)
+        if len(sent) == 1:
+            raise ar.ReviewError("bad anchor", status=422)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", gh)
+    ar.post_review("o/r", 1, "t", "sha", body, big)
+    final = sent[1]["body"]
+    assert len(final) <= ar.MAX_BODY and "review truncated" not in final
+    assert final.count("LAST CRITICAL") == 2 and ar.FOOTER_START in final

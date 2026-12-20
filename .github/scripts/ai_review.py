@@ -41,6 +41,7 @@ SKIP_PATTERNS = [
 MAX_LIST = 25           # entries per list in the review body
 MAX_BODY = 60_000       # GitHub rejects review bodies over 65,536 characters
 MAX_SUMMARY = 5_000     # the model's summary is capped on its own so it cannot push out findings
+MAX_ENTRY = 800         # each finding listed in the body; two full lists + summary stay under MAX_BODY
 LOCKFILE = re.compile(r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|"
                       r"Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock)$")
 HUMAN_LOOK = "needs a human look"
@@ -285,6 +286,21 @@ def comment_body(f: dict) -> str:
     return body
 
 
+def finding_lines(findings: list[dict]) -> list[str]:
+    """Findings listed in the review body: criticals first, each entry capped, so the list can
+    never outgrow MAX_BODY and cap_body never has to cut a finding. The job log has them all."""
+    ordered = sorted(findings, key=lambda f: f.get("severity") != "critical")
+    out = []
+    for f in ordered[:MAX_LIST]:
+        entry = f"`{f.get('path')}`:{f.get('line')} — " + comment_body(f).replace("\n\n", " ")
+        if len(entry) > MAX_ENTRY:
+            entry = entry[:MAX_ENTRY] + "… _(full text in the job log)_"
+        out.append(f"- {entry}")
+    if len(ordered) > MAX_LIST:
+        out.append(f"- ... and {len(ordered) - MAX_LIST} more (all listed as annotations in the job log)")
+    return out
+
+
 def bounded(items: list[str]) -> list[str]:
     if len(items) <= MAX_LIST:
         return items
@@ -332,13 +348,7 @@ def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive
                   "These always get a human look before merge, whatever the verdict:"]
         lines += [f"- {s}" for s in bounded(sensitive)]
     if loose:
-        lines += ["", "### Findings not on a changed line"]
-        # Criticals first, so an overflow note never hides one.
-        ordered = sorted(loose, key=lambda f: f.get("severity") != "critical")
-        for f in ordered[:MAX_LIST]:
-            lines += [f"- `{f.get('path')}`:{f.get('line')} — " + comment_body(f).replace("\n\n", " ")]
-        if len(ordered) > MAX_LIST:
-            lines += [f"- ... and {len(ordered) - MAX_LIST} more (all listed as annotations in the job log)"]
+        lines += ["", "### Findings not on a changed line"] + finding_lines(loose)
     if skipped:
         lines += ["", DETAILS_START, ""]
         lines += [f"- {s}" for s in bounded(skipped)]
@@ -457,9 +467,7 @@ def post_review(repo: str, pr: int, token: str, head_sha: str, body: str, inline
             raise
         # One bad anchor makes GitHub reject the whole review: fall back to a body-only review.
         print(f"::warning::Inline comments rejected ({e}); posting them in the review body instead.")
-        ordered = sorted(inline, key=lambda f: f.get("severity") != "critical")
-        extra = "### Inline findings\n" + "\n".join(
-            f"- `{f['path']}`:{f['line']} — " + comment_body(f).replace("\n\n", " ") for f in ordered)
+        extra = "### Inline findings\n" + "\n".join(finding_lines(inline))
         gh("POST", f"/repos/{repo}/pulls/{pr}/reviews", token,
            {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(insert_before_tail(body, extra))})
 
