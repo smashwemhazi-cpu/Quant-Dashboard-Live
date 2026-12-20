@@ -197,6 +197,20 @@ def sensitive_reasons(fd: FileDiff) -> list[str]:
     return reasons
 
 
+# Data/binary formats that can carry code or state. GitHub reports 0 changed lines for binaries,
+# so for these "0 lines" does NOT mean "nothing changed".
+OPAQUE = re.compile(r"\.(pkl|pickle|joblib|db|sqlite3?|parquet|feather|npy|npz|h5|hdf5|bin|so|dll|dylib|exe|pyc|jar|class|wasm)$", re.I)
+
+
+def no_content_change(f: dict) -> bool:
+    """True for files GitHub sends without a patch because there is genuinely no content diff:
+    a pure rename, an empty new file (e.g. __init__.py) or a chmod. Opaque data/binary formats
+    never count, since GitHub shows 0 lines for those even when their content changed."""
+    if f.get("additions", 0) or f.get("deletions", 0) or f.get("changes", 0):
+        return False
+    return not OPAQUE.search(f["filename"])
+
+
 def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[str], str]:
     """Return (reviewed files, skipped notes, diff text). Raises ReviewError if the
     reviewable diff is larger than max_chars: a partial review must never pass the gate."""
@@ -211,6 +225,9 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
             skipped.append(f"{path} (lockfile/binary/generated)")
             continue
         patch = f.get("patch")
+        if not patch and no_content_change(f):
+            skipped.append(f"{path} (rename, empty file or mode change: no content to review)")
+            continue
         if not patch:
             # GitHub omits the patch for very large or binary files. Unseen code must not pass.
             raise ReviewError(
@@ -300,6 +317,8 @@ def gh(method: str, path: str, token: str, body: dict | None = None) -> tuple[ob
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:500]
         raise ReviewError(f"GitHub {method} {path} failed: HTTP {e.code} {detail}") from e
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        raise ReviewError(f"GitHub {method} {path} failed: {type(e).__name__}: {e}") from e
 
 
 def fetch_files(repo: str, pr: int, token: str) -> list[dict]:

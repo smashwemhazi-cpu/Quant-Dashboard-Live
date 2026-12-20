@@ -75,7 +75,8 @@ def test_lockfiles_binaries_and_deletions_are_skipped_with_a_note():
 @pytest.mark.parametrize("name", ["big.py", "models/state.pkl", "data/trades.sqlite"])
 def test_a_file_github_sends_without_a_diff_fails_closed(name):
     files = [{"filename": "src/app.py", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"},
-             {"filename": name, "status": "modified"}]  # no patch: too large or binary
+             # no patch: too large (GitHub still reports the line counts) or opaque binary
+             {"filename": name, "status": "modified", **({"additions": 9000, "changes": 9000} if name.endswith(".py") else {})}]
     with pytest.raises(ar.ReviewError, match="no text diff"):
         ar.build_diff(files, 10_000)
 
@@ -175,3 +176,29 @@ def test_end_to_end_warnings_only_passes(monkeypatch):
         {"path": "src/x.py", "line": 41, "severity": "warning", "category": "performance",
          "title": "w", "explanation": "e", "suggestion": ""}]})
     assert ar.main() == 0
+
+
+@pytest.mark.parametrize("f", [
+    {"filename": "pkg/__init__.py", "status": "added", "additions": 0, "deletions": 0, "changes": 0},
+    {"filename": "new/name.py", "status": "renamed", "additions": 0, "deletions": 0, "changes": 0},
+    {"filename": "run.sh", "status": "modified", "additions": 0, "deletions": 0, "changes": 0},
+])
+def test_renames_empty_files_and_chmods_are_skipped_not_blocked(f):
+    reviewed, skipped, _ = ar.build_diff([f], 10_000)
+    assert reviewed == [] and "no content to review" in skipped[0]
+
+
+def test_a_binary_data_file_with_zero_reported_lines_still_fails_closed():
+    f = {"filename": "models/state.pkl", "status": "modified", "additions": 0, "deletions": 0, "changes": 0}
+    with pytest.raises(ar.ReviewError, match="no text diff"):
+        ar.build_diff([f], 10_000)
+
+
+def test_network_errors_become_a_clear_fail_closed_message(monkeypatch):
+    import urllib.error
+
+    def boom(*a, **k):
+        raise urllib.error.URLError("dns failure")
+    monkeypatch.setattr(ar.urllib.request, "urlopen", boom)
+    with pytest.raises(ar.ReviewError, match="URLError"):
+        ar.gh("GET", "/repos/o/r/pulls/1", "t")
