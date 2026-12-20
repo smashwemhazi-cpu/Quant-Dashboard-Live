@@ -279,3 +279,58 @@ def test_review_body_stays_under_githubs_size_limit():
     body = ar.review_body("s" * 70_000, [], [], many, many, "abcdef1", "m")
     assert len(ar.cap_body(body)) <= ar.MAX_BODY + 200
     assert "... and 4975 more" in body
+
+
+def test_a_huge_lockfile_is_flagged_for_a_human_not_blocked():
+    f = {"filename": "poetry.lock", "status": "modified", "additions": 9000, "changes": 9000}
+    reviewed, skipped, _ = ar.build_diff([f], 10_000)
+    assert reviewed == [] and ar.HUMAN_LOOK in skipped[0]
+
+
+def test_huge_lockfile_lands_in_the_sensitive_list(monkeypatch):
+    _env(monkeypatch)
+    posted = []
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (posted.append(b) or {}, {}) if m == "POST" else (
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "a", "repo": {"full_name": "o/r"}}}
+        if p.endswith("/pulls/7") else
+        [{"filename": "uv.lock", "status": "modified", "additions": 9000, "changes": 9000}], {}))
+    assert ar.main() == 0
+    body = posted[0]["body"]
+    assert "### Sensitive areas" in body and "uv.lock" in body.split("### Sensitive areas")[1]
+
+
+def test_long_summary_and_skipped_list_never_push_out_findings():
+    loose = [{"path": f"f{i}.py", "line": 1, "severity": "warning", "category": "logic",
+              "title": f"w{i}", "explanation": "e" * 300, "suggestion": ""} for i in range(30)]
+    loose.append({"path": "z.py", "line": 1, "severity": "critical", "category": "logic",
+                  "title": "THE CRITICAL", "explanation": "e", "suggestion": ""})
+    skipped = [f"img/{i}.png (image/PDF/node_modules)" + "x" * 200 for i in range(5000)]
+    body = ar.cap_body(ar.review_body("S" * 90_000, loose, loose, [], skipped, "abcdef1", "m"))
+    assert len(body) <= ar.MAX_BODY + 200
+    assert "THE CRITICAL" in body and "... and 6 more" in body
+    assert body.count("S") < ar.MAX_SUMMARY + 50
+
+
+def test_422_fallback_puts_inline_findings_before_the_skipped_list(monkeypatch):
+    sent = []
+
+    def gh(m, p, t, b=None):
+        sent.append(b)
+        if len(sent) == 1:
+            raise ar.ReviewError("bad anchor", status=422)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", gh)
+    body = ar.review_body("s", [], [], [], ["a.png (image)"], "abcdef1", "m")
+    f = [{"path": "a.py", "line": 3, "severity": "critical", "category": "logic",
+          "title": "INLINE", "explanation": "e", "suggestion": ""}]
+    ar.post_review("o/r", 1, "t", "sha", body, f)
+    final = sent[1]["body"]
+    assert final.index("INLINE") < final.index(ar.DETAILS_START) < final.index(ar.FOOTER_START)
+
+
+def test_workflow_has_no_pr_controlled_trigger():
+    import re
+    text = (_PATH.parents[1] / "workflows" / "ai-review.yml").read_text()
+    block = re.search(r"^on:\n((?:[ \t]+.*\n)+)", text, re.M).group(1)
+    triggers = re.findall(r"^  ([a-z_]+):", block, re.M)
+    assert triggers == ["pull_request_target"]

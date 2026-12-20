@@ -40,6 +40,10 @@ SKIP_PATTERNS = [
 ]
 MAX_LIST = 25           # entries per list in the review body
 MAX_BODY = 60_000       # GitHub rejects review bodies over 65,536 characters
+MAX_SUMMARY = 5_000     # the model's summary is capped on its own so it cannot push out findings
+LOCKFILE = re.compile(r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|"
+                      r"Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock)$")
+HUMAN_LOOK = "needs a human look"
 
 # Deterministic "sensitive area" pass: auth, secrets, payments/money movement, data.
 SENSITIVE_PATH = re.compile(
@@ -229,6 +233,11 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
         if not patch and no_content_change(f):
             skipped.append(f"{path} (rename, empty file or mode change: no content to review)")
             continue
+        if not patch and LOCKFILE.search(path):
+            # A big dependency bump: no code runs from a lockfile diff itself, so flag it loudly
+            # for a human instead of blocking every large dependency update.
+            skipped.append(f"{path} (lockfile too large for GitHub to show: {HUMAN_LOOK} at the dependency changes)")
+            continue
         if not patch:
             # GitHub omits the patch for very large or binary files. Unseen code must not pass.
             raise ReviewError(
@@ -282,9 +291,30 @@ def bounded(items: list[str]) -> list[str]:
     return items[:MAX_LIST] + [f"... and {len(items) - MAX_LIST} more"]
 
 
+DETAILS_START = "<details><summary>Files not reviewed</summary>"
+FOOTER_START = "<sub>Critical findings"
+
+
+def insert_before_tail(body: str, extra: str) -> str:
+    """Insert a section before the skipped-files list (or the footer), so findings are never
+    the part that gets cut by cap_body."""
+    for anchor in (DETAILS_START, FOOTER_START):
+        i = body.find(anchor)
+        if i != -1:
+            return body[:i] + extra.strip("\n") + "\n\n" + body[i:]
+    return body + "\n\n" + extra
+
+
 def cap_body(body: str) -> str:
+    """Keep the body under GitHub's limit, dropping the least important part first: the
+    skipped-files list goes before anything else is cut."""
     if len(body) <= MAX_BODY:
         return body
+    i, j = body.find(DETAILS_START), body.find("</details>")
+    if i != -1 and j > i:
+        body = body[:i] + "_(skipped-files list omitted to fit GitHub's size limit)_" + body[j + len("</details>"):]
+        if len(body) <= MAX_BODY:
+            return body
     return body[:MAX_BODY] + "\n\n_(review truncated to fit GitHub's size limit; full text in the job summary)_"
 
 
@@ -296,20 +326,24 @@ def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive
                if crit else "✅ **No critical issues.** Warnings below are informational and do not block the merge.")
     lines = [MARKER, "## AI review (production failures, not lint)", "", verdict, "",
              f"**{crit} critical · {warn} warning(s)** · commit `{head_sha[:7]}` · model `{model}`", "",
-             "### Summary", summary.strip() or "_(no summary)_"]
+             "### Summary", (summary.strip()[:MAX_SUMMARY] or "_(no summary)_")]
     if sensitive:
         lines += ["", "### Sensitive areas touched (auth / secrets / money / data)",
                   "These always get a human look before merge, whatever the verdict:"]
         lines += [f"- {s}" for s in bounded(sensitive)]
     if loose:
         lines += ["", "### Findings not on a changed line"]
-        for f in loose[:MAX_LIST]:
+        # Criticals first, so an overflow note never hides one.
+        ordered = sorted(loose, key=lambda f: f.get("severity") != "critical")
+        for f in ordered[:MAX_LIST]:
             lines += [f"- `{f.get('path')}`:{f.get('line')} — " + comment_body(f).replace("\n\n", " ")]
+        if len(ordered) > MAX_LIST:
+            lines += [f"- ... and {len(ordered) - MAX_LIST} more (all listed as annotations in the job log)"]
     if skipped:
-        lines += ["", "<details><summary>Files not reviewed</summary>", ""]
+        lines += ["", DETAILS_START, ""]
         lines += [f"- {s}" for s in bounded(skipped)]
         lines += ["", "</details>"]
-    lines += ["", "<sub>Critical findings fail the `ai-review` check and block the merge; warnings never do. "
+    lines += ["", FOOTER_START + " fail the `ai-review` check and block the merge; warnings never do. "
               "This review reads only the diff, so treat it as a second pair of eyes, not a sign-off.</sub>"]
     return "\n".join(lines)
 
@@ -423,10 +457,11 @@ def post_review(repo: str, pr: int, token: str, head_sha: str, body: str, inline
             raise
         # One bad anchor makes GitHub reject the whole review: fall back to a body-only review.
         print(f"::warning::Inline comments rejected ({e}); posting them in the review body instead.")
-        extra = "\n\n### Inline findings\n" + "\n".join(
-            f"- `{f['path']}`:{f['line']} — " + comment_body(f).replace("\n\n", " ") for f in inline)
+        ordered = sorted(inline, key=lambda f: f.get("severity") != "critical")
+        extra = "### Inline findings\n" + "\n".join(
+            f"- `{f['path']}`:{f['line']} — " + comment_body(f).replace("\n\n", " ") for f in ordered)
         gh("POST", f"/repos/{repo}/pulls/{pr}/reviews", token,
-           {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(body + extra)})
+           {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(insert_before_tail(body, extra))})
 
 
 def wf_escape(value: object, prop: bool = False) -> str:
@@ -477,6 +512,7 @@ def main() -> int:
                               "a partial review cannot pass. Split the PR.")
         reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
+        sensitive += [s for s in skipped if HUMAN_LOOK in s]
         if not reviewed:
             body = review_body("No reviewable code changes (only images, PDFs or empty/renamed files).",
                                [], [], sensitive, skipped, head_sha, model)
