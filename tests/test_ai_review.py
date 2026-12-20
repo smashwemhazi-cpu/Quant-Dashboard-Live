@@ -173,7 +173,7 @@ def test_workflow_cannot_be_skipped_past_and_runs_only_base_branch_code():
     wf = (ROOT / ".github/workflows/claude-review.yml").read_text()
     on = wf.split("\non:", 1)[1].split("\npermissions:", 1)[0]
     job = wf.split("jobs:", 1)[1]
-    assert "name: AI review" in job
+    assert "name: ai-review " in job                  # exactly the required check on main
     assert "\n    if:" not in job                      # a skipped job would count as a passed required check
     # the workflow, reviewer and rules come from the base branch: a PR cannot edit its way past the gate
     assert "pull_request_target:" in on and "pull_request:" not in on.replace("pull_request_target:", "")

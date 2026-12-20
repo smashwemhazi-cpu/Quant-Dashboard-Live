@@ -1,6 +1,6 @@
 """AI pull-request review: Claude reads the change, this script posts the inline comments and decides the gate.
 
-Run by .github/workflows/claude-review.yml on every pull request. The check it produces ("AI review") is a
+Run by .github/workflows/claude-review.yml on every pull request. The check it produces ("ai-review") is a
 required status check on main, so a PR cannot merge until it passes.
 
   Gate:  any finding at or above AI_REVIEW_BLOCK_ON (default: critical) -> the check fails, the merge is blocked.
@@ -45,7 +45,7 @@ FP_RE = re.compile(r"<!-- ai-review-fp:([0-9a-f]{12}) -->")
 MAX_FILE_CHARS = 150_000           # a changed file larger than this is reviewed from its diff only (and we say so)
 MAX_PROMPT_CHARS = 2_400_000       # about 600k tokens: above this the PR is too large to review in one pass
 MAX_INLINE = 25
-# files that decide the merge gate: workflows (any of them can create a check named "AI review"), the reviewer,
+# files that decide the merge gate: workflows (any of them can create a check named "ai-review"), the reviewer,
 # its rules and code owners
 GATE_FILES = re.compile(r"^(\.github/(workflows|actions)/|ci/ai_review\.py$|\.github/REVIEW_RULES\.md$|"
                         r"(\.github/|docs/)?CODEOWNERS$)")
@@ -222,9 +222,9 @@ def gate_findings(paths: list[str], pr_number: str, allowed: str) -> list[Findin
         if GATE_FILES.search(p):
             out.append(Finding(sev, "security", p, 0, "Changes the merge gate",
                                f"`{p}` decides how pull requests are checked. A change here can weaken or bypass the "
-                               "required \"AI review\" check, and the review of this PR still runs the old version "
+                               "required \"ai-review\" check, and the review of this PR still runs the old version "
                                "from the base branch.",
-                               "A PR that adds an always-green job named \"AI review\" could satisfy the required "
+                               "A PR that adds an always-green job named \"ai-review\" could satisfy the required "
                                "check without a real review.", how))
         elif OPAQUE_FILES.search(p):
             out.append(Finding(sev, "data_integrity", p, 0, "Binary or data file the AI review cannot read",

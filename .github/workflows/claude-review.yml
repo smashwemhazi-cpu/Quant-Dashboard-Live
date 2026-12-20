@@ -1,6 +1,6 @@
 name: claude-review
 # AI review on every pull request (ci/ai_review.py, rules in .github/REVIEW_RULES.md).
-# The job's check, "AI review", is a required status check on main:
+# The job's check, "ai-review", is a required status check on main:
 #   a critical finding fails it and blocks the merge; warnings and info are posted but do not block.
 #   It fails closed: no ANTHROPIC_API_KEY secret, an API error or an unfinished review also fails it.
 #
@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   review:
-    name: AI review                 # the required check's name: keep it in step with the branch protection
+    name: ai-review                 # the required check's exact name in the branch protection on main
     # No job-level `if`: a skipped job counts as passed for a required check, which would open a way around it.
     runs-on: ubuntu-latest
     timeout-minutes: 30
