@@ -314,8 +314,10 @@ FOOTER_START = "<sub>Critical findings"
 def insert_before_tail(body: str, extra: str) -> str:
     """Insert a section before the skipped-files list (or the footer), so findings are never
     the part that gets cut by cap_body."""
+    # rfind: the real sections are always last; model text or file names earlier in the body
+    # may quote the same markers.
     for anchor in (DETAILS_START, FOOTER_START):
-        i = body.find(anchor)
+        i = body.rfind(anchor)
         if i != -1:
             return body[:i] + extra.strip("\n") + "\n\n" + body[i:]
     return body + "\n\n" + extra
@@ -326,8 +328,9 @@ def cap_body(body: str) -> str:
     skipped-files list goes before anything else is cut."""
     if len(body) <= MAX_BODY:
         return body
-    i, j = body.find(DETAILS_START), body.find("</details>")
-    if i != -1 and j > i:
+    i = body.rfind(DETAILS_START)
+    j = body.find("</details>", i) if i != -1 else -1
+    if i != -1 and j != -1:
         body = body[:i] + "_(skipped-files list omitted to fit GitHub's size limit)_" + body[j + len("</details>"):]
         if len(body) <= MAX_BODY:
             return body

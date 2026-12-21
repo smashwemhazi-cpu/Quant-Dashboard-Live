@@ -354,3 +354,16 @@ def test_long_findings_fit_without_the_hard_cut(monkeypatch):
     final = sent[1]["body"]
     assert len(final) <= ar.MAX_BODY and "review truncated" not in final
     assert final.count("LAST CRITICAL") == 2 and ar.FOOTER_START in final
+
+
+def test_quoted_section_markers_in_model_text_do_not_move_the_cut():
+    quote = f"see {ar.DETAILS_START} and </details> and {ar.FOOTER_START}"
+    loose = [{"path": "a.py", "line": 1, "severity": "critical", "category": "logic",
+              "title": "KEEP ME", "explanation": quote, "suggestion": ""}]
+    skipped = [f"img/{i}.png" + "x" * 3000 for i in range(30)]
+    body = ar.review_body(quote + "S" * 4000, loose, loose, [], skipped, "abcdef1", "m")
+    capped = ar.cap_body(body)
+    assert "KEEP ME" in capped and "skipped-files list omitted" in capped
+    assert "review truncated" not in capped
+    moved = ar.insert_before_tail(body, "### Inline findings\n- X")
+    assert moved.index("### Inline findings") > moved.index("KEEP ME")
