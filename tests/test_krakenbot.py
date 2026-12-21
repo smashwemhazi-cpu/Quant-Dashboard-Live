@@ -1542,3 +1542,39 @@ def test_spot_dust_below_the_lot_step_is_below_minimum_not_an_order_error():
         with pytest.raises(BelowMinimum):
             b.normalise("BTC/EUR", q, 60000.0)
     assert b.normalise("BTC/EUR", 0.001234567891, 60000.04) == (0.00123456, 60000.0)
+
+
+def test_breakeven_only_after_enough_profit_and_only_tightens():
+    # long: entry 100, first stop distance 10, 1.5R = a best close of 115
+    assert bo.breakeven(90.0, 100.0, 10.0, 114.9, 1, 1.5, 0.0005) == 90.0           # not reached: untouched
+    assert bo.breakeven(90.0, 100.0, 10.0, 115.0, 1, 1.5, 0.0005) == 100.0 * 1.001  # entry + round-trip fees
+    assert bo.breakeven(104.0, 100.0, 10.0, 130.0, 1, 1.5, 0.0005) == 104.0         # a higher trail is kept
+    # short mirror: entry 100, best close 85
+    assert bo.breakeven(110.0, 100.0, 10.0, 85.0, -1, 1.5, 0.0005) == 100.0 * 0.999
+    assert bo.breakeven(96.0, 100.0, 10.0, 70.0, -1, 1.5, 0.0005) == 96.0
+    # off, or an old state file without the stop distance: nothing changes
+    assert bo.breakeven(90.0, 100.0, 10.0, 200.0, 1, 0.0, 0.0005) == 90.0
+    assert bo.breakeven(90.0, 100.0, None, 200.0, 1, 1.5, 0.0005) == 90.0
+
+
+def test_breakout_live_stop_reaches_breakeven_once_the_trade_is_1_5r_up(tmp_path):
+    b = FakeFut()
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_breakeven_r=1.5)
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    st = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]
+    entry, sd = st["entry"], st["sd"]
+    assert sd > 0 and st["stop"] < entry
+    c = entry + 1.6 * sd                                    # one closed candle 1.6R up, then a pullback close
+    t = b.h4[-1][0]
+    b.h4.append([t + bo.H4_MS, entry, c + 0.1, entry - 0.1, c, 150.0])
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()      # the live run every 4h sees each close
+    b.h4.append([t + 2 * bo.H4_MS, c, c, entry + 0.5 * sd, entry + 0.5 * sd, 100.0])
+    bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    st = json.load(open(tmp_path / "bo.json"))["positions"].get("BTC")
+    assert st is not None and st["stop"] >= entry, st       # the trade can no longer end below entry
+
+
+def test_config_rejects_bad_breakeven_r():
+    with pytest.raises(ValueError):
+        Config(breakout_breakeven_r=0.2).validate()
+    Config(breakout_breakeven_r=0.0).validate()
