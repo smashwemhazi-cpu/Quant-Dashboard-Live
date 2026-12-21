@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   release:
+    # A manual run from another branch must never publish to the release the PC downloads from.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
