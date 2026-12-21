@@ -281,22 +281,19 @@ def test_review_body_stays_under_githubs_size_limit():
     assert "... and 4975 more" in body
 
 
-def test_a_huge_lockfile_is_flagged_for_a_human_not_blocked():
+def test_a_huge_lockfile_fails_closed():
     f = {"filename": "poetry.lock", "status": "modified", "additions": 9000, "changes": 9000}
-    reviewed, skipped, _ = ar.build_diff([f], 10_000)
-    assert reviewed == [] and ar.HUMAN_LOOK in skipped[0]
+    with pytest.raises(ar.ReviewError, match="lockfile too large"):
+        ar.build_diff([f], 10_000)
 
 
-def test_huge_lockfile_lands_in_the_sensitive_list(monkeypatch):
+def test_huge_lockfile_fails_the_check(monkeypatch):
     _env(monkeypatch)
-    posted = []
-    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: (posted.append(b) or {}, {}) if m == "POST" else (
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: ({}, {}) if m == "POST" else (
         {"number": 7, "title": "t", "body": "", "head": {"sha": "a", "repo": {"full_name": "o/r"}}}
         if p.endswith("/pulls/7") else
         [{"filename": "uv.lock", "status": "modified", "additions": 9000, "changes": 9000}], {}))
-    assert ar.main() == 0
-    body = posted[0]["body"]
-    assert "### Sensitive areas" in body and "uv.lock" in body.split("### Sensitive areas")[1]
+    assert ar.main() == 1
 
 
 def test_long_summary_and_skipped_list_never_push_out_findings():

@@ -44,7 +44,6 @@ MAX_SUMMARY = 5_000     # the model's summary is capped on its own so it cannot 
 MAX_ENTRY = 800         # each finding listed in the body; two full lists + summary stay under MAX_BODY
 LOCKFILE = re.compile(r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|"
                       r"Pipfile\.lock|uv\.lock|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock)$")
-HUMAN_LOOK = "needs a human look"
 
 # Deterministic "sensitive area" pass: auth, secrets, payments/money movement, data.
 SENSITIVE_PATH = re.compile(
@@ -235,10 +234,13 @@ def build_diff(files: list[dict], max_chars: int) -> tuple[list[FileDiff], list[
             skipped.append(f"{path} (rename, empty file or mode change: no content to review)")
             continue
         if not patch and LOCKFILE.search(path):
-            # A big dependency bump: no code runs from a lockfile diff itself, so flag it loudly
-            # for a human instead of blocking every large dependency update.
-            skipped.append(f"{path} (lockfile too large for GitHub to show: {HUMAN_LOOK} at the dependency changes)")
-            continue
+            # A lockfile decides which code gets installed (resolved URLs, hashes, sources), and an
+            # unshowable one is exactly where a swapped entry could hide: fail closed.
+            raise ReviewError(
+                f"{path} is a lockfile too large for GitHub to show, so its dependency changes cannot "
+                "be reviewed. Split the dependency update into smaller PRs, or review the lockfile "
+                "by hand and have the owner lift the branch rule for that one merge."
+            )
         if not patch:
             # GitHub omits the patch for very large or binary files. Unseen code must not pass.
             raise ReviewError(
@@ -523,7 +525,6 @@ def main() -> int:
                               "a partial review cannot pass. Split the PR.")
         reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
-        sensitive += [s for s in skipped if HUMAN_LOOK in s]
         if not reviewed:
             body = review_body("No reviewable code changes (only images, PDFs or empty/renamed files).",
                                [], [], sensitive, skipped, head_sha, model)
