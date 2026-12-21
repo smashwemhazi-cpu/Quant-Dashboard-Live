@@ -9,13 +9,10 @@ name: ai-review
 # checked out or executed: the reviewer script comes from the base commit and reads the diff
 # through the GitHub API as text. Fork PRs fail closed inside the script without calling
 # Claude, so strangers cannot spend the API key on this public repo.
-#
-# `pull_request` stays for ONE transition PR only: pull_request_target always uses main's
-# workflow, and main gets that trigger only once this file is merged. The next PR removes it.
+# Do NOT add a `pull_request` trigger: it runs the PR's own copy of this file, which a PR could
+# edit to report a passing `ai-review`.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
-  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:

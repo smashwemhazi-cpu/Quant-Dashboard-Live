@@ -265,17 +265,114 @@ def test_inline_fallback_only_on_422_never_after_a_timeout(monkeypatch):
         calls.clear()
         monkeypatch.setattr(ar, "gh", fail(status))
         with pytest.raises(ar.ReviewError):
-            ar.post_review("o/r", 1, "t", "sha", "body", finding)
+            ar.post_review("o/r", 1, "t", "sha", ar.ReviewBody("body", []), finding)
         assert len(calls) == 1
     calls.clear()
     monkeypatch.setattr(ar, "gh", fail(422))
     with pytest.raises(ar.ReviewError):
-        ar.post_review("o/r", 1, "t", "sha", "body", finding)
+        ar.post_review("o/r", 1, "t", "sha", ar.ReviewBody("body", []), finding)
     assert len(calls) == 2 and "comments" not in calls[1]  # body-only retry
 
 
 def test_review_body_stays_under_githubs_size_limit():
     many = [f"`f{i}.py` — path" for i in range(5000)]
     body = ar.review_body("s" * 70_000, [], [], many, many, "abcdef1", "m")
-    assert len(ar.cap_body(body)) <= ar.MAX_BODY + 200
-    assert "... and 4975 more" in body
+    out = body.render()
+    assert len(out) <= ar.MAX_BODY and "... and 4975 more" in out
+
+
+def test_a_huge_lockfile_fails_closed():
+    f = {"filename": "poetry.lock", "status": "modified", "additions": 9000, "changes": 9000}
+    with pytest.raises(ar.ReviewError, match="lockfile too large"):
+        ar.build_diff([f], 10_000)
+
+
+def test_huge_lockfile_fails_the_check(monkeypatch):
+    _env(monkeypatch)
+    monkeypatch.setattr(ar, "gh", lambda m, p, t, b=None: ({}, {}) if m == "POST" else (
+        {"number": 7, "title": "t", "body": "", "head": {"sha": "a", "repo": {"full_name": "o/r"}}}
+        if p.endswith("/pulls/7") else
+        [{"filename": "uv.lock", "status": "modified", "additions": 9000, "changes": 9000}], {}))
+    assert ar.main() == 1
+
+
+def test_long_summary_and_skipped_list_never_push_out_findings():
+    loose = [{"path": f"f{i}.py", "line": 1, "severity": "warning", "category": "logic",
+              "title": f"w{i}", "explanation": "e" * 300, "suggestion": ""} for i in range(30)]
+    loose.append({"path": "z.py", "line": 1, "severity": "critical", "category": "logic",
+                  "title": "THE CRITICAL", "explanation": "e", "suggestion": ""})
+    skipped = [f"img/{i}.png (image/PDF/node_modules)" + "x" * 200 for i in range(5000)]
+    body = ar.review_body("S" * 90_000, loose, loose, [], skipped, "abcdef1", "m").render()
+    assert len(body) <= ar.MAX_BODY
+    assert "THE CRITICAL" in body and "... and 6 more" in body
+    assert body.count("S") < ar.MAX_SUMMARY + 50
+
+
+def test_422_fallback_puts_inline_findings_before_the_skipped_list(monkeypatch):
+    sent = []
+
+    def gh(m, p, t, b=None):
+        sent.append(b)
+        if len(sent) == 1:
+            raise ar.ReviewError("bad anchor", status=422)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", gh)
+    body = ar.review_body("s", [], [], [], ["a.png (image)"], "abcdef1", "m")
+    f = [{"path": "a.py", "line": 3, "severity": "critical", "category": "logic",
+          "title": "INLINE", "explanation": "e", "suggestion": ""}]
+    ar.post_review("o/r", 1, "t", "sha", body, f)
+    final = sent[1]["body"]
+    assert final.index("INLINE") < final.index(ar.DETAILS_START) < final.index(ar.FOOTER_START)
+
+
+def test_workflow_has_no_pr_controlled_trigger():
+    import re
+    text = (_PATH.parents[1] / "workflows" / "ai-review.yml").read_text()
+    # The on: block runs to the next top-level key; blank and comment lines stay inside it.
+    block = re.search(r"^on:[ \t]*\n((?:(?:[ \t]+.*|[ \t]*(?:#.*)?)\n)+)", text, re.M).group(1)
+    triggers = re.findall(r"^[ \t]+([a-z_]+):", block, re.M)
+    triggers = [t for t in triggers if t != "types" and t != "branches" and t != "paths"]
+    assert triggers == ["pull_request_target"]
+
+
+def test_long_findings_fit_without_the_hard_cut(monkeypatch):
+    big = [{"path": f"f{i}.py", "line": 1, "severity": "warning", "category": "logic",
+            "title": "t" * 300, "explanation": "e" * 20_000, "suggestion": "s" * 5_000} for i in range(40)]
+    big[-1]["severity"] = "critical"
+    big[-1]["title"] = "LAST CRITICAL"
+    body = ar.review_body("S" * 90_000, big, big, [], [], "abcdef1", "m")
+    sent = []
+
+    def gh(m, p, t, b=None):
+        sent.append(b)
+        if len(sent) == 1:
+            raise ar.ReviewError("bad anchor", status=422)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", gh)
+    ar.post_review("o/r", 1, "t", "sha", body, big)
+    final = sent[1]["body"]
+    assert len(final) <= ar.MAX_BODY and "review truncated" not in final
+    assert final.count("LAST CRITICAL") == 2 and ar.FOOTER_START in final
+
+
+def test_markers_in_model_text_or_file_names_do_not_move_the_cut(monkeypatch):
+    quote = f"see {ar.DETAILS_START} and </details> and {ar.FOOTER_START}"
+    loose = [{"path": "a.py", "line": 1, "severity": "critical", "category": "logic",
+              "title": "KEEP ME", "explanation": quote, "suggestion": ""}]
+    # PR-controlled file names that quote the markers, after the real section start
+    skipped = [f"img/{ar.DETAILS_START}/{i}.png" + "x" * 3000 for i in range(29)] + [f"{ar.FOOTER_START}.png"]
+    body = ar.review_body(quote + "S" * 4000, loose, loose, [], skipped, "abcdef1", "m")
+    capped = body.render()
+    assert "KEEP ME" in capped and "skipped-files list omitted" in capped
+    assert "review truncated" not in capped and capped.endswith(ar.FOOTER)
+    sent = []
+
+    def gh(m, p, t, b=None):
+        sent.append(b)
+        if len(sent) == 1:
+            raise ar.ReviewError("bad anchor", status=422)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", gh)
+    ar.post_review("o/r", 1, "t", "sha", body, [dict(loose[0], title="INLINE ONE")])
+    final = sent[1]["body"]
+    assert final.index("KEEP ME") < final.index("INLINE ONE") and final.endswith(ar.FOOTER)
