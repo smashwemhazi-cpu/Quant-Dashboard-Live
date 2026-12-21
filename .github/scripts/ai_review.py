@@ -18,8 +18,9 @@ A PR that changes the gate itself (any workflow, .github/actions/, .github/scrip
 CODEOWNERS; added, changed, deleted or renamed) gets a CRITICAL finding whatever Claude
 says: a new workflow could otherwise report an always-green check named `ai-review`. The
 owner lets one such PR through, after checking it, by setting the repository variable
-AI_REVIEW_ALLOW_PR to `<PR number>@<head commit>` (at least 7 characters of the SHA). The
-finding is then a warning for that exact commit only: any later push needs a new approval.
+AI_REVIEW_ALLOW_PR to `<PR number>@<full 40-character head commit SHA>`. The finding is then
+a warning for that exact commit only: any later push needs a new approval. (A short SHA prefix
+is refused: a new commit with the same 7-character prefix can be ground out in minutes.)
 
 Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, ANTHROPIC_API_KEY,
 optional AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
@@ -288,13 +289,13 @@ GATE_FILES = re.compile(r"^(\.github/(workflows|actions|scripts)/|(\.github/|doc
 
 
 def override_ok(allowed: str, pr: int, head_sha: str) -> bool:
-    """AI_REVIEW_ALLOW_PR approves one PR at one commit: `<pr>@<sha>`, with at least 7 hex
-    characters of the head SHA. A bare PR number is refused, because it would also approve
-    anything pushed after the owner looked."""
+    """AI_REVIEW_ALLOW_PR approves one PR at one commit: `<pr>@<full 40-character head SHA>`.
+    A bare PR number is refused (it would also approve anything pushed after the owner looked),
+    and so is a short SHA prefix (a colliding prefix can be ground out by brute force)."""
     num, sep, sha = allowed.strip().lstrip("#").partition("@")
     sha = sha.strip().lower()
-    return (bool(sep) and num.strip() == str(pr) and len(sha) >= 7
-            and re.fullmatch(r"[0-9a-f]+", sha) is not None and head_sha.lower().startswith(sha))
+    return (bool(sep) and num.strip() == str(pr) and re.fullmatch(r"[0-9a-f]{40}", sha) is not None
+            and sha == head_sha.strip().lower())
 
 
 def gate_findings(files: list[dict], pr: int, allowed: str, head_sha: str = "") -> list[dict]:
@@ -302,11 +303,11 @@ def gate_findings(files: list[dict], pr: int, allowed: str, head_sha: str = "") 
     warning when AI_REVIEW_ALLOW_PR approves this PR at this exact head commit."""
     ok = override_ok(allowed, pr, head_sha)
     paths = {f["filename"] for f in files} | {f["previous_filename"] for f in files if f.get("previous_filename")}
-    short = head_sha[:7] or "<commit>"
-    how = (f"The owner approved commit {short} with AI_REVIEW_ALLOW_PR. Any new push needs a new approval; "
+    full = head_sha or "<full commit SHA>"
+    how = (f"The owner approved commit {full[:7]} with AI_REVIEW_ALLOW_PR. Any new push needs a new approval; "
            "delete the variable once this check has passed." if ok else
            f"If the change is intended, the owner checks this commit, sets the repository variable "
-           f"AI_REVIEW_ALLOW_PR to `{pr}@{short}` (Settings → Secrets and variables → Actions → Variables) and "
+           f"AI_REVIEW_ALLOW_PR to `{pr}@{full}` (Settings → Secrets and variables → Actions → Variables) and "
            "re-runs the check. A later push needs a new approval.")
     return [{"path": p, "line": 0, "severity": "warning" if ok else "critical", "category": "merge_gate",
              "title": "Changes the merge gate",

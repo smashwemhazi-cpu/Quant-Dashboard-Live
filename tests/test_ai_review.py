@@ -380,6 +380,9 @@ def test_markers_in_model_text_or_file_names_do_not_move_the_cut(monkeypatch):
 
 # --------------------------------------------------------------------------- gate files
 
+HEAD40 = "abc1234def5678abc1234def5678abc1234def56"  # 40 hex characters
+
+
 def _gate_run(monkeypatch, files, allow=None):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
@@ -394,7 +397,7 @@ def _gate_run(monkeypatch, files, allow=None):
 
     def fake_gh(method, path, token, body=None):
         if path.endswith("/pulls/7"):
-            return {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234", "repo": {"full_name": "o/r"}}}, {}
+            return {"number": 7, "title": "t", "body": "", "head": {"sha": HEAD40, "repo": {"full_name": "o/r"}}}, {}
         if "/files" in path:
             return files, {}
         posted.append(body)
@@ -421,19 +424,19 @@ def test_deleting_or_renaming_away_a_gate_file_is_blocked_too(monkeypatch):
 
 def test_the_owner_approves_one_gate_change_at_one_commit(monkeypatch):
     files = [{"filename": ".github/scripts/ai_review.py", "status": "modified", "patch": PATCH}]
-    assert _gate_run(monkeypatch, files, allow="7@abc1234")[0] == 0     # head is abc1234
-    assert _gate_run(monkeypatch, files, allow="#7@ABC1234")[0] == 0
-    assert _gate_run(monkeypatch, files, allow="7")[0] == 1             # a bare number would cover later pushes
-    assert _gate_run(monkeypatch, files, allow="7@abc1235")[0] == 1     # a later push: approval no longer fits
-    assert _gate_run(monkeypatch, files, allow="7@abc12")[0] == 1       # too short to pin a commit
-    assert _gate_run(monkeypatch, files, allow="8@abc1234")[0] == 1     # another PR
+    assert _gate_run(monkeypatch, files, allow=f"7@{HEAD40}")[0] == 0
+    assert _gate_run(monkeypatch, files, allow=f"#7@{HEAD40.upper()}")[0] == 0
+    assert _gate_run(monkeypatch, files, allow="7")[0] == 1               # a bare number would cover later pushes
+    assert _gate_run(monkeypatch, files, allow=f"7@{HEAD40[:39]}0")[0] == 1  # a different (later) commit
+    assert _gate_run(monkeypatch, files, allow=f"7@{HEAD40[:7]}")[0] == 1    # a prefix can be brute-forced
+    assert _gate_run(monkeypatch, files, allow=f"8@{HEAD40}")[0] == 1        # another PR
     assert _gate_run(monkeypatch, files, allow="")[0] == 1
 
 
 def test_the_block_message_tells_the_owner_the_exact_value_to_set(monkeypatch):
     files = [{"filename": ".github/workflows/x.yml", "status": "added", "patch": "@@ -0,0 +1 @@\n+on: push"}]
     code, posted = _gate_run(monkeypatch, files)
-    assert code == 1 and "`7@abc1234`" in posted[0]["body"]
+    assert code == 1 and f"`7@{HEAD40}`" in posted[0]["body"]
 
 
 @pytest.mark.parametrize("path, gated", [
