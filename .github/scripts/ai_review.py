@@ -14,9 +14,19 @@ Runs inside the `ai-review` GitHub Actions job on every pull request:
 It fails closed: a missing key, an API error, a refusal, a truncated answer or a PR
 too large to review whole all fail the check with a message saying why.
 
+A PR that changes the gate itself (any workflow, .github/actions/, .github/scripts/,
+CODEOWNERS; added, changed, deleted or renamed) gets a CRITICAL finding whatever Claude
+says: a new workflow could otherwise report an always-green check named `ai-review`. The
+owner lets one such PR through, after checking it, by setting the repository variable
+AI_REVIEW_ALLOW_PR to `<PR number>@<full 40-character head commit SHA>`. The finding is then
+a warning for that exact commit only: any later push needs a new approval. Keep the variable
+until that PR merges, then delete it. (A short SHA prefix
+is refused: a new commit with the same 7-character prefix can be ground out in minutes.)
+
 Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, ANTHROPIC_API_KEY,
 optional AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-AI_REVIEW_MAX_CHARS (default 600000), AI_REVIEW_DRY_RUN=1 (print, don't post).
+AI_REVIEW_MAX_CHARS (default 600000), AI_REVIEW_ALLOW_PR (<PR number>@<commit SHA>),
+AI_REVIEW_DRY_RUN=1 (print, don't post).
 """
 from __future__ import annotations
 
@@ -275,6 +285,40 @@ def partition_findings(findings: list[dict], files: list[FileDiff]) -> tuple[lis
     return inline, loose
 
 
+# Files that decide the merge gate. Any workflow can report a check named `ai-review`.
+GATE_FILES = re.compile(r"^(\.github/(workflows|actions|scripts)/|(\.github/|docs/)?CODEOWNERS$)")
+
+
+def override_ok(allowed: str, pr: int, head_sha: str) -> bool:
+    """AI_REVIEW_ALLOW_PR approves one PR at one commit: `<pr>@<full 40-character head SHA>`.
+    A bare PR number is refused (it would also approve anything pushed after the owner looked),
+    and so is a short SHA prefix (a colliding prefix can be ground out by brute force)."""
+    num, sep, sha = allowed.strip().lstrip("#").partition("@")
+    sha = sha.strip().lower()
+    return (bool(sep) and num.strip() == str(pr) and re.fullmatch(r"[0-9a-f]{40}", sha) is not None
+            and sha == head_sha.strip().lower())
+
+
+def gate_findings(files: list[dict], pr: int, allowed: str, head_sha: str = "") -> list[dict]:
+    """One finding per changed gate file (a rename counts under both names): critical, or a
+    warning when AI_REVIEW_ALLOW_PR approves this PR at this exact head commit."""
+    ok = override_ok(allowed, pr, head_sha)
+    paths = {f["filename"] for f in files} | {f["previous_filename"] for f in files if f.get("previous_filename")}
+    full = head_sha or "<full commit SHA>"
+    how = (f"The owner approved commit {full[:7]} with AI_REVIEW_ALLOW_PR. Any new push needs a new approval; "
+           "keep the variable until this PR merges (a title edit re-runs this check), then delete it." if ok else
+           f"If the change is intended, the owner checks this commit, sets the repository variable "
+           f"AI_REVIEW_ALLOW_PR to `{pr}@{full}` (Settings → Secrets and variables → Actions → Variables) and "
+           "re-runs the check. A later push needs a new approval.")
+    return [{"path": p, "line": 0, "severity": "warning" if ok else "critical", "category": "merge_gate",
+             "title": "Changes the merge gate",
+             "explanation": (f"`{p}` decides how pull requests are checked. A change here can weaken or bypass "
+                             "the required `ai-review` check (for example a new workflow with an always-green "
+                             "job of the same name). This PR is still reviewed by the version on the base branch."),
+             "suggestion": how}
+            for p in sorted(paths) if GATE_FILES.search(p)]
+
+
 def gate(findings: list[dict]) -> bool:
     """True = pass. Only CRITICAL blocks; warnings are informational."""
     return not any(f.get("severity") == "critical" for f in findings)
@@ -519,15 +563,16 @@ def main() -> int:
         if isinstance(meta.get("changed_files"), int) and len(files) < meta["changed_files"]:
             raise ReviewError(f"GitHub listed {len(files)} of {meta['changed_files']} changed files; "
                               "a partial review cannot pass. Split the PR.")
+        gated = gate_findings(files, pr, os.environ.get("AI_REVIEW_ALLOW_PR") or "", head_sha)
         reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
         if not reviewed:
+            findings, inline, loose = gated, [], gated
             body = review_body("No reviewable code changes (only images, PDFs or empty/renamed files).",
-                               [], [], sensitive, skipped, head_sha, model)
-            findings, inline, loose = [], [], []
+                               findings, loose, sensitive, skipped, head_sha, model)
         else:
             result = ask_claude(model, effort, meta, sensitive, diff_text)
-            findings = result["findings"]
+            findings = gated + result["findings"]
             inline, loose = partition_findings(findings, reviewed)
             body = review_body(result["summary"], findings, loose, sensitive, skipped, head_sha, model)
         if dry:
