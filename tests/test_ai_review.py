@@ -419,12 +419,21 @@ def test_deleting_or_renaming_away_a_gate_file_is_blocked_too(monkeypatch):
     assert code == 1 and ".github/scripts/ai_review.py" in posted[0]["body"]
 
 
-def test_the_owner_can_allow_one_gate_change_by_pr_number(monkeypatch):
+def test_the_owner_approves_one_gate_change_at_one_commit(monkeypatch):
     files = [{"filename": ".github/scripts/ai_review.py", "status": "modified", "patch": PATCH}]
-    assert _gate_run(monkeypatch, files, allow="7")[0] == 0
-    assert _gate_run(monkeypatch, files, allow="#7")[0] == 0
-    assert _gate_run(monkeypatch, files, allow="8")[0] == 1      # another PR's number does not count
+    assert _gate_run(monkeypatch, files, allow="7@abc1234")[0] == 0     # head is abc1234
+    assert _gate_run(monkeypatch, files, allow="#7@ABC1234")[0] == 0
+    assert _gate_run(monkeypatch, files, allow="7")[0] == 1             # a bare number would cover later pushes
+    assert _gate_run(monkeypatch, files, allow="7@abc1235")[0] == 1     # a later push: approval no longer fits
+    assert _gate_run(monkeypatch, files, allow="7@abc12")[0] == 1       # too short to pin a commit
+    assert _gate_run(monkeypatch, files, allow="8@abc1234")[0] == 1     # another PR
     assert _gate_run(monkeypatch, files, allow="")[0] == 1
+
+
+def test_the_block_message_tells_the_owner_the_exact_value_to_set(monkeypatch):
+    files = [{"filename": ".github/workflows/x.yml", "status": "added", "patch": "@@ -0,0 +1 @@\n+on: push"}]
+    code, posted = _gate_run(monkeypatch, files)
+    assert code == 1 and "`7@abc1234`" in posted[0]["body"]
 
 
 @pytest.mark.parametrize("path, gated", [

@@ -15,7 +15,8 @@ name: ai-review
 # (Settings > Actions > Policies) allows it for this file only.
 # A PR that changes a workflow, .github/actions/, .github/scripts/ or CODEOWNERS is blocked as
 # critical. To let one through after checking it, set the repository variable AI_REVIEW_ALLOW_PR
-# to its number, re-run this check, then delete the variable.
+# to `<PR number>@<head commit SHA>` (7+ characters), re-run this check, then delete the variable.
+# The approval covers that commit only: a later push is blocked again.
 on:
   pull_request_target:
     # `edited` re-runs the review when a PR is retargeted to another base branch, so a pass earned

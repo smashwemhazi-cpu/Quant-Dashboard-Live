@@ -18,11 +18,12 @@ A PR that changes the gate itself (any workflow, .github/actions/, .github/scrip
 CODEOWNERS; added, changed, deleted or renamed) gets a CRITICAL finding whatever Claude
 says: a new workflow could otherwise report an always-green check named `ai-review`. The
 owner lets one such PR through, after checking it, by setting the repository variable
-AI_REVIEW_ALLOW_PR to its number; the finding is then a warning.
+AI_REVIEW_ALLOW_PR to `<PR number>@<head commit>` (at least 7 characters of the SHA). The
+finding is then a warning for that exact commit only: any later push needs a new approval.
 
 Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, ANTHROPIC_API_KEY,
 optional AI_REVIEW_MODEL (default claude-opus-5-5), AI_REVIEW_EFFORT (default high),
-AI_REVIEW_MAX_CHARS (default 600000), AI_REVIEW_ALLOW_PR (a PR number),
+AI_REVIEW_MAX_CHARS (default 600000), AI_REVIEW_ALLOW_PR (<PR number>@<commit SHA>),
 AI_REVIEW_DRY_RUN=1 (print, don't post).
 """
 from __future__ import annotations
@@ -286,14 +287,27 @@ def partition_findings(findings: list[dict], files: list[FileDiff]) -> tuple[lis
 GATE_FILES = re.compile(r"^(\.github/(workflows|actions|scripts)/|(\.github/|docs/)?CODEOWNERS$)")
 
 
-def gate_findings(files: list[dict], pr: int, allowed: str) -> list[dict]:
+def override_ok(allowed: str, pr: int, head_sha: str) -> bool:
+    """AI_REVIEW_ALLOW_PR approves one PR at one commit: `<pr>@<sha>`, with at least 7 hex
+    characters of the head SHA. A bare PR number is refused, because it would also approve
+    anything pushed after the owner looked."""
+    num, sep, sha = allowed.strip().lstrip("#").partition("@")
+    sha = sha.strip().lower()
+    return (bool(sep) and num.strip() == str(pr) and len(sha) >= 7
+            and re.fullmatch(r"[0-9a-f]+", sha) is not None and head_sha.lower().startswith(sha))
+
+
+def gate_findings(files: list[dict], pr: int, allowed: str, head_sha: str = "") -> list[dict]:
     """One finding per changed gate file (a rename counts under both names): critical, or a
-    warning once the owner set AI_REVIEW_ALLOW_PR to this PR's number."""
-    ok = allowed.strip().lstrip("#") == str(pr)
+    warning when AI_REVIEW_ALLOW_PR approves this PR at this exact head commit."""
+    ok = override_ok(allowed, pr, head_sha)
     paths = {f["filename"] for f in files} | {f["previous_filename"] for f in files if f.get("previous_filename")}
-    how = ("The owner allowed this PR with AI_REVIEW_ALLOW_PR; delete that variable after the merge." if ok else
-           "If the change is intended, the owner checks it, sets the repository variable AI_REVIEW_ALLOW_PR to "
-           "this PR's number (Settings → Secrets and variables → Actions → Variables) and re-runs the check.")
+    short = head_sha[:7] or "<commit>"
+    how = (f"The owner approved commit {short} with AI_REVIEW_ALLOW_PR. Any new push needs a new approval; "
+           "delete the variable once this check has passed." if ok else
+           f"If the change is intended, the owner checks this commit, sets the repository variable "
+           f"AI_REVIEW_ALLOW_PR to `{pr}@{short}` (Settings → Secrets and variables → Actions → Variables) and "
+           "re-runs the check. A later push needs a new approval.")
     return [{"path": p, "line": 0, "severity": "warning" if ok else "critical", "category": "merge_gate",
              "title": "Changes the merge gate",
              "explanation": (f"`{p}` decides how pull requests are checked. A change here can weaken or bypass "
@@ -547,7 +561,7 @@ def main() -> int:
         if isinstance(meta.get("changed_files"), int) and len(files) < meta["changed_files"]:
             raise ReviewError(f"GitHub listed {len(files)} of {meta['changed_files']} changed files; "
                               "a partial review cannot pass. Split the PR.")
-        gated = gate_findings(files, pr, os.environ.get("AI_REVIEW_ALLOW_PR") or "")
+        gated = gate_findings(files, pr, os.environ.get("AI_REVIEW_ALLOW_PR") or "", head_sha)
         reviewed, skipped, diff_text = build_diff(files, max_chars)
         sensitive = [f"`{fd.path}` — {', '.join(r)}" for fd in reviewed if (r := sensitive_reasons(fd))]
         if not reviewed:
