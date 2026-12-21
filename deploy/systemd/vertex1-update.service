@@ -6,4 +6,5 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/vertex1-update
-TimeoutStartSec=900
+# up to 30 min waiting for a krakenbot run to finish, plus download, install and health checks
+TimeoutStartSec=3600

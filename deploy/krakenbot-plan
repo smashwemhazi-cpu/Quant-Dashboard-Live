@@ -20,8 +20,9 @@ set -a; . /etc/vertex1/krakenbot.env; set +a
 export PYTHONPATH=/opt/vertex1/app
 export KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock   # same lock as the timers: a plan run never overlaps a live run
 cd /var/lib/krakenbot
-# Same as the units' InaccessiblePaths: in a private mount namespace, cover /etc/vertex1 (the console's secrets)
+# Same as the units' InaccessiblePaths: in a private mount namespace, cover /etc/vertex1 and /var/lib/vertex1
+# (the console's secrets and data)
 # before dropping to the krakenbot user. The keys were already read above.
 exec unshare --mount --propagation private -- sh -c \
-  'mount -t tmpfs -o ro,size=4k,mode=000 none /etc/vertex1 && exec setpriv --reuid=krakenbot --regid=krakenbot --init-groups /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run "$@"' \
+  'for d in /etc/vertex1 /var/lib/vertex1; do [ -d "$d" ] || continue; mount -t tmpfs -o ro,size=4k,mode=000 none "$d" || exit 1; done && exec setpriv --reuid=krakenbot --regid=krakenbot --init-groups /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run "$@"' \
   krakenbot-plan "$@"

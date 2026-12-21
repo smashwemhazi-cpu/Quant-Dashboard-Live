@@ -3,7 +3,8 @@ Description=krakenbot breakout sleeve every hour at :35 (NOT enabled by install:
 
 [Timer]
 OnCalendar=*-*-* *:35:00 UTC
-Persistent=false
+# catch up a missed hour (server down, or paused by an update) so open positions are never left unmanaged
+Persistent=true
 
 [Install]
 WantedBy=timers.target

@@ -19,8 +19,8 @@ WorkingDirectory=/var/lib/krakenbot
 LoadCredential=krakenbot.env:/etc/vertex1/krakenbot.env
 Environment=PYTHONPATH=/opt/vertex1/app
 Environment=KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock
-# the bot is in the vertex1 group only to read the code; hide the console's secrets (its keys come via LoadCredential)
-InaccessiblePaths=/etc/vertex1
+# the bot is in the vertex1 group only to read the code; hide the console's secrets and data (its keys come via LoadCredential)
+InaccessiblePaths=/etc/vertex1 /var/lib/vertex1
 ExecStart=/bin/sh -c 'set -a; . "$$CREDENTIALS_DIRECTORY/krakenbot.env"; set +a; exec /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log /var/lib/krakenbot/krakenbot.log'
 TimeoutStartSec=1800
 NoNewPrivileges=true

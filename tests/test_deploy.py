@@ -274,14 +274,24 @@ def test_bot_state_private_and_updater_has_one_exit_trap():
 def test_bot_is_walled_off_from_console_secrets_and_shares_one_lock():
     for name in ("vertex1-krakenbot-daily.service", "vertex1-krakenbot-breakout.service"):
         text = (DEPLOY / "systemd" / name).read_text()
-        assert "InaccessiblePaths=/etc/vertex1" in text
+        assert "InaccessiblePaths=/etc/vertex1 /var/lib/vertex1" in text
         assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in text
     plan = (DEPLOY / "krakenbot-plan").read_text()
     assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in plan
-    assert plan.index("mount -t tmpfs") < plan.index("setpriv") and "/etc/vertex1 &&" in plan
+    assert plan.index("mount -t tmpfs") < plan.index("setpriv") and "for d in /etc/vertex1 /var/lib/vertex1;" in plan
 
 
 def test_updater_does_not_restart_a_timer_the_owner_disabled():
     upd = (DEPLOY / "vertex1-update").read_text()
     resume = next(l for l in upd.splitlines() if l.startswith("kb_resume()"))
     assert 'systemctl is-enabled -q "$t" && systemctl start "$t"' in resume
+
+
+def test_missed_resume_heals_and_breakout_catches_up():
+    upd = (DEPLOY / "vertex1-update").read_text()
+    heal = upd.index("Self-heal")
+    assert upd.index("flock -n 9") < heal < upd.index("KB_UNITS=")
+    assert 'systemctl is-enabled -q "$t" 2>/dev/null && ! systemctl is-active -q "$t"' in upd
+    unit = (DEPLOY / "systemd" / "vertex1-update.service").read_text()
+    assert "TimeoutStartSec=3600" in unit   # longer than the 30 min wait for a krakenbot run
+    assert "Persistent=true" in (DEPLOY / "systemd" / "vertex1-krakenbot-breakout.timer").read_text()

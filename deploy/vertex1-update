@@ -21,6 +21,14 @@ MODE=${1:-}
 install -d -m 700 "$WORK"
 exec 9>"$WORK/lock"
 flock -n 9 || { echo "An update is already running."; exit 0; }
+# Self-heal: if an earlier run was killed before it could switch the krakenbot timers back on, an enabled
+# timer is left stopped and the bot quietly stops managing its positions. Start any enabled one that is idle.
+# (To stop the bot, disable its timer: "systemctl disable --now"; a disabled timer is never started here.)
+for t in vertex1-krakenbot-daily.timer vertex1-krakenbot-breakout.timer; do
+  if systemctl is-enabled -q "$t" 2>/dev/null && ! systemctl is-active -q "$t"; then
+    echo "$t was enabled but stopped - starting it again."; systemctl start "$t" || true
+  fi
+done
 
 TOKEN=$(grep -E '^VERTEX1_UPDATE_TOKEN=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)
 AUTH=()
