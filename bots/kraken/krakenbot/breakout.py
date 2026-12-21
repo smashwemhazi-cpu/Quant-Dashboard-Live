@@ -142,6 +142,18 @@ def trail(stop: float, extreme_close: float, trail_dist: float, side: int = 1) -
     return max(stop, extreme_close - trail_dist) if side > 0 else min(stop, extreme_close + trail_dist)
 
 
+def breakeven(stop: float, entry: float, stop_dist: float | None, extreme_close: float, side: int, be_r: float,
+              fee: float) -> float:
+    """Once the best close has been be_r x the first stop distance in profit, the stop is at least entry + the round
+    trip's fees (long; mirror for a short), so a trade that was winning cannot end as a loss. Only ever tightens."""
+    if not be_r or not stop_dist or not math.isfinite(stop_dist) or stop_dist <= 0:
+        return stop
+    if side * (extreme_close - entry) < be_r * stop_dist:
+        return stop
+    be = entry * (1 + side * 2 * fee)
+    return max(stop, be) if side > 0 else min(stop, be)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Backtest: the same signals(), size_order() and trail() as live. Entry at the next 4h open (taker + slippage, no
 # fill luck), stop resting intrabar (long: low <= stop fills at min(open, stop); short: high >= stop fills at
@@ -194,7 +206,7 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
             if q <= 0:
                 continue
             cash -= q * px * fee
-            pos[c] = dict(side=side, q=q, e=px, stop=px - side * sd, ext=px, risk=q * sd, i0=i, pnl=-q * px * fee)
+            pos[c] = dict(side=side, q=q, e=px, sd=sd, stop=px - side * sd, ext=px, risk=q * sd, i0=i, pnl=-q * px * fee)
         pend = []
         for c in list(pos):                                        # 2) funding, resting stop, trail
             p, X = pos[c], S[c]; o, h, l, cl = X["o"][i], X["h"][i], X["l"][i], X["c"][i]
@@ -210,6 +222,7 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
                 del pos[c]; continue
             p["ext"] = max(p["ext"], cl) if p["side"] > 0 else min(p["ext"], cl)
             p["stop"] = trail(p["stop"], p["ext"], X["td"][i], p["side"])
+            p["stop"] = breakeven(p["stop"], p["e"], p["sd"], p["ext"], p["side"], cfg.breakout_breakeven_r, fee)
         eq = cash + open_pnl(i, "c")
         curve.append((idx[i], eq)); peak = max(peak, eq)
         if not halted and 1 - eq / peak >= cfg.breakout_max_drawdown:   # sleeve kill switch: flatten and halt
@@ -438,7 +451,8 @@ class BreakoutEngine:
             self.b.market_close(sym, filled, f"{cid}-x", side)
             st["positions"].pop(coin, None)
             return {"status": "CLOSED: stop could not be placed"}
-        st["positions"][coin] = {"side": side, "qty": filled, "entry": entry, "stop": stop, "hc": entry, "stop_id": sid,
+        st["positions"][coin] = {"side": side, "qty": filled, "entry": entry, "sd": sd, "stop": stop, "hc": entry,
+                                 "stop_id": sid,
                                  "opened": p.get("opened") or self.now().isoformat(), "cid": cid, "n": 0}
         self._save()
         return {"status": "entered" if side > 0 else "entered short", "qty": filled, "entry": entry, "stop": stop}
@@ -474,7 +488,10 @@ class BreakoutEngine:
         qty = abs(float(pos.get("contracts") or 0))
         close = float(h4.c.iloc[-1])
         p["hc"] = max(p["hc"], close) if side > 0 else min(p["hc"], close)      # highest (long) / lowest (short) close
-        new = float(self.b.price(sym, trail(p["stop"], p["hc"], float(sig.trail_dist), side)))
+        new = trail(p["stop"], p["hc"], float(sig.trail_dist), side)
+        new = breakeven(new, float(p["entry"]), p.get("sd"), p["hc"], side, self.cfg.breakout_breakeven_r,
+                        self.cfg.breakout_max_taker_fee)
+        new = float(self.b.price(sym, new))
         if (close <= new) if side > 0 else (close >= new):                      # price already through the trailed stop
             self._act(f"close {sym}: close {close} through stop {new}", self._close, coin, p)
             return {"status": "closed: price through trailed stop"}
