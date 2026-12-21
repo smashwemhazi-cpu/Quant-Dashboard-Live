@@ -1,0 +1,9 @@
+[Unit]
+Description=krakenbot breakout sleeve every hour at :35 (NOT enabled by install: you turn it on)
+
+[Timer]
+OnCalendar=*-*-* *:35:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target

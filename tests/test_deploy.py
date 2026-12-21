@@ -205,3 +205,32 @@ def test_desktop_icon_opens_the_console_with_no_window():
     assert "' quiet'" in bat and "' boot'" in bat and "wscript.exe" not in bat.lower()
     quiet = bat[bat.index("\r\n:quiet\r\n"):bat.index("\r\n:boot\r\n")]
     assert "start \"\" powershell" not in quiet and "choice" not in quiet   # nothing that would pop a window
+
+
+def test_krakenbot_timers_are_installed_but_never_enabled_by_install():
+    install = (DEPLOY / "install.sh").read_text()
+    for unit in ("daily", "breakout"):
+        assert (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.service").exists()
+        assert (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.timer").exists()
+    # they place real orders: install.sh (also run by the hands-off updater) must never turn them on
+    enabled = [ln for ln in install.splitlines() if "systemctl" in ln and "enable" in ln and not ln.lstrip().startswith("#")]
+    assert not any("krakenbot" in ln for ln in enabled), enabled
+    assert "/etc/vertex1/krakenbot.env" in install
+
+
+def test_krakenbot_units_run_the_package_as_vertex1_with_their_own_keys_file():
+    import importlib.util
+    assert importlib.util.find_spec("bots.kraken.krakenbot.run") is not None
+    for unit in ("daily", "breakout"):
+        text = (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.service").read_text()
+        assert "User=vertex1" in text and "EnvironmentFile=/etc/vertex1/krakenbot.env" in text
+        assert "-m bots.kraken.krakenbot.run" in text and "PYTHONPATH=/opt/vertex1/app" in text
+        assert "StateDirectory=vertex1/krakenbot" in text and "WorkingDirectory=/var/lib/vertex1/krakenbot" in text
+
+
+def test_krakenbot_env_example_holds_no_secrets_and_starts_with_the_sleeve_off():
+    env = dict(ln.split("=", 1) for ln in (DEPLOY / "krakenbot.env.example").read_text().splitlines()
+               if ln and not ln.startswith("#"))
+    for k in ("KRAKEN_API_KEY", "KRAKEN_API_SECRET", "KRAKEN_FUTURES_API_KEY", "KRAKEN_FUTURES_API_SECRET"):
+        assert env[k] == ""
+    assert env["KRAKENBOT_BREAKOUT_ENABLED"] == "false" and env["KRAKENBOT_BREAKOUT_FEE_CONFIRMED"] == "false"

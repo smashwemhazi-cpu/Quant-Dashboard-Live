@@ -215,3 +215,33 @@ python bots/kraken/tools/make_single_file.py krakenbot.py
 ```bash
 python -m pytest -q tests/test_krakenbot.py
 ```
+
+## On the server (Ubuntu, the vertex1 setup)
+
+The hands-off updater installs `main` once its tests pass on GitHub, so the server always runs reviewed code.
+It installs two krakenbot timers but **never switches them on**: they place real orders.
+
+1. Keys, on the server only (never in a chat or a commit). Trade + query permissions, **no Withdraw**:
+   `sudo nano /etc/vertex1/krakenbot.env`
+2. Check the bot's own tests on the server's Python:
+   ```bash
+   sudo /opt/vertex1/venv/bin/pip install -q pytest
+   cd /opt/vertex1/app && sudo -u vertex1 /opt/vertex1/venv/bin/python -m pytest -q -p no:cacheprovider tests/test_krakenbot.py
+   ```
+3. Plan runs, nothing placed (`--validate` asks Kraken to check the orders without placing them):
+   ```bash
+   sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/krakenbot.env; cd /var/lib/vertex1/krakenbot; PYTHONPATH=/opt/vertex1/app /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run breakout'
+   sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/krakenbot.env; cd /var/lib/vertex1/krakenbot; PYTHONPATH=/opt/vertex1/app /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run rebuild --harvest-share 0.375 --validate'
+   ```
+   (`/var/lib/vertex1/krakenbot` appears after the first timer run; create it once with
+   `sudo install -d -o vertex1 -g vertex1 /var/lib/vertex1/krakenbot`.)
+4. Turn on what you have reviewed, one at a time:
+   ```bash
+   sudo systemctl enable --now vertex1-krakenbot-breakout.timer
+   sudo systemctl enable --now vertex1-krakenbot-daily.timer
+   ```
+5. Watch it: `systemctl list-timers 'vertex1-krakenbot-*'`, `journalctl -u vertex1-krakenbot-breakout -n 50`,
+   `tail -f /var/lib/vertex1/krakenbot/breakout.log`. Stop it: `sudo systemctl disable --now <timer>`.
+
+Run the bot in **one place only**, the server or the PC, never both: two copies would each think the other's
+positions are foreign and double the orders on the spot side.

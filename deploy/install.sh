@@ -28,6 +28,7 @@ chown -R root:vertex1 /opt/vertex1/app && chmod -R g+rX,o-rwx /opt/vertex1/app
 
 # config templates - never overwrite real config
 [[ -f /etc/vertex1/vertex1.env ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/vertex1.env.example" /etc/vertex1/vertex1.env
+[[ -f /etc/vertex1/krakenbot.env ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/krakenbot.env.example" /etc/vertex1/krakenbot.env
 [[ -f /etc/vertex1/secrets.toml ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/secrets.toml.example" /etc/vertex1/secrets.toml
 install -d -o root -g vertex1 -m 750 /opt/vertex1/app/.streamlit
 ln -sf /etc/vertex1/secrets.toml /opt/vertex1/app/.streamlit/secrets.toml
@@ -42,6 +43,8 @@ install -m 755 "$SRC/deploy/vertex1-harden" /usr/local/bin/vertex1-harden
 systemctl daemon-reload
 systemctl enable -q --now vertex1-update.timer  # hands-off updates from now on
 systemctl enable -q --now vertex1-backup.timer  # nightly database backups, 14 days kept
+# krakenbot timers (vertex1-krakenbot-*.timer) are installed but never enabled here: they place real orders,
+# so only you turn them on, after a plan run (see bots/kraken/README.md, "On the server").
 
 echo
 echo "Installed to /opt/vertex1/app (previous release kept in /opt/vertex1/app.prev)."
