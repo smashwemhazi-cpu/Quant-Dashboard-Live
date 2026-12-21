@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = ROOT / "deploy"
 
 
-@pytest.mark.parametrize("script", ["install.sh", "vertex1-connect", "vertex1-update", "vertex1-backup", "vertex1-console-key", "vertex1-harden"])
+@pytest.mark.parametrize("script", ["install.sh", "vertex1-connect", "vertex1-update", "vertex1-backup", "vertex1-console-key", "vertex1-harden", "krakenbot-plan"])
 def test_deploy_scripts_parse(script):
     subprocess.run(["bash", "-n", str(DEPLOY / script)], check=True)
 
@@ -205,3 +205,113 @@ def test_desktop_icon_opens_the_console_with_no_window():
     assert "' quiet'" in bat and "' boot'" in bat and "wscript.exe" not in bat.lower()
     quiet = bat[bat.index("\r\n:quiet\r\n"):bat.index("\r\n:boot\r\n")]
     assert "start \"\" powershell" not in quiet and "choice" not in quiet   # nothing that would pop a window
+
+
+def test_krakenbot_timers_are_installed_but_never_enabled_by_install():
+    install = (DEPLOY / "install.sh").read_text()
+    for unit in ("daily", "breakout"):
+        assert (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.service").exists()
+        assert (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.timer").exists()
+    # they place real orders: install.sh (also run by the hands-off updater) must never turn them on
+    enabled = [ln for ln in install.splitlines() if "systemctl" in ln and "enable" in ln and not ln.lstrip().startswith("#")]
+    assert not any("krakenbot" in ln for ln in enabled), enabled
+    assert "/etc/vertex1/krakenbot.env" in install
+
+
+def test_krakenbot_units_run_the_package_as_vertex1_with_their_own_keys_file():
+    import importlib.util
+    assert importlib.util.find_spec("bots.kraken.krakenbot.run") is not None
+    for unit in ("daily", "breakout"):
+        text = (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.service").read_text()
+        # its own user: the web console runs as vertex1 and must not see the bot's process or keys
+        assert "User=krakenbot" in text and "User=vertex1" not in text and "EnvironmentFile" not in text
+        # keys only through a credential this unit alone receives (the web console runs as vertex1 too)
+        assert "LoadCredential=krakenbot.env:/etc/vertex1/krakenbot.env" in text
+        assert '. "$$CREDENTIALS_DIRECTORY/krakenbot.env"' in text
+        assert "-m bots.kraken.krakenbot.run" in text and "PYTHONPATH=/opt/vertex1/app" in text
+        assert "StateDirectory=krakenbot" in text and "WorkingDirectory=/var/lib/krakenbot" in text
+        assert "StateDirectoryMode=0700" in text and "UMask=0077" in text   # positions and logs stay private
+
+
+def test_krakenbot_env_example_holds_no_secrets_and_starts_with_the_sleeve_off():
+    env = dict(ln.split("=", 1) for ln in (DEPLOY / "krakenbot.env.example").read_text().splitlines()
+               if ln and not ln.startswith("#"))
+    for k in ("KRAKEN_API_KEY", "KRAKEN_API_SECRET", "KRAKEN_FUTURES_API_KEY", "KRAKEN_FUTURES_API_SECRET"):
+        assert env[k] == ""
+    assert env["KRAKENBOT_BREAKOUT_ENABLED"] == "false" and env["KRAKENBOT_BREAKOUT_FEE_CONFIRMED"] == "false"
+
+
+def test_krakenbot_keys_file_is_root_only():
+    install = (DEPLOY / "install.sh").read_text()
+    assert "-o root -g root -m 600" in install and "chmod 600 /etc/vertex1/krakenbot.env" in install
+    assert "/usr/local/bin/krakenbot-plan" in install
+    assert "useradd --system --home /var/lib/krakenbot" in install
+    assert "--reuid=krakenbot" in (DEPLOY / "krakenbot-plan").read_text()
+
+
+def test_update_pauses_krakenbot_and_waits_for_a_run_in_progress():
+    upd = (DEPLOY / "vertex1-update").read_text()
+    pause, install = upd.index("systemctl stop \"${KB_PAUSED[@]}\""), upd.index('bash "$SRC/deploy/install.sh"')
+    assert upd.index("trap kb_resume EXIT") < pause < upd.index("kb_busy || break") < install
+
+
+@pytest.mark.parametrize("args", [["live"], ["breakout", "--i-understand-the-risk"], ["breakout", "--i-understand"],
+                                  ["futures-fund", "--amount", "5"], ["harvest", "--validate"], []])
+def test_krakenbot_plan_refuses_anything_that_can_trade(args):
+    # the refusals come before the root check and before anything is read or created
+    r = subprocess.run(["bash", str(DEPLOY / "krakenbot-plan"), *args], capture_output=True, text=True)
+    assert r.returncode == 2 and "krakenbot-plan" in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+def test_bot_state_private_and_updater_has_one_exit_trap():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "umask 077" in plan and "-m 700 /var/lib/krakenbot" in plan
+    upd = (DEPLOY / "vertex1-update").read_text()
+    # a second EXIT trap would silently replace the one that switches the bot timers back on
+    assert [l.split("#")[0].strip() for l in upd.splitlines() if l.strip().startswith("trap ")] == ["trap kb_resume EXIT"]
+
+
+def test_bot_is_walled_off_from_console_secrets_and_shares_one_lock():
+    for name in ("vertex1-krakenbot-daily.service", "vertex1-krakenbot-breakout.service"):
+        text = (DEPLOY / "systemd" / name).read_text()
+        assert "InaccessiblePaths=/etc/vertex1 /var/lib/vertex1" in text
+        assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in text
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "LIVE_LOCK=/var/lib/krakenbot/krakenbot.lock" in plan   # timers' lock, used only for the copy
+    assert plan.index("mount -t tmpfs") < plan.index("setpriv") and "for d in /etc/vertex1 /var/lib/vertex1;" in plan
+
+
+def test_updater_does_not_restart_a_timer_the_owner_disabled():
+    upd = (DEPLOY / "vertex1-update").read_text()
+    assert next(l for l in upd.splitlines() if l.startswith("kb_resume()")) == "kb_resume() { kb_start_paused || true; }"
+    assert 'if [ "$was" = yes ] && ! systemctl is-enabled -q "$t"' in upd   # disabled during the update: stays off
+
+
+def test_missed_resume_heals_and_breakout_catches_up():
+    upd = (DEPLOY / "vertex1-update").read_text()
+    heal = upd.index("Self-heal")
+    assert upd.index("flock -n 9") < heal < upd.index("KB_UNITS=")
+    # only timers this updater paused (listed in kb_paused) are healed, never one the owner stopped
+    assert "kb_start_paused || true" in upd[heal:upd.index("KB_UNITS=")] and '< "$WORK/kb_paused"' in upd
+    assert upd.index('> "$WORK/kb_paused"') < upd.index('systemctl stop "${KB_PAUSED[@]}"')
+    unit = (DEPLOY / "systemd" / "vertex1-update.service").read_text()
+    assert "TimeoutStartSec=3600" in unit   # longer than the 30 min wait for a krakenbot run
+    assert "Persistent=true" in (DEPLOY / "systemd" / "vertex1-krakenbot-breakout.timer").read_text()
+
+
+def test_plan_runs_on_a_throwaway_copy_of_the_bot_state():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "mktemp -d /var/lib/krakenbot/.plan." in plan and 'trap \'rm -rf "$PLAN_DIR"\' EXIT' in plan
+    assert plan.index('cd "$PLAN_DIR"') < plan.index("unshare") and "exec unshare" not in plan
+    assert 'export HOME="$PLAN_DIR" KRAKENBOT_LOCK_FILE="$PLAN_DIR/krakenbot.lock"' in plan
+    assert plan.index('flock -w 120 "$LIVE_LOCK"') < plan.index('export HOME="$PLAN_DIR"') < plan.index("unshare")
+
+
+def test_keys_template_header_matches_install_permissions():
+    head = (DEPLOY / "krakenbot.env.example").read_text().splitlines()[0]
+    assert "root:root, mode 600" in head and "640" not in head
+
+
+def test_plan_copies_state_under_the_bot_lock():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert 'flock -w 120 "$LIVE_LOCK" find /var/lib/krakenbot' in plan

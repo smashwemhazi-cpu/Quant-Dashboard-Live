@@ -1542,3 +1542,10 @@ def test_spot_dust_below_the_lot_step_is_below_minimum_not_an_order_error():
         with pytest.raises(BelowMinimum):
             b.normalise("BTC/EUR", q, 60000.0)
     assert b.normalise("BTC/EUR", 0.001234567891, 60000.04) == (0.00123456, 60000.0)
+
+
+def test_live_flag_cannot_be_abbreviated(capsys):
+    from bots.kraken.krakenbot import run as kb_run
+    with pytest.raises(SystemExit) as e:
+        kb_run.main(["breakout", "--i-understand"])
+    assert e.value.code == 2 and "unrecognized arguments: --i-understand" in capsys.readouterr().err

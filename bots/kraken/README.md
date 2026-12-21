@@ -220,3 +220,36 @@ python bots/kraken/tools/make_single_file.py krakenbot.py
 ```bash
 python -m pytest -q tests/test_krakenbot.py
 ```
+
+## On the server (Ubuntu, the vertex1 setup)
+
+The hands-off updater installs `main` once its tests pass on GitHub, so the server always runs reviewed code.
+It installs two krakenbot timers but **never switches them on**: they place real orders. While it installs, it
+pauses them and waits for a run in progress to finish, so the code never changes under a trade.
+
+1. Keys, on the server only (never in a chat or a commit). Trade + query permissions, **no Withdraw**:
+   `sudo nano /etc/vertex1/krakenbot.env`. The file is root-only. Systemd hands a private copy to the two bot
+   runs (`LoadCredential`), which run as their own `krakenbot` user, so no other service on the server, the web
+   console included, can read the keys or the bot's process.
+2. Run the bot's tests with the server's own Python. The server copy has no tests, so use a fresh clone:
+   ```bash
+   sudo /opt/vertex1/venv/bin/pip install -q pytest
+   git clone -q --depth 1 https://github.com/smashwemhazi-cpu/Quant-Dashboard-Live /tmp/qdl-tests
+   cd /tmp/qdl-tests && /opt/vertex1/venv/bin/python -m pytest -q tests/test_krakenbot.py tests/test_deploy.py
+   ```
+3. Dry runs with the same keys and code the timers use. `krakenbot-plan` runs only commands that can't trade:
+   ```bash
+   sudo krakenbot-plan futures-check
+   sudo krakenbot-plan breakout          # what the sleeve would do now
+   sudo krakenbot-plan validate          # the daily run's path; Kraken checks each order, places none
+   ```
+4. Turn on what you have reviewed, one at a time:
+   ```bash
+   sudo systemctl enable --now vertex1-krakenbot-breakout.timer
+   sudo systemctl enable --now vertex1-krakenbot-daily.timer
+   ```
+5. Watch it: `systemctl list-timers 'vertex1-krakenbot-*'`, `journalctl -u vertex1-krakenbot-breakout -n 50`,
+   `sudo tail -f /var/lib/krakenbot/breakout.log`. Stop it: `sudo systemctl disable --now <timer>`.
+
+Run the bot in **one place only**, the server or the PC, never both: two copies trading one account would each
+place their own orders.

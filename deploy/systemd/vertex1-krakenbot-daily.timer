@@ -1,0 +1,9 @@
+[Unit]
+Description=krakenbot daily run at 00:05 UTC (NOT enabled by install: you turn it on)
+
+[Timer]
+OnCalendar=*-*-* 00:05:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
