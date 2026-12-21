@@ -131,7 +131,8 @@ healthy() {
 # enabled), wait for a run in progress to finish, and switch them back on after the install either way.
 KB_UNITS=(vertex1-krakenbot-daily vertex1-krakenbot-breakout)
 mapfile -t KB_PAUSED < <(for u in "${KB_UNITS[@]}"; do systemctl is-active -q "$u.timer" && echo "$u.timer"; done || true)
-kb_resume() { [ ${#KB_PAUSED[@]} -eq 0 ] || systemctl start "${KB_PAUSED[@]}" || true; }
+# restart only timers still enabled: an owner who ran "systemctl disable --now" during the update stays stopped
+kb_resume() { local t; for t in "${KB_PAUSED[@]}"; do systemctl is-enabled -q "$t" && systemctl start "$t"; done; true; }
 trap kb_resume EXIT   # set before the timers stop, so any exit from here on switches them back on
 kb_busy() { local u; for u in "${KB_UNITS[@]}"; do
   case "$(systemctl show -p ActiveState --value "$u.service" 2>/dev/null)" in active|activating|deactivating|reloading) return 0 ;; esac

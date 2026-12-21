@@ -269,3 +269,19 @@ def test_bot_state_private_and_updater_has_one_exit_trap():
     upd = (DEPLOY / "vertex1-update").read_text()
     # a second EXIT trap would silently replace the one that switches the bot timers back on
     assert [l.split("#")[0].strip() for l in upd.splitlines() if l.strip().startswith("trap ")] == ["trap kb_resume EXIT"]
+
+
+def test_bot_is_walled_off_from_console_secrets_and_shares_one_lock():
+    for name in ("vertex1-krakenbot-daily.service", "vertex1-krakenbot-breakout.service"):
+        text = (DEPLOY / "systemd" / name).read_text()
+        assert "InaccessiblePaths=/etc/vertex1" in text
+        assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in text
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in plan
+    assert plan.index("mount -t tmpfs") < plan.index("setpriv") and "/etc/vertex1 &&" in plan
+
+
+def test_updater_does_not_restart_a_timer_the_owner_disabled():
+    upd = (DEPLOY / "vertex1-update").read_text()
+    resume = next(l for l in upd.splitlines() if l.startswith("kb_resume()"))
+    assert 'systemctl is-enabled -q "$t" && systemctl start "$t"' in resume
