@@ -19,7 +19,8 @@ CODEOWNERS; added, changed, deleted or renamed) gets a CRITICAL finding whatever
 says: a new workflow could otherwise report an always-green check named `ai-review`. The
 owner lets one such PR through, after checking it, by setting the repository variable
 AI_REVIEW_ALLOW_PR to `<PR number>@<full 40-character head commit SHA>`. The finding is then
-a warning for that exact commit only: any later push needs a new approval. (A short SHA prefix
+a warning for that exact commit only: any later push needs a new approval. Keep the variable
+until that PR merges, then delete it. (A short SHA prefix
 is refused: a new commit with the same 7-character prefix can be ground out in minutes.)
 
 Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, ANTHROPIC_API_KEY,
@@ -305,7 +306,7 @@ def gate_findings(files: list[dict], pr: int, allowed: str, head_sha: str = "") 
     paths = {f["filename"] for f in files} | {f["previous_filename"] for f in files if f.get("previous_filename")}
     full = head_sha or "<full commit SHA>"
     how = (f"The owner approved commit {full[:7]} with AI_REVIEW_ALLOW_PR. Any new push needs a new approval; "
-           "delete the variable once this check has passed." if ok else
+           "keep the variable until this PR merges (a title edit re-runs this check), then delete it." if ok else
            f"If the change is intended, the owner checks this commit, sets the repository variable "
            f"AI_REVIEW_ALLOW_PR to `{pr}@{full}` (Settings → Secrets and variables → Actions → Variables) and "
            "re-runs the check. A later push needs a new approval.")
