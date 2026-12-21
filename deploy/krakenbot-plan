@@ -22,7 +22,11 @@ export KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock   # same lock as th
 # A plan run works on a throwaway copy of the bot's files, so nothing it records can change what the timers trade from.
 PLAN_DIR=$(mktemp -d /var/lib/krakenbot/.plan.XXXXXX)
 trap 'rm -rf "$PLAN_DIR"' EXIT
-find /var/lib/krakenbot -maxdepth 1 -type f -name '*.json' -exec cp -p {} "$PLAN_DIR"/ \;
+# Copy under the bot's own lock, so a run that is writing its files is never copied half way. All the bot's state
+# files are *.json in its working directory (relative paths in config.py).
+[ -e "$KRAKENBOT_LOCK_FILE" ] || install -o krakenbot -g krakenbot -m 600 /dev/null "$KRAKENBOT_LOCK_FILE"
+flock -w 120 "$KRAKENBOT_LOCK_FILE" find /var/lib/krakenbot -maxdepth 1 -type f -name '*.json' -exec cp -p {} "$PLAN_DIR"/ \; \
+  || { echo "krakenbot is busy trading right now - try again in a few minutes."; exit 1; }
 chown -R krakenbot:krakenbot "$PLAN_DIR"
 cd "$PLAN_DIR"
 # Same as the units' InaccessiblePaths: in a private mount namespace, cover /etc/vertex1 and /var/lib/vertex1

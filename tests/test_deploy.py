@@ -283,8 +283,8 @@ def test_bot_is_walled_off_from_console_secrets_and_shares_one_lock():
 
 def test_updater_does_not_restart_a_timer_the_owner_disabled():
     upd = (DEPLOY / "vertex1-update").read_text()
-    resume = next(l for l in upd.splitlines() if l.startswith("kb_resume()"))
-    assert 'systemctl is-enabled -q "$t" && systemctl start "$t"' in resume
+    assert next(l for l in upd.splitlines() if l.startswith("kb_resume()")) == "kb_resume() { kb_start_paused || true; }"
+    assert 'if [ "$was" = yes ] && ! systemctl is-enabled -q "$t"' in upd   # disabled during the update: stays off
 
 
 def test_missed_resume_heals_and_breakout_catches_up():
@@ -292,7 +292,7 @@ def test_missed_resume_heals_and_breakout_catches_up():
     heal = upd.index("Self-heal")
     assert upd.index("flock -n 9") < heal < upd.index("KB_UNITS=")
     # only timers this updater paused (listed in kb_paused) are healed, never one the owner stopped
-    assert "is-active" not in upd[heal:upd.index('rm -f "$WORK/kb_paused"', heal)] and '< "$WORK/kb_paused"' in upd
+    assert "kb_start_paused || true" in upd[heal:upd.index("KB_UNITS=")] and '< "$WORK/kb_paused"' in upd
     assert upd.index('> "$WORK/kb_paused"') < upd.index('systemctl stop "${KB_PAUSED[@]}"')
     unit = (DEPLOY / "systemd" / "vertex1-update.service").read_text()
     assert "TimeoutStartSec=3600" in unit   # longer than the 30 min wait for a krakenbot run
@@ -304,3 +304,13 @@ def test_plan_runs_on_a_throwaway_copy_of_the_bot_state():
     assert "mktemp -d /var/lib/krakenbot/.plan." in plan and 'trap \'rm -rf "$PLAN_DIR"\' EXIT' in plan
     assert plan.index('cd "$PLAN_DIR"') < plan.index("unshare") and "exec unshare" not in plan
     assert "HOME=/var/lib/krakenbot" in plan
+
+
+def test_keys_template_header_matches_install_permissions():
+    head = (DEPLOY / "krakenbot.env.example").read_text().splitlines()[0]
+    assert "root:root, mode 600" in head and "640" not in head
+
+
+def test_plan_copies_state_under_the_bot_lock():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert 'flock -w 120 "$KRAKENBOT_LOCK_FILE" find /var/lib/krakenbot' in plan

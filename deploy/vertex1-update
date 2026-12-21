@@ -21,15 +21,23 @@ MODE=${1:-}
 install -d -m 700 "$WORK"
 exec 9>"$WORK/lock"
 flock -n 9 || { echo "An update is already running."; exit 0; }
-# Self-heal: if an earlier run was killed before switching the krakenbot timers back on, the timers it paused are
-# listed in $WORK/kb_paused. Start those (if still enabled) and nothing else, so a timer the owner stopped stays stopped.
-if [ -s "$WORK/kb_paused" ]; then
-  while read -r t; do
+# krakenbot timers the updater paused are listed in $WORK/kb_paused as "<timer> <enabled at pause: yes|no>".
+# One is switched back on unless the owner disabled it meanwhile (it was enabled at the pause and is not now).
+kb_start_paused() {
+  local t was
+  [ -s "$WORK/kb_paused" ] || return 0
+  while read -r t was; do
     case "$t" in vertex1-krakenbot-daily.timer|vertex1-krakenbot-breakout.timer) ;; *) continue ;; esac
-    systemctl is-enabled -q "$t" 2>/dev/null && { echo "$t was left paused by an interrupted update - starting it again."; systemctl start "$t" || true; } || true
+    if [ "$was" = yes ] && ! systemctl is-enabled -q "$t" 2>/dev/null; then
+      echo "$t was disabled during the update - leaving it off."; continue
+    fi
+    systemctl start "$t" || echo "WARNING: could not switch $t back on - krakenbot is NOT running: systemctl start $t"
   done < "$WORK/kb_paused"
-fi
-rm -f "$WORK/kb_paused"
+  rm -f "$WORK/kb_paused"
+}
+# Self-heal: an earlier run killed before it switched the timers back on left the list behind. Only timers this
+# updater paused are started, so a timer the owner stopped stays stopped.
+kb_start_paused || true
 
 TOKEN=$(grep -E '^VERTEX1_UPDATE_TOKEN=' "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)
 AUTH=()
@@ -141,12 +149,15 @@ healthy() {
 KB_UNITS=(vertex1-krakenbot-daily vertex1-krakenbot-breakout)
 mapfile -t KB_PAUSED < <(for u in "${KB_UNITS[@]}"; do systemctl is-active -q "$u.timer" && echo "$u.timer"; done || true)
 # restart only timers still enabled: an owner who ran "systemctl disable --now" during the update stays stopped
-kb_resume() { local t; for t in "${KB_PAUSED[@]}"; do systemctl is-enabled -q "$t" && systemctl start "$t"; done; rm -f "$WORK/kb_paused"; true; }
+kb_resume() { kb_start_paused || true; }
 trap kb_resume EXIT   # set before the timers stop, so any exit from here on switches them back on
 kb_busy() { local u; for u in "${KB_UNITS[@]}"; do
   case "$(systemctl show -p ActiveState --value "$u.service" 2>/dev/null)" in active|activating|deactivating|reloading) return 0 ;; esac
 done; return 1; }
-[ ${#KB_PAUSED[@]} -eq 0 ] || { printf '%s\n' "${KB_PAUSED[@]}" > "$WORK/kb_paused"; systemctl stop "${KB_PAUSED[@]}"; }
+if [ ${#KB_PAUSED[@]} -gt 0 ]; then
+  for t in "${KB_PAUSED[@]}"; do echo "$t $(systemctl is-enabled -q "$t" 2>/dev/null && echo yes || echo no)"; done > "$WORK/kb_paused"
+  systemctl stop "${KB_PAUSED[@]}"
+fi
 for _ in $(seq 1 120); do kb_busy || break; sleep 15; done
 if kb_busy; then
   echo "krakenbot has been trading for 30 minutes - not installing now, will try again next run."; exit 0
