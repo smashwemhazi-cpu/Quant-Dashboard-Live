@@ -291,7 +291,16 @@ def test_missed_resume_heals_and_breakout_catches_up():
     upd = (DEPLOY / "vertex1-update").read_text()
     heal = upd.index("Self-heal")
     assert upd.index("flock -n 9") < heal < upd.index("KB_UNITS=")
-    assert 'systemctl is-enabled -q "$t" 2>/dev/null && ! systemctl is-active -q "$t"' in upd
+    # only timers this updater paused (listed in kb_paused) are healed, never one the owner stopped
+    assert "is-active" not in upd[heal:upd.index('rm -f "$WORK/kb_paused"', heal)] and '< "$WORK/kb_paused"' in upd
+    assert upd.index('> "$WORK/kb_paused"') < upd.index('systemctl stop "${KB_PAUSED[@]}"')
     unit = (DEPLOY / "systemd" / "vertex1-update.service").read_text()
     assert "TimeoutStartSec=3600" in unit   # longer than the 30 min wait for a krakenbot run
     assert "Persistent=true" in (DEPLOY / "systemd" / "vertex1-krakenbot-breakout.timer").read_text()
+
+
+def test_plan_runs_on_a_throwaway_copy_of_the_bot_state():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "mktemp -d /var/lib/krakenbot/.plan." in plan and 'trap \'rm -rf "$PLAN_DIR"\' EXIT' in plan
+    assert plan.index('cd "$PLAN_DIR"') < plan.index("unshare") and "exec unshare" not in plan
+    assert "HOME=/var/lib/krakenbot" in plan
