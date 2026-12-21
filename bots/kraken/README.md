@@ -108,8 +108,12 @@ fall** (REVIEW.md §1j). **It only works on the
 0.02%/0.05% futures fee schedule**, and it refuses to trade unless that is confirmed.
 
 **Before you start:**
-1. Stop any other bot trading these perps (APEX v40 or anything else): in Kraken Pro → Settings → API, delete
-   every key except the bot's own. A bot without a key cannot trade, wherever it runs.
+1. Stop any other bot trading these perps (APEX v40 or anything else). A bot without a key cannot trade, wherever
+   it runs, so revoke the key(s) that bot uses. Check both the spot and the Futures API key lists, and leave keys
+   that other tools (tax or portfolio trackers) need. Give krakenbot its own fresh futures key; never reuse the
+   other bot's. Revoking a key does not cancel what that bot left behind: cancel its open orders and close (or
+   protect with a stop) its positions on these perps. Until you do, the sleeve skips any coin with a position or
+   order it did not create.
 2. Use futures keys with trading access and **no withdrawal permission**.
 3. Fund the futures wallet in the Kraken app.
 ```bash
