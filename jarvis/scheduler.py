@@ -375,6 +375,18 @@ def job_fund_review() -> None:
         notify("fund_review", r.get("delivery"))
 
 
+def job_fund_news_week() -> None:
+    """Sunday: the coming week's high-impact releases and IndexPullbackBot's Manual Blackouts UTC line
+    (fund/ops.py). FUND_NEWS_WEEKLY=0 turns it off."""
+    if os.getenv("FUND_NEWS_WEEKLY", "1") == "0":
+        return
+    from fund import ops
+
+    r = ops.weekly_news()
+    if "skipped" not in r:
+        notify("fund_news_week", r.get("delivery"))
+
+
 def job_morning() -> None:
     notify("morning", agents()["rhythm"].morning(send=True).get("delivery"))
 
@@ -463,6 +475,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     # the fund: no fixed hour, so they also run at weekends (crypto never closes); each job decides when it is due
     ("krakenbot_paper", 15, None, job_krakenbot_paper),                                    # daily after 00:05 UTC
     ("fund_review", 60, None, job_fund_review),                                            # monthly, FUND_REVIEW_DAY
+    ("fund_news_week", 60, None, job_fund_news_week),                                      # Sunday 18:00 UTC
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals
     ("selfcare", 60 * 24, int(os.getenv("DONNA_SELFCARE_UTC_HOUR", "3")), job_selfcare),   # tidy, retune, heal

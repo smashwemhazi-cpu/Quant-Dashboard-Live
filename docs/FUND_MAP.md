@@ -2,7 +2,7 @@
 
 The roster is in code (`python -m fund.bots`). This page shows how the parts connect, what runs by itself, what still needs a person or a schedule, and how to grow the account step by step.
 
-**Status on 2026-12-19:**
+**Status on 2026-12-21:**
 - **Running.** Two sleeves, both small and both without real money yet:
   - the index pullback bot on cTrader (Spotware demo);
   - krakenbot on Kraken spot (paper mode first).
@@ -17,7 +17,7 @@ flowchart LR
     Y[Yahoo daily prices<br/>indices, VIX, gold, crypto]
     KX[Kraken public + private API]
     CT[cTrader broker feed]
-    CAL[News calendar CSV<br/>you export it weekly]
+    CAL[Yahoo economic calendar<br/>fund/econ_calendar.py]
   end
   subgraph RESEARCH[Research, run by hand]
     R1[fund/research/*<br/>mr_lab, second_sleeve, scan...]
@@ -41,12 +41,13 @@ flowchart LR
   Y --> R1 --> D1 --> RO
   CAL --> FS
   Y --> FS
-  FS -. optional .-> PB
+  FS -. "Use Firm State" .-> PB
+  CAL -. "Sunday paste line" .-> DN
   CT --> PB
   KX --> KB
   PB --> J --> DN
   J --> DB
-  KB -. "performance (no link yet)" .-> DN
+  KB -- "monthly review" --> DN
   RO --> IND
 ```
 
@@ -57,32 +58,38 @@ Every arrow drawn solid exists in code today. Dotted arrows are optional or stil
 | When | What | Where it runs | Automated today? |
 |---|---|---|---|
 | Every 15 min, at each market's cash close | IndexPullbackBot checks entries and exits: Sydney 05:00–06:00, Japan 06:30, Hong Kong 08:00, Europe 16:30, US 21:00 (winter times) | Inside cTrader, on a PC or VPS that stays on | **Yes**, while cTrader runs |
-| Daily after 00:05, weekends too | `krakenbot paper`: simulated fills on live Kraken prices, no keys. Ledgers in `/var/lib/vertex1/krakenbot_paper` | Vertex 1 server (JARVIS job `krakenbot_paper`, `fund/ops.py`) | **Yes**, once PR #98 is merged. `FUND_KRAKEN_PAPER=0` turns it off |
+| Daily after 00:05, weekends too | `krakenbot paper`: simulated fills on live Kraken prices, no keys. Ledgers in `/var/lib/vertex1/krakenbot_paper` | Vertex 1 server (JARVIS job `krakenbot_paper`, `fund/ops.py`) | **Yes** (checked against live Kraken prices on 2026-12-21). `FUND_KRAKEN_PAPER=0` turns it off |
 | Daily 00:05 (later) | `krakenbot live`: momentum rebalances on Mondays, harvest on drift, both check stops | Any always-on machine with the keys | **No, on purpose.** Live starts only after the paper weeks and `rebuild --validate` |
-| Hourly | `python -m fund.firm_state` writes news blackouts and the VIX regime for the cBots | The same Windows machine as cTrader (`C:\Fund\firm_state.json`) | **No.** Needs Task Scheduler and a calendar CSV each week |
-| Weekly (Sunday) | Export the coming week's high-impact releases to the calendar CSV | You | **No.** No free calendar feed is wired in |
+| Hourly | `fund.firm_state --fetch-calendar` downloads the high-impact releases and writes the blackouts for the cBots | The same Windows machine as cTrader (`C:\Fund\firm_state.json`) | **Yes**, once you run `deploy\windows\Fund-FirmState.bat install` there |
+| Sunday from 18:00 UTC | DONNA sends the week's releases and the line for `Manual Blackouts UTC` (for a PC without Python) | Vertex 1 server (JARVIS job `fund_news_week`). Preview: `python -m fund.ops news` | **Yes**, with the Telegram bot set. You paste the line |
 | Every 5 min (`DONNA_CTRADER_POLL_MINUTES`) | JARVIS reads cTrader positions (read-only token) into the journal; DONNA alerts on Telegram | Vertex 1 server (systemd) | **Yes**, once the cTrader token is set |
 | Every 30 min | The Vertex 1 update timer installs `main` once its tests pass | Vertex 1 server | **Yes**, but only for code merged to `main` |
 | 01:30 | Database backup | Vertex 1 server | **Yes** |
-| Monthly, 1st at 07:00 UTC | Fund review on Telegram: last 31 days of cTrader trades, krakenbot ledgers, the roster, the pass marks | Vertex 1 server (JARVIS job `fund_review`). Preview: `python -m fund.ops review` | **Yes**, once PR #98 is merged and the Telegram bot is set |
+| Monthly, 1st at 07:00 UTC | Fund review on Telegram: last 31 days of cTrader trades, krakenbot ledgers, the roster, the pass marks | Vertex 1 server (JARVIS job `fund_review`). Preview: `python -m fund.ops review` | **Yes**, with the Telegram bot set |
 | Monthly | Decide: keep, fix or stop each bot against its pass marks | You | No: the review gives you the numbers, the decision stays yours |
 
 ## 3. Gaps that stop the fund being hands-off, in order
 
-1. **Merge PR #98.**
-   - The fund code (`fund/`, the cBots, the research) is only on this branch.
-   - The Vertex 1 server installs from `main` only.
-   - Graphify indexes `main` only on the free plan, so it can't map or check the fund code until the merge.
-2. **krakenbot: paper is scheduled; live is your step.**
-   - Done: the server runs `krakenbot paper` every day (see section 2) once PR #98 is merged.
-   - After 2–4 clean paper weeks: `rebuild --validate`, then one daily task on an always-on machine with the keys: `python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log krakenbot.log` at 00:05 UTC.
-3. **News source for the pullback bot.**
-   - Live entries are now refused until there is one (`Require News Source`, on by default). Pick one:
-     - **(a)** Each Sunday, paste the week's high-impact release times into `Manual Blackouts UTC`.
-     - **(b)** Schedule `fund.firm_state` hourly with a calendar CSV and turn on `Use Firm State`. It refuses a calendar older than 7 days or one with no future events, so a forgotten export stops new trades instead of trading through news.
-4. **One combined view: done as a monthly message.**
+1. **Pullback bot news source: one step left, on the cTrader PC.**
+   - Live entries are refused until there is one (`Require News Source`, on by default). Before this change it meant
+     a calendar exported or pasted by hand every week, or a bot that never trades.
+   - Now the calendar is downloaded (`fund/econ_calendar.py`, Yahoo Finance). Pick one:
+     - **(a) Hands-off.** On the cTrader PC run `deploy\windows\Fund-FirmState.bat install` once, then set
+       `Use Firm State` = Yes. A failed download writes nothing, so the file goes stale and new entries stop
+       instead of trading through news.
+     - **(b) No Python there.** Paste DONNA's Sunday line into `Manual Blackouts UTC` and restart the bot.
+   - Details: bots/ctrader/PULLBACK_README.md, "News rule".
+2. **krakenbot live: your step.**
+   - The server runs `krakenbot paper` every day.
+   - After 2–4 clean paper weeks: `rebuild --validate`, then one daily task on an always-on machine with the keys:
+     `python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log krakenbot.log` at 00:05 UTC.
+     The keys must never allow Withdraw Funds.
+3. **One combined view: done as a monthly message.**
    - The `fund_review` job puts the cTrader journal and krakenbot's ledgers in one Telegram message each month.
    - Not done: a live page that shows both. The review is enough until there is real money in both.
+4. **The news calendar depends on an undocumented Yahoo endpoint.** If Yahoo changes it, the download fails
+   closed (no new entries) and the Sunday message reports an error. Swapping in another feed only touches
+   `fund/econ_calendar.py`.
 
 ## Venues: which hub trades what
 
@@ -103,7 +110,7 @@ There is no single hub. Each asset goes where it is cheapest to hold at €1,000
 
 | Step | What to do | Pass mark before moving on |
 |---|---|---|
-| 1. This week | Merge PR #98. Rebuild IndexPullbackBot (first log line `2026-12-19 (news source required live)`). On the demo, either paste this week's release times or set `Require News Source` = No and accept the gap knowingly | Log shows the version line and the sizing table |
+| 1. This week | Rebuild IndexPullbackBot (first log line `2026-12-21 (news: per-currency manual list, retry after blackout)`). Run `Fund-FirmState.bat install` on the cTrader PC and set `Use Firm State` = Yes, or paste DONNA's Sunday line | Log shows the version line, the sizing table and no `nonews` refusals |
 | 2. Weeks 1–4 | Pullback bot on the Spotware demo. `krakenbot paper --capital 800 --harvest-capital 800` daily | No errors or missed exits; every entry has a stop; fills within the slippage cap |
 | 3. Month 2 | krakenbot `rebuild --validate`, then `live` on a small real balance | Kraken accepts every order; the stops rest on the exchange |
 | 4. Month 3 | Review both against their research | Pullback: shadow + real mean R not below about −0.1 R after 40+ trades. Krakenbot: within its paper/backtest range. Swap charges as expected |
@@ -142,5 +149,7 @@ How the account grows:
 - **Graphify** (on `main`) confirmed:
   - The JARVIS scheduler only reads cTrader positions (`job_ctrader_positions`).
   - krakenbot is self-contained; its CLI drives every engine.
-  - When this map was first written, nothing in `main` scheduled krakenbot or the firm state. krakenbot paper and the monthly review are now JARVIS jobs (section 2); the firm state still is not.
-- **Tests:** 550 pass. All cBots build against cTrader.Automate 1.0.21.
+  - When this map was first written, nothing in `main` scheduled krakenbot or the firm state. krakenbot paper, the monthly review and the Sunday news line are now JARVIS jobs; the firm state runs as an hourly Windows task on the cTrader PC (section 2).
+- **2026-12-21:** the daily paper run and the monthly review ran against live Kraken prices; the Yahoo calendar
+  returned the FOMC decision, US CPI, payrolls and the ECB/BoE decisions at the right UTC times.
+- **Tests:** 550 pass at the first map; see the latest CI run for today's count. All cBots build against cTrader.Automate 1.0.21.

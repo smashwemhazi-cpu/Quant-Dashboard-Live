@@ -63,7 +63,7 @@ DUTIES: list[dict[str, Any]] = [
                 "keeps your trading journal and watches your cBots, and checks your own trades against the PAD "
                 "policy with a monthly self-review record.",
      "agents": ["personal", "rhythm", "botlab", "trading", "pad", "edge", "review", "fund"],
-     "jobs": ["ctrader_positions", "pad_pack", "krakenbot_paper", "fund_review"],
+     "jobs": ["ctrader_positions", "pad_pack", "krakenbot_paper", "fund_review", "fund_news_week"],
      "commands": "!risk !journal !pad !edge !discipline",
      "proof": "A position without a stop or a hit daily-loss limit is flagged within 15 minutes."},
     {"key": "growth", "name": "Grow the business",

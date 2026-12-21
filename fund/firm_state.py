@@ -1,6 +1,10 @@
 """Write the firm state file that live cBots read before every entry.
 
+    python -m fund.firm_state --fetch-calendar --fetch-vix --out C:\\Fund\\firm_state.json
     python -m fund.firm_state --calendar calendar.csv --fetch-vix --out C:\\Fund\\firm_state.json
+
+--fetch-calendar downloads the high-impact releases itself (fund.econ_calendar, Yahoo Finance), so nothing has to
+be exported by hand. --calendar reads a CSV you maintain instead.
 
 Contents (JSON):
     asof_utc     when this file was built; cBots refuse new entries if it is too old
@@ -19,8 +23,8 @@ evidence supports one. Whatever the policy says, a multiplier is never above 1.
 Run it on a schedule (e.g. every hour on the VPS). The write is atomic, so a cBot never reads
 a half-written file.
 
-The calendar must be current: if the CSV file is older than --max-calendar-age-hours (168) or
-has no event after now, nothing is written and the exit code is 1. The old file then goes
+The calendar must be current: if the CSV file is older than --max-calendar-age-hours (168), the
+download fails, or the calendar has no event after now, nothing is written and the exit code is 1. The old file then goes
 stale and the cBots stop opening trades, instead of trading through news on a fresh-looking
 file with no blackouts.
 """
@@ -114,7 +118,10 @@ def write_atomic(state: dict, path: str) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--calendar", required=True, help="CSV: time_utc,title,impact,currency,symbol,post_minutes")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--calendar", help="CSV: time_utc,title,impact,currency,symbol,post_minutes")
+    src.add_argument("--fetch-calendar", action="store_true",
+                     help="download the next 14 days of high-impact releases (fund.econ_calendar)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--vix", help="CSV of daily VIX closes (date,vix,vix3m)")
     ap.add_argument("--fetch-vix", action="store_true", help="download VIX with yfinance")
@@ -122,9 +129,14 @@ def main(argv=None) -> int:
     ap.add_argument("--max-calendar-age-hours", type=float, default=168.0)
     a = ap.parse_args(argv)
     try:
-        events = load_events_csv(a.calendar)
         now = datetime.now(timezone.utc)
-        mtime = datetime.fromtimestamp(os.path.getmtime(a.calendar), timezone.utc)
+        if a.fetch_calendar:
+            from fund import econ_calendar
+            events, mtime, source = econ_calendar.fetch(now, days_ahead=14), now, econ_calendar.SOURCE
+        else:
+            events = load_events_csv(a.calendar)
+            mtime = datetime.fromtimestamp(os.path.getmtime(a.calendar), timezone.utc)
+            source = a.calendar
         problem = calendar_problem(events, mtime, now, a.max_calendar_age_hours)
         if problem:
             raise RuntimeError(problem)
@@ -137,7 +149,7 @@ def main(argv=None) -> int:
             vix_df = fetch_vix(pd.Timestamp.now() - pd.Timedelta(days=30))
         policy = json.loads(Path(a.policy).read_text()) if a.policy else None
         state = build(events, vix_df, now, policy)
-        state["calendar"] = {"file_mtime_utc": mtime.strftime("%Y-%m-%dT%H:%M:%SZ"), "events": len(events),
+        state["calendar"] = {"source": source, "file_mtime_utc": mtime.strftime("%Y-%m-%dT%H:%M:%SZ"), "events": len(events),
                              "last_event_utc": max(e.time_utc for e in events).strftime("%Y-%m-%dT%H:%M:%SZ")}
         write_atomic(state, a.out)
     except Exception as e:

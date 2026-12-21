@@ -80,8 +80,8 @@ ROSTER: dict[str, dict[str, Any]] = {
     "personal": {"does": "Reads your cTrader account (read-only): positions, journal, cBot health.",
                  "jobs": ["ctrader_positions"], "next": "Working."},
     "fund": {"does": "Runs the krakenbot paper bot daily and sends the monthly fund review to Telegram "
-                     "(cTrader journal, krakenbot ledgers, pass marks).",
-             "jobs": ["krakenbot_paper", "fund_review"],
+                     "(cTrader journal, krakenbot ledgers, pass marks), and on Sundays the week's news blackout line.",
+             "jobs": ["krakenbot_paper", "fund_review", "fund_news_week"],
              "next": "Paper for 2-4 weeks, then krakenbot rebuild --validate and live on a small balance.",
              "needs": ""},
     "botlab": {"does": "Analyses cBot logs: expectancy, hours, exits.", "jobs": [], "next": "On demand: upload a log."},

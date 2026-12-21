@@ -15,7 +15,7 @@ Why it exists: see `docs/STRATEGY_DECISION.md`. Evidence: `docs/INDEX_PULLBACK.m
 
 The very first log line names the code version, for example:
 
-    IndexPullbackBot code version 2026-12-19 (news source required live)
+    IndexPullbackBot code version 2026-12-21 (news: per-currency manual list, retry after blackout)
 
 If that line is missing, or shows an older version, cTrader ran an older copy of the code.
 cTrader runs the code that was in its editor at the last **Build**, not the newest file on disk.
@@ -107,7 +107,7 @@ problem that wiped out the walk-forward result.
 News blackouts and the VIX multiplier (archetype `index_reversion`) come from the firm state
 file in live trading only. A missing or stale file blocks new entries, never exits.
 
-`Use Firm State` is off by default. Live, with it on and no firm state file on the PC, the bot blocks every entry ("firm state missing"). Turn it on only once the fund's firm state job writes that file.
+`Use Firm State` is off by default. Live, with it on and no firm state file on the PC, the bot blocks every entry ("firm state missing"). Turn it on once `deploy\windows\Fund-FirmState.bat install` has run (News rule, below).
 
 ## Known differences from the research
 
@@ -121,9 +121,30 @@ file in live trading only. A missing or stale file blocks new entries, never exi
 
 ## News rule (live)
 
-`Require News Source` is on by default. Live (not in backtests), entries are refused until a news source is active:
-- `Manual Blackouts UTC` holds at least one release time whose 2-hour window has not passed yet. Paste the week's
-  high-impact times each Sunday, for example `2026-12-23 13:30;2026-12-24 15:00`.
-- Or `Use Firm State` is on and the scheduled `fund.firm_state` job writes `C:\Fund\firm_state.json`.
+The rule: no entry from 15 minutes before to 2 hours after a high-impact release (2.5 hours after an FOMC decision
+when the firm state is used). `Require News Source` is on by default: live (not in backtests), entries are refused
+until a news source is active. The log says `nonews` when that happens. Two ways to give it one:
 
-The log says `nonews` when an entry was refused for this reason. Set it to No only on a demo, knowing the rule is off.
+**A. Hands-off (recommended): the hourly firm state task on the cTrader PC.**
+- Copy this repository to that PC and run `deploy\windows\Fund-FirmState.bat install` once. It checks Python,
+  downloads the calendar, writes `C:\Fund\firm_state.json` and registers an hourly Windows task.
+- Then set `Use Firm State` = Yes and restart the bot.
+- The calendar comes from Yahoo Finance (`fund/econ_calendar.py`) and is matched per market: a UK release blocks
+  UK100, a US release blocks every market (`Global News Currencies` = USD).
+- If the download fails, nothing is written. After `Max Firm State Age` (30 h) the bot stops opening trades until the
+  next good run. Exits are never blocked.
+
+**B. No Python on the PC: paste the week's line each Sunday.**
+- DONNA sends it on Telegram every Sunday from 18:00 UTC. To get it by hand, run `python -m fund.econ_calendar --paste`.
+- Paste it into `Manual Blackouts UTC` and restart the bot. Example: `2026-12-23 13:30 USD;2026-12-22 07:00 GBP`.
+- Each entry can name currencies, so it only blocks the markets that trade them (plus USD for all). An entry
+  without a currency blocks every market.
+- The list keeps counting for `Manual List Grace` (72 h) after its last release. That way Sunday's list still covers
+  Friday's closes and the weekend; a list older than that stops entries.
+
+**A setup that meets a blackout is not lost.** With `Retry After News Blackout` on (default), the bot re-checks the
+same setup on each 15-minute bar and enters once the blackout ends, if that is still inside `Evaluation Window`
+(120 min after the close). The fill is then at the price at that moment, not at the close. That differs slightly
+from the research, which entered at the close and had no news rule. Set it to No to skip such setups instead.
+
+Set `Require News Source` to No only on a demo, knowing the rule is off.
