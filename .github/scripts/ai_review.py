@@ -290,7 +290,7 @@ def comment_body(f: dict) -> str:
 
 def finding_lines(findings: list[dict]) -> list[str]:
     """Findings listed in the review body: criticals first, each entry capped, so the list can
-    never outgrow MAX_BODY and cap_body never has to cut a finding. The job log has them all."""
+    never outgrow MAX_BODY and ReviewBody.render never has to cut a finding. The job log has them all."""
     ordered = sorted(findings, key=lambda f: f.get("severity") != "critical")
     out = []
     for f in ordered[:MAX_LIST]:
@@ -311,36 +311,37 @@ def bounded(items: list[str]) -> list[str]:
 
 DETAILS_START = "<details><summary>Files not reviewed</summary>"
 FOOTER_START = "<sub>Critical findings"
+FOOTER = (FOOTER_START + " fail the `ai-review` check and block the merge; warnings never do. "
+          "This review reads only the diff, so treat it as a second pair of eyes, not a sign-off.</sub>")
 
 
-def insert_before_tail(body: str, extra: str) -> str:
-    """Insert a section before the skipped-files list (or the footer), so findings are never
-    the part that gets cut by cap_body."""
-    # rfind: the real sections are always last; model text or file names earlier in the body
-    # may quote the same markers.
-    for anchor in (DETAILS_START, FOOTER_START):
-        i = body.rfind(anchor)
-        if i != -1:
-            return body[:i] + extra.strip("\n") + "\n\n" + body[i:]
-    return body + "\n\n" + extra
+@dataclass
+class ReviewBody:
+    """The review comment as separate parts, assembled at the end. Sections are never found by
+    searching rendered text, so nothing a PR or the model writes can move a cut or an insert."""
+    head: str              # verdict, summary, sensitive areas, findings: never dropped
+    skipped: list[str]     # files not reviewed: dropped first when over GitHub's limit
 
-
-def cap_body(body: str) -> str:
-    """Keep the body under GitHub's limit, dropping the least important part first: the
-    skipped-files list goes before anything else is cut."""
-    if len(body) <= MAX_BODY:
-        return body
-    i = body.rfind(DETAILS_START)
-    j = body.find("</details>", i) if i != -1 else -1
-    if i != -1 and j != -1:
-        body = body[:i] + "_(skipped-files list omitted to fit GitHub's size limit)_" + body[j + len("</details>"):]
+    def render(self, extra: str = "") -> str:
+        core = self.head + ("\n\n" + extra.strip("\n") if extra else "")
+        footer = "\n\n" + FOOTER
+        listed = ""
+        if self.skipped:
+            listed = ("\n\n" + DETAILS_START + "\n\n" + "\n".join(f"- {s}" for s in bounded(self.skipped))
+                      + "\n\n</details>")
+        body = core + listed + footer
         if len(body) <= MAX_BODY:
             return body
-    return body[:MAX_BODY] + "\n\n_(review truncated to fit GitHub's size limit; full text in the job summary)_"
+        if self.skipped:
+            body = core + "\n\n_(skipped-files list omitted to fit GitHub's size limit)_" + footer
+            if len(body) <= MAX_BODY:
+                return body
+        note = "\n\n_(review truncated to fit GitHub's size limit; full text in the job summary)_"
+        return core[:MAX_BODY - len(note) - len(footer)] + note + footer
 
 
 def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive: list[str],
-                skipped: list[str], head_sha: str, model: str) -> str:
+                skipped: list[str], head_sha: str, model: str) -> ReviewBody:
     crit = sum(f["severity"] == "critical" for f in findings)
     warn = len(findings) - crit
     verdict = (f"🛑 **Merge blocked:** {crit} critical issue(s). Fix them and push; the review re-runs."
@@ -354,13 +355,7 @@ def review_body(summary: str, findings: list[dict], loose: list[dict], sensitive
         lines += [f"- {s}" for s in bounded(sensitive)]
     if loose:
         lines += ["", "### Findings not on a changed line"] + finding_lines(loose)
-    if skipped:
-        lines += ["", DETAILS_START, ""]
-        lines += [f"- {s}" for s in bounded(skipped)]
-        lines += ["", "</details>"]
-    lines += ["", FOOTER_START + " fail the `ai-review` check and block the merge; warnings never do. "
-              "This review reads only the diff, so treat it as a second pair of eyes, not a sign-off.</sub>"]
-    return "\n".join(lines)
+    return ReviewBody("\n".join(lines), skipped)
 
 
 # --------------------------------------------------------------------------- I/O
@@ -459,8 +454,9 @@ def validate_output(data: dict) -> dict:
     return {"summary": str(data.get("summary", "")), "findings": clean}
 
 
-def post_review(repo: str, pr: int, token: str, head_sha: str, body: str, inline: list[dict]) -> None:
-    payload = {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(body),
+def post_review(repo: str, pr: int, token: str, head_sha: str, body: ReviewBody,
+                inline: list[dict]) -> None:
+    payload = {"commit_id": head_sha, "event": "COMMENT", "body": body.render(),
                "comments": [{"path": f["path"], "line": f["line"], "side": "RIGHT", "body": comment_body(f)}
                             for f in inline]}
     try:
@@ -474,7 +470,7 @@ def post_review(repo: str, pr: int, token: str, head_sha: str, body: str, inline
         print(f"::warning::Inline comments rejected ({e}); posting them in the review body instead.")
         extra = "### Inline findings\n" + "\n".join(finding_lines(inline))
         gh("POST", f"/repos/{repo}/pulls/{pr}/reviews", token,
-           {"commit_id": head_sha, "event": "COMMENT", "body": cap_body(insert_before_tail(body, extra))})
+           {"commit_id": head_sha, "event": "COMMENT", "body": body.render(extra)})
 
 
 def wf_escape(value: object, prop: bool = False) -> str:
@@ -535,7 +531,7 @@ def main() -> int:
             inline, loose = partition_findings(findings, reviewed)
             body = review_body(result["summary"], findings, loose, sensitive, skipped, head_sha, model)
         if dry:
-            print(body)
+            print(body.render())
             for f in inline:
                 print(f"\n[{f['path']}:{f['line']}]\n{comment_body(f)}")
         else:
@@ -546,7 +542,7 @@ def main() -> int:
         return 1
 
     crit = [f for f in findings if f["severity"] == "critical"]
-    step_summary(body)
+    step_summary(body.render())
     for f in findings:
         level = "error" if f["severity"] == "critical" else "warning"
         print(f"::{level} file={wf_escape(f['path'], True)},line={wf_escape(f['line'], True)}::{wf_escape(f['title'])}")
