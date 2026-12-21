@@ -14,7 +14,8 @@ for a in "$@"; do
   case "$a" in --i*) echo "krakenbot-plan only does dry runs; '$a' is the live-trading flag. Live trading runs from the timers."; exit 2 ;; esac
 done
 [ "$(id -u)" = 0 ] || { echo "Run with sudo (the keys file is root only)."; exit 1; }
-install -d -o krakenbot -g krakenbot -m 750 /var/lib/krakenbot
+umask 077
+install -d -o krakenbot -g krakenbot -m 700 /var/lib/krakenbot
 set -a; . /etc/vertex1/krakenbot.env; set +a
 export PYTHONPATH=/opt/vertex1/app
 cd /var/lib/krakenbot

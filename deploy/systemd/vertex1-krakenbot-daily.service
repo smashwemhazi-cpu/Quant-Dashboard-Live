@@ -11,6 +11,8 @@ User=krakenbot
 Group=krakenbot
 SupplementaryGroups=vertex1
 StateDirectory=krakenbot
+StateDirectoryMode=0700
+UMask=0077
 WorkingDirectory=/var/lib/krakenbot
 # Keys reach only this unit: systemd reads the root-only file and hands this run a private copy
 # ($CREDENTIALS_DIRECTORY), so other vertex1 services (the web console) can never read them.

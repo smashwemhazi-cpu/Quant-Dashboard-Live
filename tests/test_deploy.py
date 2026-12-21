@@ -230,6 +230,7 @@ def test_krakenbot_units_run_the_package_as_vertex1_with_their_own_keys_file():
         assert '. "$$CREDENTIALS_DIRECTORY/krakenbot.env"' in text
         assert "-m bots.kraken.krakenbot.run" in text and "PYTHONPATH=/opt/vertex1/app" in text
         assert "StateDirectory=krakenbot" in text and "WorkingDirectory=/var/lib/krakenbot" in text
+        assert "StateDirectoryMode=0700" in text and "UMask=0077" in text   # positions and logs stay private
 
 
 def test_krakenbot_env_example_holds_no_secrets_and_starts_with_the_sleeve_off():
@@ -260,3 +261,11 @@ def test_krakenbot_plan_refuses_anything_that_can_trade(args):
     # the refusals come before the root check and before anything is read or created
     r = subprocess.run(["bash", str(DEPLOY / "krakenbot-plan"), *args], capture_output=True, text=True)
     assert r.returncode == 2 and "krakenbot-plan" in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+def test_bot_state_private_and_updater_has_one_exit_trap():
+    plan = (DEPLOY / "krakenbot-plan").read_text()
+    assert "umask 077" in plan and "-m 700 /var/lib/krakenbot" in plan
+    upd = (DEPLOY / "vertex1-update").read_text()
+    # a second EXIT trap would silently replace the one that switches the bot timers back on
+    assert [l.split("#")[0].strip() for l in upd.splitlines() if l.strip().startswith("trap ")] == ["trap kb_resume EXIT"]
