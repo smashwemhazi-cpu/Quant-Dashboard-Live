@@ -376,3 +376,66 @@ def test_markers_in_model_text_or_file_names_do_not_move_the_cut(monkeypatch):
     ar.post_review("o/r", 1, "t", "sha", body, [dict(loose[0], title="INLINE ONE")])
     final = sent[1]["body"]
     assert final.index("KEEP ME") < final.index("INLINE ONE") and final.endswith(ar.FOOTER)
+
+
+# --------------------------------------------------------------------------- gate files
+
+def _gate_run(monkeypatch, files, allow=None):
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("PR_NUMBER", "7")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    if allow is None:
+        monkeypatch.delenv("AI_REVIEW_ALLOW_PR", raising=False)
+    else:
+        monkeypatch.setenv("AI_REVIEW_ALLOW_PR", allow)
+    posted = []
+
+    def fake_gh(method, path, token, body=None):
+        if path.endswith("/pulls/7"):
+            return {"number": 7, "title": "t", "body": "", "head": {"sha": "abc1234", "repo": {"full_name": "o/r"}}}, {}
+        if "/files" in path:
+            return files, {}
+        posted.append(body)
+        return {}, {}
+    monkeypatch.setattr(ar, "gh", fake_gh)
+    monkeypatch.setattr(ar, "ask_claude", lambda *a, **k: {"summary": "s", "findings": []})
+    return ar.main(), posted
+
+
+def test_a_pr_that_adds_a_workflow_is_blocked_even_if_claude_finds_nothing(monkeypatch):
+    files = [{"filename": "src/x.py", "status": "modified", "patch": PATCH},
+             {"filename": ".github/workflows/sneaky.yml", "status": "added", "patch": "@@ -0,0 +1 @@\n+on: push"}]
+    code, posted = _gate_run(monkeypatch, files)
+    assert code == 1
+    assert "Changes the merge gate" in posted[0]["body"] and ".github/workflows/sneaky.yml" in posted[0]["body"]
+
+
+def test_deleting_or_renaming_away_a_gate_file_is_blocked_too(monkeypatch):
+    files = [{"filename": "old/ai_review.py", "previous_filename": ".github/scripts/ai_review.py",
+              "status": "renamed", "additions": 0, "deletions": 0, "changes": 0}]
+    code, posted = _gate_run(monkeypatch, files)
+    assert code == 1 and ".github/scripts/ai_review.py" in posted[0]["body"]
+
+
+def test_the_owner_can_allow_one_gate_change_by_pr_number(monkeypatch):
+    files = [{"filename": ".github/scripts/ai_review.py", "status": "modified", "patch": PATCH}]
+    assert _gate_run(monkeypatch, files, allow="7")[0] == 0
+    assert _gate_run(monkeypatch, files, allow="#7")[0] == 0
+    assert _gate_run(monkeypatch, files, allow="8")[0] == 1      # another PR's number does not count
+    assert _gate_run(monkeypatch, files, allow="")[0] == 1
+
+
+@pytest.mark.parametrize("path, gated", [
+    (".github/workflows/tests.yml", True), (".github/actions/x/action.yml", True),
+    (".github/scripts/ai_review.py", True), ("CODEOWNERS", True), (".github/CODEOWNERS", True),
+    ("bots/ctrader/REVIEW.md", False), ("ci/workflows.py", False), ("docs/x.md", False)])
+def test_gate_file_patterns(path, gated):
+    assert bool(ar.gate_findings([{"filename": path}], 7, "")) is gated
+
+
+def test_workflow_reruns_on_retarget_and_passes_the_override():
+    text = (_PATH.parents[1] / "workflows" / "ai-review.yml").read_text()
+    assert "types: [opened, synchronize, reopened, ready_for_review, edited]" in text
+    assert "AI_REVIEW_ALLOW_PR: ${{ vars.AI_REVIEW_ALLOW_PR }}" in text
