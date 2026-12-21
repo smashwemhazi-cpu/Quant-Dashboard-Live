@@ -328,8 +328,10 @@ def test_422_fallback_puts_inline_findings_before_the_skipped_list(monkeypatch):
 def test_workflow_has_no_pr_controlled_trigger():
     import re
     text = (_PATH.parents[1] / "workflows" / "ai-review.yml").read_text()
-    block = re.search(r"^on:\n((?:[ \t]+.*\n)+)", text, re.M).group(1)
-    triggers = re.findall(r"^  ([a-z_]+):", block, re.M)
+    # The on: block runs to the next top-level key; blank and comment lines stay inside it.
+    block = re.search(r"^on:[ \t]*\n((?:(?:[ \t]+.*|[ \t]*(?:#.*)?)\n)+)", text, re.M).group(1)
+    triggers = re.findall(r"^[ \t]+([a-z_]+):", block, re.M)
+    triggers = [t for t in triggers if t != "types" and t != "branches" and t != "paths"]
     assert triggers == ["pull_request_target"]
 
 
