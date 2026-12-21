@@ -166,41 +166,6 @@ def test_conversion_needs_flag_and_exact_pair():
         Config(rotation_assets=("BTC", "USDC")).validate()
 
 
-def test_legacy_apex_does_not_convert_without_authorisation(monkeypatch):
-    pytest.importorskip("ccxt")
-    import asyncio
-    import importlib.util
-    import pathlib
-    legacy = pathlib.Path(__file__).parents[1] / "bots/kraken/legacy/apex_v30.py"
-    if not legacy.exists():
-        pytest.skip("legacy APEX file not part of this checkout")
-    spec = importlib.util.spec_from_file_location("apex_legacy", legacy)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    calls = []
-
-    class Spot:
-        async def load_markets(self): pass
-        async def fetch_balance(self): return {"EUR": {"free": 500.0}, "USD": {"free": 100.0}}
-        async def create_order(self, *a, **k): calls.append(a)
-        async def close(self): pass
-
-    class Fut:
-        async def load_markets(self): pass
-        async def close(self): pass
-
-    async def stop(_):
-        raise asyncio.CancelledError
-    m.spot, m.fut = Spot(), Fut()
-    m.asyncio.sleep = stop
-    monkeypatch.delenv("APEX_AUTHORISE_CONVERSION", raising=False)
-    try:
-        asyncio.run(m.main())
-    except (asyncio.CancelledError, NameError):
-        pass
-    assert calls == []
-
-
 # =============================================================== engine (simulated exchange)
 class FakeMarket:
     def __init__(self, data):

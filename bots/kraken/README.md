@@ -108,7 +108,8 @@ fall** (REVIEW.md §1j). **It only works on the
 0.02%/0.05% futures fee schedule**, and it refuses to trade unless that is confirmed.
 
 **Before you start:**
-1. Stop any other bot trading these perps (APEX v40).
+1. Stop any other bot trading these perps (APEX v40 or anything else): in Kraken Pro → Settings → API, delete
+   every key except the bot's own. A bot without a key cannot trade, wherever it runs.
 2. Use futures keys with trading access and **no withdrawal permission**.
 3. Fund the futures wallet in the Kraken app.
 ```bash
