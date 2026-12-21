@@ -142,7 +142,7 @@ def main(argv=None) -> int:
 
 
 def _main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="krakenbot")
+    ap = argparse.ArgumentParser(prog="krakenbot", allow_abbrev=False)   # no "--i-under..." shortcut to live trading
     ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
                                         "futures-withdraw"])

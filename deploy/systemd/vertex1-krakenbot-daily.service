@@ -5,15 +5,18 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=vertex1
-Group=vertex1
-StateDirectory=vertex1/krakenbot
-WorkingDirectory=/var/lib/vertex1/krakenbot
+# Its own user: the web console runs as vertex1 and must not see this process, its environment or its keys.
+# The vertex1 group only lets it read the installed code in /opt/vertex1/app.
+User=krakenbot
+Group=krakenbot
+SupplementaryGroups=vertex1
+StateDirectory=krakenbot
+WorkingDirectory=/var/lib/krakenbot
 # Keys reach only this unit: systemd reads the root-only file and hands this run a private copy
 # ($CREDENTIALS_DIRECTORY), so other vertex1 services (the web console) can never read them.
 LoadCredential=krakenbot.env:/etc/vertex1/krakenbot.env
 Environment=PYTHONPATH=/opt/vertex1/app
-ExecStart=/bin/sh -c 'set -a; . "$$CREDENTIALS_DIRECTORY/krakenbot.env"; set +a; exec /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log /var/lib/vertex1/krakenbot/krakenbot.log'
+ExecStart=/bin/sh -c 'set -a; . "$$CREDENTIALS_DIRECTORY/krakenbot.env"; set +a; exec /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run live --i-understand-the-risk --log /var/lib/krakenbot/krakenbot.log'
 TimeoutStartSec=1800
 NoNewPrivileges=true
 ProtectSystem=strict

@@ -12,6 +12,10 @@ if [[ -z ${VERTEX1_SKIP_APT:-} ]]; then  # the auto-updater skips this; packages
 fi
 
 id vertex1 &>/dev/null || useradd --system --home /var/lib/vertex1 --shell /usr/sbin/nologin vertex1
+# krakenbot runs as its own user so no vertex1 service (the web console) can read its process or keys;
+# the vertex1 group only gives it read access to the installed code.
+id krakenbot &>/dev/null || useradd --system --home /var/lib/krakenbot --shell /usr/sbin/nologin krakenbot
+usermod -aG vertex1 krakenbot
 install -d -o vertex1 -g vertex1 -m 750 /var/lib/vertex1 /var/lib/vertex1/data /var/lib/vertex1/generated /var/lib/vertex1/tradingview /var/lib/vertex1/inbox
 install -d -o root -g vertex1 -m 750 /etc/vertex1 /opt/vertex1
 

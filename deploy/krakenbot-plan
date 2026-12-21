@@ -5,15 +5,17 @@
 #   sudo krakenbot-plan rebuild --harvest-share 0.375 --validate   the first-time rebuild plan, checked by Kraken
 #   sudo krakenbot-plan futures-check | report | backtest | breakout-backtest
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "Run with sudo (the keys file is root only)."; exit 1; }
+# Allow-list: only commands that cannot place an order, and no option that starts like the live-trading flag.
+case "${1:-}" in
+  report|performance|backtest|breakout-backtest|futures-check|breakout|validate|rebuild) ;;
+  *) echo "krakenbot-plan runs only: report performance backtest breakout-backtest futures-check breakout validate rebuild"; exit 2 ;;
+esac
 for a in "$@"; do
-  case "$a" in
-    --i-understand-the-risk|live|harvest|hedge|deposit|futures-fund|futures-withdraw)
-      echo "krakenbot-plan only does dry runs; '$a' can move money. Live trading runs from the timers."; exit 2 ;;
-  esac
+  case "$a" in --i*) echo "krakenbot-plan only does dry runs; '$a' is the live-trading flag. Live trading runs from the timers."; exit 2 ;; esac
 done
-install -d -o vertex1 -g vertex1 -m 750 /var/lib/vertex1/krakenbot
+[ "$(id -u)" = 0 ] || { echo "Run with sudo (the keys file is root only)."; exit 1; }
+install -d -o krakenbot -g krakenbot -m 750 /var/lib/krakenbot
 set -a; . /etc/vertex1/krakenbot.env; set +a
 export PYTHONPATH=/opt/vertex1/app
-cd /var/lib/vertex1/krakenbot
-exec setpriv --reuid=vertex1 --regid=vertex1 --init-groups /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run "$@"
+cd /var/lib/krakenbot
+exec setpriv --reuid=krakenbot --regid=krakenbot --init-groups /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run "$@"

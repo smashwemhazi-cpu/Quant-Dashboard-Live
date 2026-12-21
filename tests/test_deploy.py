@@ -223,12 +223,13 @@ def test_krakenbot_units_run_the_package_as_vertex1_with_their_own_keys_file():
     assert importlib.util.find_spec("bots.kraken.krakenbot.run") is not None
     for unit in ("daily", "breakout"):
         text = (DEPLOY / "systemd" / f"vertex1-krakenbot-{unit}.service").read_text()
-        assert "User=vertex1" in text and "EnvironmentFile" not in text
+        # its own user: the web console runs as vertex1 and must not see the bot's process or keys
+        assert "User=krakenbot" in text and "User=vertex1" not in text and "EnvironmentFile" not in text
         # keys only through a credential this unit alone receives (the web console runs as vertex1 too)
         assert "LoadCredential=krakenbot.env:/etc/vertex1/krakenbot.env" in text
         assert '. "$$CREDENTIALS_DIRECTORY/krakenbot.env"' in text
         assert "-m bots.kraken.krakenbot.run" in text and "PYTHONPATH=/opt/vertex1/app" in text
-        assert "StateDirectory=vertex1/krakenbot" in text and "WorkingDirectory=/var/lib/vertex1/krakenbot" in text
+        assert "StateDirectory=krakenbot" in text and "WorkingDirectory=/var/lib/krakenbot" in text
 
 
 def test_krakenbot_env_example_holds_no_secrets_and_starts_with_the_sleeve_off():
@@ -243,18 +244,19 @@ def test_krakenbot_keys_file_is_root_only():
     install = (DEPLOY / "install.sh").read_text()
     assert "-o root -g root -m 600" in install and "chmod 600 /etc/vertex1/krakenbot.env" in install
     assert "/usr/local/bin/krakenbot-plan" in install
+    assert "useradd --system --home /var/lib/krakenbot" in install
+    assert "--reuid=krakenbot" in (DEPLOY / "krakenbot-plan").read_text()
 
 
 def test_update_pauses_krakenbot_and_waits_for_a_run_in_progress():
     upd = (DEPLOY / "vertex1-update").read_text()
     pause, install = upd.index("systemctl stop \"${KB_PAUSED[@]}\""), upd.index('bash "$SRC/deploy/install.sh"')
-    assert pause < upd.index("kb_busy || break") < install
-    assert "trap kb_resume EXIT" in upd
+    assert upd.index("trap kb_resume EXIT") < pause < upd.index("kb_busy || break") < install
 
 
-@pytest.mark.parametrize("args", [["breakout", "--i-understand-the-risk"], ["live"], ["futures-fund", "--amount", "5"]])
-def test_krakenbot_plan_refuses_anything_that_can_trade(tmp_path, args):
-    # run as a non-root user it stops at the root check; so check the refusal list itself
-    text = (DEPLOY / "krakenbot-plan").read_text()
-    refused = [w.strip() for w in text.split("case \"$a\" in", 1)[1].split(")", 1)[0].split("|")]
-    assert args[0] in refused or args[1] in refused
+@pytest.mark.parametrize("args", [["live"], ["breakout", "--i-understand-the-risk"], ["breakout", "--i-understand"],
+                                  ["futures-fund", "--amount", "5"], ["harvest", "--validate"], []])
+def test_krakenbot_plan_refuses_anything_that_can_trade(args):
+    # the refusals come before the root check and before anything is read or created
+    r = subprocess.run(["bash", str(DEPLOY / "krakenbot-plan"), *args], capture_output=True, text=True)
+    assert r.returncode == 2 and "krakenbot-plan" in r.stdout, (r.returncode, r.stdout, r.stderr)

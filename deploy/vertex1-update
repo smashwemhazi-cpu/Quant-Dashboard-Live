@@ -132,16 +132,15 @@ healthy() {
 KB_UNITS=(vertex1-krakenbot-daily vertex1-krakenbot-breakout)
 mapfile -t KB_PAUSED < <(for u in "${KB_UNITS[@]}"; do systemctl is-active -q "$u.timer" && echo "$u.timer"; done || true)
 kb_resume() { [ ${#KB_PAUSED[@]} -eq 0 ] || systemctl start "${KB_PAUSED[@]}" || true; }
+trap kb_resume EXIT   # set before the timers stop, so any exit from here on switches them back on
 kb_busy() { local u; for u in "${KB_UNITS[@]}"; do
   case "$(systemctl show -p ActiveState --value "$u.service" 2>/dev/null)" in active|activating|deactivating|reloading) return 0 ;; esac
 done; return 1; }
 [ ${#KB_PAUSED[@]} -eq 0 ] || systemctl stop "${KB_PAUSED[@]}"
 for _ in $(seq 1 120); do kb_busy || break; sleep 15; done
 if kb_busy; then
-  kb_resume
   echo "krakenbot has been trading for 30 minutes - not installing now, will try again next run."; exit 0
 fi
-trap kb_resume EXIT
 
 if VERTEX1_SKIP_APT=1 bash "$SRC/deploy/install.sh" && { [ ${#RUNNING[@]} -eq 0 ] || systemctl restart "${RUNNING[@]}"; } && healthy; then
   rm -rf "$SRC" "$WORK/release.tar.gz"
