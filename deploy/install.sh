@@ -28,7 +28,9 @@ chown -R root:vertex1 /opt/vertex1/app && chmod -R g+rX,o-rwx /opt/vertex1/app
 
 # config templates - never overwrite real config
 [[ -f /etc/vertex1/vertex1.env ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/vertex1.env.example" /etc/vertex1/vertex1.env
-[[ -f /etc/vertex1/krakenbot.env ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/krakenbot.env.example" /etc/vertex1/krakenbot.env
+# krakenbot keys: root only. The bot units get them through LoadCredential, no other service can read them.
+[[ -f /etc/vertex1/krakenbot.env ]] || install -o root -g root -m 600 "$SRC/deploy/krakenbot.env.example" /etc/vertex1/krakenbot.env
+chown root:root /etc/vertex1/krakenbot.env && chmod 600 /etc/vertex1/krakenbot.env
 [[ -f /etc/vertex1/secrets.toml ]] || install -o root -g vertex1 -m 640 "$SRC/deploy/secrets.toml.example" /etc/vertex1/secrets.toml
 install -d -o root -g vertex1 -m 750 /opt/vertex1/app/.streamlit
 ln -sf /etc/vertex1/secrets.toml /opt/vertex1/app/.streamlit/secrets.toml
@@ -40,6 +42,7 @@ install -m 755 "$SRC/deploy/vertex1-update" /usr/local/bin/vertex1-update
 install -m 755 "$SRC/deploy/vertex1-backup" /usr/local/bin/vertex1-backup
 install -m 755 "$SRC/deploy/vertex1-console-key" /usr/local/bin/vertex1-console-key
 install -m 755 "$SRC/deploy/vertex1-harden" /usr/local/bin/vertex1-harden
+install -m 755 "$SRC/deploy/krakenbot-plan" /usr/local/bin/krakenbot-plan
 systemctl daemon-reload
 systemctl enable -q --now vertex1-update.timer  # hands-off updates from now on
 systemctl enable -q --now vertex1-backup.timer  # nightly database backups, 14 days kept

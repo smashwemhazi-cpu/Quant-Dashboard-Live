@@ -9,9 +9,11 @@ User=vertex1
 Group=vertex1
 StateDirectory=vertex1/krakenbot
 WorkingDirectory=/var/lib/vertex1/krakenbot
-EnvironmentFile=/etc/vertex1/krakenbot.env
+# Keys reach only this unit: systemd reads the root-only file and hands this run a private copy
+# ($CREDENTIALS_DIRECTORY), so other vertex1 services (the web console) can never read them.
+LoadCredential=krakenbot.env:/etc/vertex1/krakenbot.env
 Environment=PYTHONPATH=/opt/vertex1/app
-ExecStart=/opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run breakout --i-understand-the-risk --log /var/lib/vertex1/krakenbot/breakout.log
+ExecStart=/bin/sh -c 'set -a; . "$$CREDENTIALS_DIRECTORY/krakenbot.env"; set +a; exec /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run breakout --i-understand-the-risk --log /var/lib/vertex1/krakenbot/breakout.log'
 TimeoutStartSec=900
 NoNewPrivileges=true
 ProtectSystem=strict

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Dry runs of krakenbot on the server, with the same keys and code the timers use. Never places an order:
+#   sudo krakenbot-plan breakout                                   what the sleeve would do now
+#   sudo krakenbot-plan validate                                   the daily run; Kraken checks every order, places none
+#   sudo krakenbot-plan rebuild --harvest-share 0.375 --validate   the first-time rebuild plan, checked by Kraken
+#   sudo krakenbot-plan futures-check | report | backtest | breakout-backtest
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run with sudo (the keys file is root only)."; exit 1; }
+for a in "$@"; do
+  case "$a" in
+    --i-understand-the-risk|live|harvest|hedge|deposit|futures-fund|futures-withdraw)
+      echo "krakenbot-plan only does dry runs; '$a' can move money. Live trading runs from the timers."; exit 2 ;;
+  esac
+done
+install -d -o vertex1 -g vertex1 -m 750 /var/lib/vertex1/krakenbot
+set -a; . /etc/vertex1/krakenbot.env; set +a
+export PYTHONPATH=/opt/vertex1/app
+cd /var/lib/vertex1/krakenbot
+exec setpriv --reuid=vertex1 --regid=vertex1 --init-groups /opt/vertex1/venv/bin/python -m bots.kraken.krakenbot.run "$@"
