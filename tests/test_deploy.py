@@ -277,7 +277,7 @@ def test_bot_is_walled_off_from_console_secrets_and_shares_one_lock():
         assert "InaccessiblePaths=/etc/vertex1 /var/lib/vertex1" in text
         assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in text
     plan = (DEPLOY / "krakenbot-plan").read_text()
-    assert "KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock" in plan
+    assert "LIVE_LOCK=/var/lib/krakenbot/krakenbot.lock" in plan   # timers' lock, used only for the copy
     assert plan.index("mount -t tmpfs") < plan.index("setpriv") and "for d in /etc/vertex1 /var/lib/vertex1;" in plan
 
 
@@ -303,7 +303,8 @@ def test_plan_runs_on_a_throwaway_copy_of_the_bot_state():
     plan = (DEPLOY / "krakenbot-plan").read_text()
     assert "mktemp -d /var/lib/krakenbot/.plan." in plan and 'trap \'rm -rf "$PLAN_DIR"\' EXIT' in plan
     assert plan.index('cd "$PLAN_DIR"') < plan.index("unshare") and "exec unshare" not in plan
-    assert "HOME=/var/lib/krakenbot" in plan
+    assert 'export HOME="$PLAN_DIR" KRAKENBOT_LOCK_FILE="$PLAN_DIR/krakenbot.lock"' in plan
+    assert plan.index('flock -w 120 "$LIVE_LOCK"') < plan.index('export HOME="$PLAN_DIR"') < plan.index("unshare")
 
 
 def test_keys_template_header_matches_install_permissions():
@@ -313,4 +314,4 @@ def test_keys_template_header_matches_install_permissions():
 
 def test_plan_copies_state_under_the_bot_lock():
     plan = (DEPLOY / "krakenbot-plan").read_text()
-    assert 'flock -w 120 "$KRAKENBOT_LOCK_FILE" find /var/lib/krakenbot' in plan
+    assert 'flock -w 120 "$LIVE_LOCK" find /var/lib/krakenbot' in plan

@@ -17,18 +17,21 @@ done
 umask 077
 install -d -o krakenbot -g krakenbot -m 700 /var/lib/krakenbot
 set -a; . /etc/vertex1/krakenbot.env; set +a
-export PYTHONPATH=/opt/vertex1/app HOME=/var/lib/krakenbot   # same HOME as the timers (the krakenbot user's home)
-export KRAKENBOT_LOCK_FILE=/var/lib/krakenbot/krakenbot.lock   # same lock as the timers: a plan run never overlaps a live run
+export PYTHONPATH=/opt/vertex1/app
+LIVE_LOCK=/var/lib/krakenbot/krakenbot.lock   # the timers' lock: held here only while copying their files
 # A plan run works on a throwaway copy of the bot's files, so nothing it records can change what the timers trade from.
 PLAN_DIR=$(mktemp -d /var/lib/krakenbot/.plan.XXXXXX)
 trap 'rm -rf "$PLAN_DIR"' EXIT
 # Copy under the bot's own lock, so a run that is writing its files is never copied half way. All the bot's state
 # files are *.json in its working directory (relative paths in config.py).
-[ -e "$KRAKENBOT_LOCK_FILE" ] || install -o krakenbot -g krakenbot -m 600 /dev/null "$KRAKENBOT_LOCK_FILE"
-flock -w 120 "$KRAKENBOT_LOCK_FILE" find /var/lib/krakenbot -maxdepth 1 -type f -name '*.json' -exec cp -p {} "$PLAN_DIR"/ \; \
+[ -e "$LIVE_LOCK" ] || install -o krakenbot -g krakenbot -m 600 /dev/null "$LIVE_LOCK"
+flock -w 120 "$LIVE_LOCK" find /var/lib/krakenbot -maxdepth 1 -type f -name '*.json' -exec cp -p {} "$PLAN_DIR"/ \; \
   || { echo "krakenbot is busy trading right now - try again in a few minutes."; exit 1; }
 chown -R krakenbot:krakenbot "$PLAN_DIR"
 cd "$PLAN_DIR"
+# Everything the plan run writes (state, lock, HOME caches) stays in the throwaway copy, and it never holds the
+# timers' lock, so a live run that fires meanwhile is never blocked.
+export HOME="$PLAN_DIR" KRAKENBOT_LOCK_FILE="$PLAN_DIR/krakenbot.lock"
 # Same as the units' InaccessiblePaths: in a private mount namespace, cover /etc/vertex1 and /var/lib/vertex1
 # (the console's secrets and data) before dropping to the krakenbot user. The keys were already read above.
 unshare --mount --propagation private -- sh -c \
