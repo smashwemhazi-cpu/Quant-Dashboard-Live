@@ -47,6 +47,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="Built from ${GITHUB_SHA} on main by the krakenbot-release workflow. Check the download against SHA256SUMS.txt."
+          # Move the tag to the commit the assets were built from, so the release page, its source archives and
+          # the tag always show the code the PC is running.
+          git tag -f krakenbot-latest "$GITHUB_SHA"
+          git push -f origin refs/tags/krakenbot-latest
           if gh release view krakenbot-latest > /dev/null 2>&1; then
             gh release edit krakenbot-latest --notes "$notes"
           else
