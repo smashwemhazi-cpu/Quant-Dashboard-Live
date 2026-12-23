@@ -71,7 +71,7 @@ def plan(spot: dict[str, float], eur_per_unit: dict[str, float], futures_usd: fl
         amt = (futures_usd - base) * cfg.treasury_skim_share
         skim = {"do": f"Bank profits: transfer {amt:,.0f} USDC from Derivatives to Spot", "usd": round(amt, 2),
                 "why": f"Futures wallet {futures_usd:,.0f} USD is {futures_usd / base - 1:.0%} above its base "
-                       f"{base:,.0f}. Then run `treasury --rebase`."}
+                       f"{base:,.0f}. Then run `treasury --rebase --banked <USD you moved>`."}
     return {"regime": regime, "target_futures_share": share,
             "pockets_eur": {"futures": round(fut_eur, 2), "spot_bot_ledgers_cash": round(bot_cash_eur, 2),
                             "idle": {k: round(v, 2) for k, v in idle.items()}},
@@ -95,7 +95,24 @@ def save_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
-def run_treasury(spot_broker, fut_broker, cfg, rebase: bool = False) -> dict:
+def adjust_peaks(cfg, banked_usd: float) -> dict:
+    """After you move `banked_usd` of profit OUT of the Futures wallet, lower each futures sleeve's peak by the same
+    amount, so money you banked is never counted as a trading loss by the 25% drawdown halt. Money moved IN needs
+    nothing: the peak simply rises with the wallet."""
+    out = {}
+    if banked_usd <= 0:
+        return out
+    for f in (cfg.breakout_state_file, cfg.turtle_state_file):
+        st = load_state(f)
+        if st.get("peak"):
+            old = float(st["peak"])
+            st["peak"] = max(0.0, old - banked_usd)
+            save_state(f, st)
+            out[f] = {"peak_before": round(old, 2), "peak_after": round(st["peak"], 2)}
+    return out
+
+
+def run_treasury(spot_broker, fut_broker, cfg, rebase: bool = False, banked: float = 0.0) -> dict:
     """Read balances and prices from Kraken (read-only) and return the plan. Also saves the last snapshot, which the
     journal reads to report idle money."""
     from .breakout import frame
@@ -111,6 +128,8 @@ def run_treasury(spot_broker, fut_broker, cfg, rebase: bool = False) -> dict:
     if rebase or not state.get("base"):
         state["base"] = fut_usd
     out = plan(bal, eur, fut_usd, usd_eur, cash, regime, cfg, state)
+    if banked:
+        out["drawdown_peaks_lowered"] = adjust_peaks(cfg, banked)
     total = out["pockets_eur"]["futures"] + out["idle_eur"] + cash
     state["last"] = {"idle_eur": out["idle_eur"], "total_eur": round(total, 2)}
     save_state(cfg.treasury_state_file, state)

@@ -102,3 +102,16 @@ def test_spot_review_reports_each_ledger_in_plain_words(tmp_path):
     cfg = SimpleNamespace(state_file=str(tmp_path / "none.json"), harvest_state_file=str(tmp_path / "h.json"))
     assert "no state file" in journal.spot_review(cfg)[0]
     assert "### Spot pocket" in journal.render("2026-12-23", {}, {}, {"well": [], "short": [], "fix": []}, None, ["x"])
+
+
+def test_banked_profit_lowers_the_halt_peaks_not_counted_as_loss(tmp_path):
+    import json as _j
+    (tmp_path / "bo.json").write_text(_j.dumps({"peak": 1500.0, "positions": {}}))
+    (tmp_path / "tt.json").write_text(_j.dumps({"peak": 1480.0, "positions": {}}))
+    cfg = SimpleNamespace(breakout_state_file=str(tmp_path / "bo.json"), turtle_state_file=str(tmp_path / "tt.json"))
+    out = treasury.adjust_peaks(cfg, 100.0)
+    assert _j.loads((tmp_path / "bo.json").read_text())["peak"] == 1400.0
+    assert _j.loads((tmp_path / "tt.json").read_text())["peak"] == 1380.0
+    assert len(out) == 2 and treasury.adjust_peaks(cfg, 0) == {}
+    cfg = SimpleNamespace(breakout_state_file=str(tmp_path / "none.json"), turtle_state_file=str(tmp_path / "x.json"))
+    assert treasury.adjust_peaks(cfg, 50.0) == {}

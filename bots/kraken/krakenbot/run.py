@@ -128,7 +128,7 @@ def _futures(cfg, args) -> int:
         from .treasury import run_treasury
         if not private:
             raise SystemExit("treasury reads both wallets: set the Kraken Futures keys (read-only is enough).")
-        _print(run_treasury(KrakenBroker(cfg, *_keys()), fb, cfg, args.rebase))
+        _print(run_treasury(KrakenBroker(cfg, *_keys()), fb, cfg, args.rebase, args.banked or 0.0))
         return 0
     if args.command == "turtle-backtest":
         from .turtle import turtle_backtest_report
@@ -186,7 +186,8 @@ def _main(argv=None) -> int:
     ap.add_argument("--harvest-share", type=float, default=0.5, help="rebuild: share of the account for harvest")
     ap.add_argument("--harvest-capital", type=float, help="paper/live first run: EUR for the harvest ledger")
     ap.add_argument("--days", type=int, help="journal: judge the backtest's last N days instead of live trades")
-    ap.add_argument("--rebase", action="store_true", help="treasury: after you banked profits, reset the Futures base")
+    ap.add_argument("--rebase", action="store_true", help="treasury: after you moved money in or out, reset the Futures base")
+    ap.add_argument("--banked", type=float, help="treasury: USD of profit you moved OUT of Futures (lowers the halt peaks)")
     ap.add_argument("--log", help="also log to this file")
     ap.add_argument("--i-understand-the-risk", action="store_true")
     args = ap.parse_args(argv)

@@ -118,6 +118,16 @@ correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, bre
 rule (`min_conviction`). With a few hundred trades, a live model would mostly learn noise; a rule we can read and
 test on both halves is safer. The journal keeps feeding new trades into the same check.
 
+## Where profits go, and how you take them out
+- **Futures:** every closed trade's profit or loss settles in the Futures wallet (USD). It stays there, so the next
+  trade is sized from the bigger wallet: that is the compounding.
+- **Spot:** profits stay as EUR inside the momentum and harvest ledgers and are reinvested by the next run.
+- **Banking (the cash machine):** when the Futures wallet is 10% above its base, `treasury_plan.txt` says how much to
+  bank (half of the gain). You do it: Transfer Futures -> Spot, Convert USD -> EUR, Withdraw to your bank (the bot's
+  keys can never withdraw). Then run `krakenbot.py treasury --rebase --banked <USD you moved>`: it resets the base and
+  lowers the sleeves' peaks by what you banked, so banked money never counts as a loss toward the 25% halt.
+- **Money moved in** (like today's USDC): run `krakenbot.py treasury --rebase` so it is not mistaken for profit.
+
 ## The journal decides what changes next
 Every day the journal answers: what did we do well, where did we fall short, what do we change. Each fix is tested
 on the full history before it touches real money.
