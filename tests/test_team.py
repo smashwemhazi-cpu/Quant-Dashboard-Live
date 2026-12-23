@@ -1,5 +1,20 @@
+import pytest
+
 from jarvis.agents import team
 from jarvis.core.registry import all_tools, load_builtin_agents
+
+
+@pytest.fixture(autouse=True)
+def _brokerage(monkeypatch):
+    """Most of these exercise every lead, the archived brokerage leads included."""
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")
+
+
+def test_fund_only_donna_routes_nothing_to_the_archived_leads(monkeypatch):
+    monkeypatch.delenv("DONNA_BROKERAGE")
+    assert team.route("open AML cases?") == []
+    assert team.route("which clients are at churn risk?") == []
+    assert team.route("which grains are coiled for a breakout?") == ["desk"]
 
 
 def _names():

@@ -7,6 +7,7 @@ from jarvis.core import depth
 def _fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
     monkeypatch.setattr(depth.audit, "since", lambda ts, limit=500: [])
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")      # the examples route to the (archived) compliance lead
 
 
 def test_each_lead_has_its_level(tmp_path, monkeypatch):

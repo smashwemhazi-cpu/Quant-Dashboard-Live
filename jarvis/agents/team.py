@@ -46,16 +46,19 @@ LEADS: dict[str, dict[str, Any]] = {
     },
     "desk": {
         "lead": "Desk lead",
-        "brief": "You watch the dealing desk and the markets: execution quality, LP slippage, toxic flow, A/B book, "
-                 "the morning dispatch and daily wrap, market regime and macro. Lead with the number that moved.",
+        "brief": "You run the fund's analyst desk: which futures, metals, energy, grains, indices, currencies and "
+                 "crypto markets are coiled or breaking out (python -m desks analyst scan), the breakout levels and "
+                 "stops, what a trade costs at the fund's size, the morning dispatch and daily wrap, market regime "
+                 "and macro. Lead with the number that moved; say plainly when a signal has no proven edge.",
         "words": r"slippage|\blp\b|liquidity|execution|fill|desk|dealing|toxic|a.?book|b.?book|requote|reject|"
-                 r"market|regime|macro|vix|dollar|yield|wrap|dispatch|volatil",
+                 r"market|regime|macro|vix|dollar|yield|wrap|dispatch|volatil|analyst|coil|breakout|break out|"
+                 r"explod|scan|grain|corn|wheat|soy|crude|oil|copper|silver|futures|commodit",
     },
     "trading": {
         "lead": "Trading coach",
-        "brief": "You protect SH's own trading: positions, stops, daily-loss limit, journal, edge, cBots, PAD "
-                 "rules and what the market did next to what SH did. Respect the risk plan exactly; you never "
-                 "place or change trades.",
+        "brief": "You keep the fund's trading desk within its rules: the bots and their stages, positions, stops, "
+                 "loss limits, the news blackout, krakenbot's paper run, the journal and edge, and SH's own "
+                 "trades against the PAD policy. Respect the risk plan exactly; you never place or change trades.",
         "words": r"my trad|my position|position|stop.?loss|\bstop\b|journal|edge|cbot|bot\b|ctrader|pad\b|"
                  r"personal account|p&l|pnl|drawdown|lot|pip|risk per|trail|win rate|vs market|my day|"
                  r"eurusd|gbpusd|xauusd|gold|nasdaq|us30|btc",
@@ -96,9 +99,9 @@ LEADS: dict[str, dict[str, Any]] = {
 
 
 def _duties() -> dict[str, dict[str, Any]]:
-    from jarvis.agents.hq import DUTIES
+    from jarvis.agents.hq import ARCHIVED_DUTIES, DUTIES
 
-    return {d["key"]: d for d in DUTIES}
+    return {d["key"]: d for d in DUTIES + ARCHIVED_DUTIES}
 
 
 def team_tools(key: str, all_names: list[str]) -> list[str]:
@@ -107,6 +110,11 @@ def team_tools(key: str, all_names: list[str]) -> list[str]:
     if not d:
         return list(all_names)
     agents = set(d["agents"]) | set(EXTRA_AGENTS.get(key, []))
+    if key == "desk":
+        from jarvis.agents.hq import archived_keys
+
+        if "dealing" not in archived_keys():
+            agents.add("dealing")                        # a broker's dealing desk, only in brokerage mode
     return [n for n in all_names if n.split("__", 1)[0] in agents or n in SHARED_TOOLS]
 
 
@@ -123,7 +131,10 @@ def route(text: str, previous: str = "") -> list[str]:
     s = scores(text)
     if not any(s.values()) and previous:
         s = scores(previous)
-    hits = sorted((k for k, v in s.items() if v), key=lambda k: -s[k])
+    from jarvis.agents.hq import archived_keys
+
+    off = archived_keys()
+    hits = sorted((k for k, v in s.items() if v and k not in off), key=lambda k: -s[k])
     if not hits:
         return []
     top = s[hits[0]]

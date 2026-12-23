@@ -7,8 +7,23 @@ def test_every_scheduled_job_has_a_duty():
     from jarvis.agents import hq
 
     jobs = {n for n, *_ in scheduler.JOBS}
-    used = [j for d in hq.DUTIES for j in d["jobs"]]
-    assert set(used) == jobs and len(used) == len(set(used))   # each job in exactly one duty
+    used = [j for d in hq.DUTIES + hq.ARCHIVED_DUTIES for j in d["jobs"]]
+    assert set(used) == jobs and len(used) == len(set(used))   # each job in exactly one duty, active or archived
+
+
+def test_brokerage_duties_are_off_the_schedule_unless_asked(monkeypatch):
+    from jarvis import scheduler
+    from jarvis.agents import hq
+
+    archived = {j for d in hq.ARCHIVED_DUTIES for j in d["jobs"]}
+    assert {"partner_radar", "backoffice_ingest", "lp_slippage", "content"} <= archived
+    monkeypatch.delenv("DONNA_BROKERAGE", raising=False)
+    active = {n for n, *_ in scheduler.active_jobs()}
+    assert not active & archived and "analyst_desk" in active and "krakenbot_paper" in active
+    assert {"compliance", "growth"}.isdisjoint(d["key"] for d in hq.DUTIES)
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")
+    from jarvis.agents.rhythm import REPLACED_JOBS                  # the digests replace two of them anyway
+    assert archived - set(REPLACED_JOBS) <= {n for n, *_ in scheduler.active_jobs()}
 
 
 def test_mandate_answers_in_full_and_reaches_the_chat_persona(tmp_path, monkeypatch):
@@ -27,6 +42,7 @@ def test_mandate_answers_in_full_and_reaches_the_chat_persona(tmp_path, monkeypa
 
 
 def test_agents_board_shows_ok_waiting_failing_and_run_now(tmp_path, monkeypatch):
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")          # exercises the archived brokerage jobs
     import time
 
     from jarvis import scheduler
@@ -45,7 +61,7 @@ def test_agents_board_shows_ok_waiting_failing_and_run_now(tmp_path, monkeypatch
     assert states["daily_wrap"]["state"] == "ok" and states["inbox_triage"]["state"] == "waiting"
     assert states["execution"]["state"] == "failing" and states["weekly_pack"]["state"] == "not_run"
     text = hq.agents_text(now)
-    assert "BE YOUR PA  [partly waiting on setup]" in text and "WATCH THE DESK AND THE MARKETS  [needs a fix]" in text
+    assert "BE YOUR PA  [partly waiting on setup]" in text and "KEEP THE TRADING DESK WITHIN THE RULES  [needs a fix]" in text
     assert "OK       daily_wrap" in text and "last ran 60m ago" in text and "Google refused" in text
 
     ran = []
@@ -65,7 +81,7 @@ def test_hq_view_puts_needs_you_first(tmp_path, monkeypatch):
     monkeypatch.setattr(rhythm, "needs_you", lambda: ["NEEDS YOU", " 1. Overdue #3: FSCA return"])
     monkeypatch.setattr(rhythm, "health_lines", lambda: ["SYSTEM: all connections OK"])
     text = hq.hq_text()
-    assert text.index("NEEDS YOU") < text.index("YOUR AGENTS") and "Grow the business:" in text
+    assert text.index("NEEDS YOU") < text.index("YOUR AGENTS") and "Run the analyst desk:" in text and "Grow the business:" not in text
 
 
 def test_the_manual_carries_the_mandate():

@@ -59,6 +59,7 @@ def test_stop_slippage_from_own_fills_and_each_bad_fill_alerts_once(tmp_path, mo
 
 
 def test_job_without_firm_data_runs_on_own_data_and_shows_partial(tmp_path, monkeypatch):
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")          # exercises the archived brokerage jobs
     _env(tmp_path, monkeypatch)
     from jarvis import scheduler
     from jarvis.agents import hq
@@ -71,7 +72,7 @@ def test_job_without_firm_data_runs_on_own_data_and_shows_partial(tmp_path, monk
     scheduler.save_last("pipeline", NOW.timestamp())
     st = hq.job_states(NOW.timestamp())["pipeline"]
     assert st["state"] == "partial" and "own data" in st["why"]
-    d = next(d for d in hq.DUTIES if "pipeline" in d["jobs"])
+    d = next(d for d in hq.DUTIES + hq.ARCHIVED_DUTIES if "pipeline" in d["jobs"])
     assert hq.duty_state(d, {"pipeline": st}) == "running on partial data"
     assert "PARTIAL" in hq._job_line("pipeline", st, NOW.timestamp())
     # firm data arrives -> back to full

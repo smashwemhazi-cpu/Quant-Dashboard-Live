@@ -212,8 +212,13 @@ SOURCES = {"money": _front_money, "discipline": _front_discipline, "work": _fron
 
 
 def fronts() -> list[dict[str, Any]]:
+    from jarvis.agents.hq import archived_keys
+
+    archived = archived_keys()
     out = []
     for key, name, lead in FRONTS:
+        if key in archived:
+            continue                                     # brokerage fronts: off while their duties are archived
         try:
             st, head, lines = SOURCES[key]()
         except Exception as e:  # noqa: BLE001 - a dead source is a dark front, never a crash

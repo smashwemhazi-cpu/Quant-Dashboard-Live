@@ -51,6 +51,7 @@ def test_tidy_closes_tasks_whose_email_is_already_handled_but_keeps_refine_tasks
 
 
 def test_heal_retries_only_safe_long_failing_jobs_and_reports_the_rest(tmp_path, monkeypatch):
+    monkeypatch.setenv("DONNA_BROKERAGE", "1")          # exercises the archived brokerage jobs
     _env(tmp_path, monkeypatch)
     from jarvis import scheduler
     from jarvis.agents import selfcare

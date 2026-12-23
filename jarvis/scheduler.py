@@ -387,6 +387,23 @@ def job_fund_news_week() -> None:
         notify("fund_news_week", r.get("delivery"))
 
 
+def job_analyst_desk() -> None:
+    """Weekdays: the analyst desk's scan (desks/analyst) to the fund's chat. FUND_ANALYST_DESK=0 turns it off."""
+    if os.getenv("FUND_ANALYST_DESK", "1") == "0":
+        return
+    from desks import analyst
+    from donna.channels import broadcast
+    from fund.ops import review_targets
+
+    targets = review_targets()
+    if not targets:
+        raise RuntimeError("analyst desk: no delivery target set (set DONNA_TELEGRAM_CHAT_ID or FUND_REVIEW_TARGETS)")
+    res = broadcast(analyst.morning_note(), targets, title="Analyst desk")
+    if all(str(v).startswith("ERROR") for v in res.values()):
+        raise RuntimeError(f"analyst desk not delivered: {res}")
+    notify("analyst_desk", res)
+
+
 def job_morning() -> None:
     notify("morning", agents()["rhythm"].morning(send=True).get("delivery"))
 
@@ -476,6 +493,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("krakenbot_paper", 15, None, job_krakenbot_paper),                                    # daily after 00:05 UTC
     ("fund_review", 60, None, job_fund_review),                                            # monthly, FUND_REVIEW_DAY
     ("fund_news_week", 60, None, job_fund_news_week),                                      # Sunday 18:00 UTC
+    ("analyst_desk", 60 * 24, int(os.getenv("FUND_ANALYST_UTC_HOUR", "4")), job_analyst_desk),  # weekdays, 08:00 Mauritius
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals
     ("selfcare", 60 * 24, int(os.getenv("DONNA_SELFCARE_UTC_HOUR", "3")), job_selfcare),   # tidy, retune, heal
@@ -493,8 +511,16 @@ def active_jobs() -> list[tuple[str, int, int | None, Callable[[], None]]]:
     DONNA_DIGEST=0: the old separate reports, no digests."""
     from jarvis.agents.rhythm import DIGEST, REPLACED_JOBS
 
-    skip = REPLACED_JOBS if DIGEST else {"morning", "evening"}
+    skip = set(REPLACED_JOBS if DIGEST else {"morning", "evening"}) | archived_jobs()
     return [j for j in JOBS if j[0] not in skip]
+
+
+def archived_jobs() -> set[str]:
+    """The brokerage jobs (hq.ARCHIVED_DUTIES): off the schedule unless DONNA_BROKERAGE=1. !run still runs one."""
+    from jarvis.agents.hq import ARCHIVED_DUTIES, archived_keys
+
+    off = archived_keys()
+    return {j for d in ARCHIVED_DUTIES if d["key"] in off for j in d["jobs"]}
 
 
 def _state() -> sqlite3.Connection:

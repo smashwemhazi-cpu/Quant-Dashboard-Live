@@ -1,29 +1,29 @@
 # D.O.N.N.A: the plan
 
-DONNA is the voice and personality on top of JARVIS. JARVIS is the engine: the agents that read the markets, the desk, clients, compliance, email, calendar and your trading. DONNA is who you talk to. She remembers you, helps you think, keeps your day in order and tells you what matters.
+DONNA is the voice and personality on top of JARVIS, and the fund's management system. JARVIS is the engine: the agents that read the markets, the fund's desks and bots, email, calendar and your own trading. DONNA is who you talk to. She remembers you, helps you think, keeps your day in order and tells you what matters.
 
 Nothing is rewritten. Every new piece is one more agent file in `jarvis/agents/`, so it is picked up by the chat, the Discord bot and the scheduler automatically.
 
 ## DONNA's mandate: what she does to make your life better
 
-**Her purpose:** Give SH back time and certainty. Nothing important slips, every day starts with a plan and ends closed, the routine work of the firm runs without SH, and every decision is made with the facts in front of SH.
+**Her purpose:** Run the fund with SH: the desks report every day, the bots trade only within the rules, nothing important slips, and every decision about the fund is made with the facts in front of SH.
 
-She has seven duties. Each one is carried out by agents she coordinates, and each has a test you can check yourself.
+She has six duties. Each one is carried out by agents she coordinates, and each has a test you can check yourself.
 
 | Duty | What she does | Commands | How you can tell |
 |---|---|---|---|
 | **Be your PA** | Knows where everything is and coordinates it: sorts every email (read or not), keeps your task list true and your diary, books meetings for your Approve, reminds you before meetings, opens and closes each day with one message, and analyses your week every Friday. | !desk !today !tasks !task !add !done !draft !waiting !diary !meet !workflow !analysis !weekly !alerts !policy !feeds | !desk: the eight PA outcomes are green (every email sorted within 30 minutes, no reply owed over 2 working days, overdue tasks 3 or fewer, focus time booked, nothing waiting for your OK over a day). |
-| **Keep the firm compliant** | Runs the AML/KYC and execution rules on every back-office report, keeps the case and complaints registers, screens names against sanctions and PEP lists, tracks regulatory deadlines and builds the weekly pack and STR evidence packs. | !compliance !cases !kri !oblig !complaints !screen !str !ib !pack | No regulatory deadline reaches its due date without a reminder 2 days before; the Monday pack arrives on its own. |
-| **Watch the desk and the markets** | Watches execution quality and LP slippage, writes the desk report, the morning dispatch and the daily wrap. | !mi  (and the automatic dispatch and wrap) | Daily wrap at 21:00 your time; an LP slippage episode is flagged within the hour. |
-| **Protect your own trading** | Reads your cTrader account (read-only), watches open risk, stops and the daily-loss limit, keeps your trading journal and watches your cBots, and checks your own trades against the PAD policy with a monthly self-review record. | !risk !journal !pad | A position without a stop or a hit daily-loss limit is flagged within 15 minutes. |
-| **Grow the business** | Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns and compliant post drafts, tracks which source brings funded clients, flags clients at risk of leaving and runs one growth experiment a week. | !leads !crm !campaign !drafts !review !attribution !growth !exp | A fresh lead shortlist each week; nothing is sent to a lead without your confirm. |
+| **Run the analyst desk** | Each weekday morning sends the analyst desk's scan: which futures, metals, energy, grains, indices, currencies and crypto markets are coiled or breaking out, with the breakout levels, a 2-ATR stop and how to trade each one at the fund's size. Writes the morning dispatch and the daily wrap, and watches big moves. | !mi; on the server: python -m desks analyst scan|check, python -m desks stocks scan, python -m desks patterns price | The scan arrives each weekday by 08:00 Mauritius time (04:00 UTC); a failed download is reported, never sent as an empty list. |
+| **Keep the trading desk within the rules** | Reads the fund's cTrader accounts (read-only), watches open risk, stops, loss limits and bot failures, runs krakenbot's daily paper run, sends the Sunday news line and the monthly fund review against each bot's pass marks, and checks SH's own trades against the PAD policy. | !risk !journal !pad !edge !discipline | A position without a stop or a hit daily-loss limit is flagged within 15 minutes. |
 | **Think with you** | Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against the real numbers, remembers your goals and rules, and runs the weekly review. | chat in #donna, !dump !think !idea !ideas !remember !memory !week | Every decision you make in chat becomes a task; every idea lands on the board. |
-| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its standing orders and escalates anything that gets worse. | !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | !sitrep always answers where we are and what we're up to; a front that gets worse reaches you within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises. |
-| **Keep herself honest and running** | Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are emailed if she goes offline, backs herself up nightly, and tells you plainly what is waiting on you. | !status !audit !agents !hq | !status is green, or names exactly what is waiting on you. |
+| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead one goal a week from its worst KPI, and every morning one page: what came in, what went out (only what you approved) and what needs your yes. | !page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | !sitrep always answers where we are and what we're up to; a front that gets worse reaches you within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises. |
+| **Keep herself honest and running** | Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are emailed if she goes offline, backs herself up nightly, and tells you plainly what is waiting on you. | !status !audit !agents !hq !selfcare | !status is green, or names exactly what is waiting on you. |
+
+**Archived:** this repository once also carried brokerage work for a client book (client compliance, IB and lead growth, a broker's dealing desk). The fund doesn't need it, so those duties (`hq.ARCHIVED_DUTIES`) are off DONNA's schedule. Their agents stay in the code until they are moved to `archive/`; `DONNA_BROKERAGE=1` turns them back on and `!run <job>` still runs one by hand. The plan: docs/FUND_BLUEPRINT.md.
 
 **What she never does:**
 - Never places, changes or closes a trade, and never moves money.
-- Never messages a client. Leads only get a first message after you type !leads confirm.
+- Never places, sizes or changes the bots' trades: only the trading desk's bots trade, within their rules.
 - Never sends email for you: replies go to your Gmail Drafts for you to check and send.
 - Never sends a meeting invitation until you tap Approve on that exact invitation; never changes or deletes your calendar events (only her own [HOLD] placeholders).
 - Passwords and keys only go into vertex1-connect on the server, never into chat.
@@ -33,7 +33,7 @@ She has seven duties. Each one is carried out by agents she coordinates, and eac
 - `!mandate` gives this answer in Discord. Ask her in chat ("what can you do for me?") and she answers from the same mandate.
 - `!hq` gives one view across all agents: what needs you first, then each duty in one line.
 - `!agents` lists every agent job under its duty: OK, waiting for setup, failing (since when and why) or not run yet, and when it last ran.
-- `!run <job>` runs one agent now, for example `!run daily_wrap` or `!run partner_radar`.
+- `!run <job>` runs one agent now, for example `!run daily_wrap` or `!run analyst_desk`.
 
 The mandate lives in `jarvis/agents/hq.py`. A test fails if a new agent job isn't given a duty, so this section can't fall out of date.
 

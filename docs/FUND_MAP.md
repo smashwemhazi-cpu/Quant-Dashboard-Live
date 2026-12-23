@@ -1,6 +1,6 @@
 # The fund: map, automation and how to adopt it
 
-The roster is in code (`python -m fund.bots`). This page shows how the parts connect, what runs by itself, what still needs a person or a schedule, and how to grow the account step by step.
+The whole plan (two systems, four desks, where to trade, the Mauritius route) is in [FUND_BLUEPRINT.md](FUND_BLUEPRINT.md), and the desks run with `python -m desks <desk>` ([desks/README.md](../desks/README.md)). The roster is in code (`python -m fund.bots`). This page shows how the parts connect, what runs by itself, what still needs a person or a schedule, and how to grow the account step by step.
 
 **Status on 2026-12-21:**
 - **Running.** Two sleeves, both small and both without real money yet:

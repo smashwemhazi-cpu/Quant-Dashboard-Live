@@ -134,10 +134,12 @@ def heal(now: datetime | None = None, jobs: dict[str, Callable[[], None]] | None
     from jarvis import scheduler
 
     now = now or _now()
-    fns = jobs if jobs is not None else {n: fn for n, _, _, fn in scheduler.JOBS}
+    fns = jobs if jobs is not None else {n: fn for n, _, _, fn in scheduler.active_jobs()}
     waiting = scheduler.waiting_jobs()
     fixed, failing = [], []
     for name, since in scheduler.failing_jobs().items():
+        if name in scheduler.archived_jobs():
+            continue                                     # off the schedule: its old failure is not news
         if name in waiting or now.timestamp() - since < HEAL_HOURS * 3600:
             continue
         hours = (now.timestamp() - since) / 3600

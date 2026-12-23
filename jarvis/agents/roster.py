@@ -69,8 +69,9 @@ ROSTER: dict[str, dict[str, Any]] = {
                 "needs": "broker data feed (back office / LP)"},
     "execution": {"does": "Fill quality, slippage and failed orders.", "jobs": ["execution"],
                   "next": "Now on your own fills (stop-outs, stop slippage); requested-vs-filled needs the firm report.", "needs": "broker data feed (back office / LP)"},
-    "market": {"does": "Market regime, volatility and macro context for the morning brief.",
-               "jobs": ["morning_brief"], "next": "Working."},
+    "market": {"does": "Market regime, volatility and macro context for the morning brief; sends the analyst "
+                       "desk's weekday scan (desks/analyst).",
+               "jobs": ["morning_brief", "analyst_desk"], "next": "Working."},
     "briefing": {"does": "Morning dispatch (06:00 UTC) and daily wrap: prices, big moves, headlines, odds.",
                  "jobs": ["morning_dispatch", "daily_wrap"],
                  "next": "CNBC headline feed now blocked; switched to other free feeds (see change log)."},
