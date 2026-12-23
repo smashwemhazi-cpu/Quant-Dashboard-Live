@@ -131,6 +131,27 @@ KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUT
 - If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
   `krakenbot_breakout_state.json`.
 
+## Treasury and trading journal (plans and reports only)
+
+```bash
+python -m krakenbot.run treasury            # both wallets: idle money, target split by regime, moves to make
+python -m krakenbot.run treasury --rebase   # after you banked futures profits: reset the base
+python -m krakenbot.run journal             # today's entry in trading_journal.md
+python -m krakenbot.run journal --days 365  # the same three answers for the backtest's last year
+```
+
+- **Treasury** (needs both key pairs; read-only is enough). In a bear market (BTC below its 200-day EMA) it plans
+  85% of the spare money (Futures wallet plus idle Spot stablecoins and EUR) for Futures, where breakout trades both
+  ways. In a bull market the share is 40%, and the rest goes back to Spot for the trend engines. USD and USDC move
+  as they are. USDG and USDT need a swap first, which it lists under `needs_your_authorisation`. When the Futures
+  wallet is 10% above its base, it plans banking half of the gain to Spot. **It never moves or converts money**:
+  you make every transfer in Kraken.
+- **Journal**: one entry per day answering *what did we do well*, *where did we fall short* and *what do we
+  change*. Each answer is measured from the closed breakout trades: best and worst point reached (MFE/MAE), losers
+  that were 1R+ up first, stops hit within 8h, stops that price went back through within 24h, and how much of the
+  best move a winner kept. It never changes a setting. Each fix names the backtest to run first.
+- `STRATEGY_PROMPT.md` is the prompt to start a review session with Claude, using these files.
+
 ## Accounting: what each engine has made
 ```bash
 python -m bots.kraken.krakenbot.run performance

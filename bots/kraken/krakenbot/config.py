@@ -93,6 +93,14 @@ class Config:
     breakout_capital_usd: float = 0.0             # cap on the equity the sleeve sizes from (0 = whole futures wallet)
     breakout_state_file: str = "krakenbot_breakout_state.json"
 
+    # --- treasury + journal (plans and reports only: they never trade or move money) ------------------------
+    treasury_futures_share_bear: float = 0.85     # bear (BTC < EMA200): most spare capital to Futures, where breakout
+    treasury_futures_share_bull: float = 0.40     # trades both ways; bull: more back to Spot for the trend engines
+    treasury_skim_trigger: float = 0.10           # bank profits when the Futures wallet is 10% above its base...
+    treasury_skim_share: float = 0.5              # ...by moving half of the gain to Spot
+    treasury_state_file: str = "krakenbot_treasury_state.json"
+    journal_file: str = "trading_journal.md"
+
     # --- ranking (shared by both sleeves) ----------------------------------------------------------------
     rank_lookbacks: tuple[int, ...] = (30, 60, 90)  # score = mean(return over L / volatility) across L
     trend_lookbacks: tuple[int, ...] = (10, 20, 40, 80, 160)  # asset must be up over most of these to qualify
@@ -155,6 +163,9 @@ class Config:
             p.append(f"harvest assets {conv_h} are currencies; set allow_conversions")
         if [a for a in self.harvest_gate_assets if a not in self.harvest_assets] or not 20 <= self.harvest_gate_sma <= 400:
             p.append("harvest_gate_assets must be harvest assets and harvest_gate_sma in [20, 400]")
+        if not (0 <= self.treasury_futures_share_bull <= 1 and 0 <= self.treasury_futures_share_bear <= 1
+                and 0.02 <= self.treasury_skim_trigger <= 1 and 0 < self.treasury_skim_share <= 1):
+            p.append("treasury shares must be in [0, 1], skim trigger in [0.02, 1] and skim share in (0, 1]")
         if not 0 < self.breakout_risk <= 0.02:
             p.append("breakout_risk must be in (0, 0.02]")
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \

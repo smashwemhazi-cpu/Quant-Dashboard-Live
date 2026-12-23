@@ -160,6 +160,9 @@ def breakeven(stop: float, entry: float, stop_dist: float | None, extreme_close:
 # max(open, stop); slippage against us), trail moved at each 4h close. Margin-style accounting: equity = cash +
 # open P&L; cash moves only by realised P&L, fees and funding (longs pay positive funding, shorts receive it).
 # ---------------------------------------------------------------------------------------------------------------
+TRADE_COLUMNS = ["coin", "side", "R", "bars", "t", "entry", "sd", "exit", "mfe", "mae"]
+
+
 @dataclass
 class BTResult:
     equity: pd.Series
@@ -206,7 +209,8 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
             if q <= 0:
                 continue
             cash -= q * px * fee
-            pos[c] = dict(side=side, q=q, e=px, sd=sd, stop=px - side * sd, ext=px, risk=q * sd, i0=i, pnl=-q * px * fee)
+            pos[c] = dict(side=side, q=q, e=px, sd=sd, stop=px - side * sd, ext=px, risk=q * sd, i0=i, pnl=-q * px * fee,
+                          mfe=0.0, mae=0.0)
         pend = []
         for c in list(pos):                                        # 2) funding, resting stop, trail
             p, X = pos[c], S[c]; o, h, l, cl = X["o"][i], X["h"][i], X["l"][i], X["c"][i]
@@ -214,11 +218,19 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
                 continue
             pay = (p["side"] * X["f"][i] if X["known"][i] else funding_stress / (365 * 6)) * p["q"] * o
             cash -= pay; p["pnl"] -= pay
-            if (l <= p["stop"]) if p["side"] > 0 else (h >= p["stop"]):
+            stopped = (l <= p["stop"]) if p["side"] > 0 else (h >= p["stop"])
+            fav, adv = ((h - p["e"]), (p["e"] - l)) if p["side"] > 0 else ((p["e"] - l), (h - p["e"]))
+            if not stopped:                                        # best/worst excursion in R, for the journal
+                p["mfe"] = max(p["mfe"], fav / p["sd"])
+            if stopped:                                            # a stop caps the damage at the stop level
+                adv = min(adv, max(0.0, p["side"] * (p["e"] - p["stop"])))
+            p["mae"] = max(p["mae"], adv / p["sd"])
+            if stopped:
                 px = (min(o, p["stop"]) if p["side"] > 0 else max(o, p["stop"])) * (1 - p["side"] * slippage)
                 g = p["side"] * p["q"] * (px - p["e"]) - p["q"] * px * fee
                 cash += g; p["pnl"] += g
-                trades.append(dict(coin=c, side=p["side"], R=p["pnl"] / p["risk"], bars=i - p["i0"], t=idx[i]))
+                trades.append(dict(coin=c, side=p["side"], R=p["pnl"] / p["risk"], bars=i - p["i0"], t=idx[i],
+                                   entry=p["e"], sd=p["sd"], exit=px, mfe=p["mfe"], mae=p["mae"]))
                 del pos[c]; continue
             p["ext"] = max(p["ext"], cl) if p["side"] > 0 else min(p["ext"], cl)
             p["stop"] = trail(p["stop"], p["ext"], X["td"][i], p["side"])
@@ -237,7 +249,7 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
         pend = []
         for side in (1, -1):
             pend += [(c, S[c]["sd"][i], conv, sd_) for conv, c, sd_ in cands if sd_ == side][:cfg.breakout_max_positions]
-    return BTResult(pd.Series(dict(curve)), pd.DataFrame(trades, columns=["coin", "side", "R", "bars", "t"]))
+    return BTResult(pd.Series(dict(curve)), pd.DataFrame(trades, columns=TRADE_COLUMNS))
 
 
 def _stats(r: BTResult) -> dict:
@@ -527,6 +539,7 @@ class BreakoutEngine:
         on Kraken Futures, ccxt issue 27996): reconcile against Kraken's account log / fills export."""
         self.state.setdefault("closed", []).append({"coin": coin, "side": int(p.get("side", 1)), "opened": p.get("opened"),
                                                     "closed": self.now().isoformat(),
-                                                    "qty": p.get("qty"), "entry": p.get("entry"), "last_stop": p.get("stop"),
+                                                    "qty": p.get("qty"), "entry": p.get("entry"), "sd": p.get("sd"),
+                                                    "last_stop": p.get("stop"),
                                                     "how": how, "cid": p.get("cid")})
         self.state["closed"] = self.state["closed"][-1000:]

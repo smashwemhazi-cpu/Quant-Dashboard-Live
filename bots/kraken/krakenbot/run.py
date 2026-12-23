@@ -108,6 +108,26 @@ def _futures(cfg, args) -> int:
     if args.command == "futures-check":
         _print(futures_check(fb, cfg, private))
         return 0
+    if args.command == "journal":
+        from .journal import backtest_journal, run_journal
+        if args.days:
+            _print(backtest_journal(fb, cfg, args.days))
+            return 0
+        from .treasury import load_state
+        try:
+            with open(cfg.breakout_state_file, encoding="utf-8") as fh:
+                closed = json.load(fh).get("closed", [])
+        except (OSError, ValueError):
+            closed = []
+        last = load_state(cfg.treasury_state_file).get("last", {})
+        _print(run_journal(fb, cfg, closed, last.get("idle_eur", 0.0), last.get("total_eur", 0.0)))
+        return 0
+    if args.command == "treasury":
+        from .treasury import run_treasury
+        if not private:
+            raise SystemExit("treasury reads both wallets: set the Kraken Futures keys (read-only is enough).")
+        _print(run_treasury(KrakenBroker(cfg, *_keys()), fb, cfg, args.rebase))
+        return 0
     if args.command == "breakout-backtest":
         from .breakout import backtest_report
         _print(backtest_report(fb, cfg))
@@ -145,7 +165,7 @@ def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
     ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
-                                        "futures-withdraw"])
+                                        "futures-withdraw", "journal", "treasury"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
     ap.add_argument("--engine", help="deposit: momentum, harvest or breakout")
     ap.add_argument("--amount", type=float, help="deposit / futures-fund / futures-withdraw: amount")
@@ -154,6 +174,8 @@ def _main(argv=None) -> int:
     ap.add_argument("--validate", action="store_true", help="rebuild/harvest: Kraken validates, nothing is placed")
     ap.add_argument("--harvest-share", type=float, default=0.5, help="rebuild: share of the account for harvest")
     ap.add_argument("--harvest-capital", type=float, help="paper/live first run: EUR for the harvest ledger")
+    ap.add_argument("--days", type=int, help="journal: judge the backtest's last N days instead of live trades")
+    ap.add_argument("--rebase", action="store_true", help="treasury: after you banked profits, reset the Futures base")
     ap.add_argument("--log", help="also log to this file")
     ap.add_argument("--i-understand-the-risk", action="store_true")
     args = ap.parse_args(argv)
@@ -162,7 +184,8 @@ def _main(argv=None) -> int:
 
     from .broker import KrakenBroker, PaperBroker
 
-    if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw"):
+    if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw",
+                        "journal", "treasury"):
         return _futures(cfg, args)
 
     if args.command == "deposit":
