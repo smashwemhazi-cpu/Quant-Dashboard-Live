@@ -131,16 +131,17 @@ def test_systems_register_and_institution_score(tmp_path, monkeypatch):
     reg = discord_bot.handle("!systems")
     assert "Build the institution with you" in reg and "[treasury]" in reg and "no owner" in reg
     m = house.maturity()
-    assert m["capital"]["level"] == 0 and m["compliance"]["level"] == 0          # the licence is still an idea
-    assert "status = running" in discord_bot.handle("!system licence status running")
-    assert house.maturity()["compliance"]["level"] == 1                           # running, no owner yet
-    assert "owner = Louis" in discord_bot.handle("!system licence owner Louis")
-    discord_bot.handle("!system licence kpi self_audit_ok")
-    assert house.maturity()["compliance"]["level"] == 2
-    rid = house.add_rule("Every regulator filing is done a week before it is due", "compliance")["rule_id"]
-    assert house.maturity()["compliance"]["level"] == 3
+    assert m["capital"]["level"] == 0                                             # treasury is still an idea
+    assert m["compliance"]["level"] == 2              # fund/compliance.py runs, owned by DONNA, with its KPI
+    assert "status = running" in discord_bot.handle("!system treasury status running")
+    assert house.maturity()["capital"]["level"] == 1                              # running, no owner yet
+    assert "owner = Louis" in discord_bot.handle("!system treasury owner Louis")
+    discord_bot.handle("!system treasury kpi self_audit_ok")
+    assert house.maturity()["capital"]["level"] == 2
+    rid = house.add_rule("Keep three months of costs in reserve", "capital")["rule_id"]
+    assert house.maturity()["capital"]["level"] == 3
     house.attest(rid, True)                                                       # a rule you confirm yourself
-    assert house.maturity()["compliance"]["level"] == 4                           # kept, nothing broken
+    assert house.maturity()["capital"]["level"] == 4                              # kept, nothing broken
     assert "Added 'Treasury policy'" in discord_bot.handle("!system add Treasury policy pillar capital")
     assert "Status is one of" in discord_bot.handle("!system treasury status maybe")
     s0 = house.score()

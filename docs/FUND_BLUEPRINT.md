@@ -9,17 +9,18 @@ a source or the words *to verify*.
 
 - **This is your own fund, not a broker's system.** The repository grew some brokerage tools along the way (IB
   recruitment, country campaigns, client compliance, LP slippage, mentions of "Vertex 1 Brokers"). The fund doesn't
-  need them, so they were moved to `archive/brokerage/`; git history keeps the rest.
+  need them, so they were removed. Git history keeps them (commit 1a7cc00) if a piece is ever wanted back.
 - **Two systems, one job each.** DONNA is the *management system*: she runs the schedule, reports and keeps watch.
   The *trading system* is four desks, each a folder with one command: analyst, stocks, patterns & pricing, trading.
 - **At EUR 1,000 the cheapest way in is CFDs on cTrader for metals, oil, indices and FX, plus Kraken spot for crypto.**
   CME micro futures are the better long-term instrument, but at a 2-ATR stop one contract risks more than 1% of
   EUR 1,000 in every market checked. Micro corn fits from about EUR 7,700; gold and the Nasdaq need over EUR 180,000
   (table below).
-- **The analyst desk works and is honest about what it knows.** It finds quiet ("coiled") markets and breakouts out of
-  them. Measured since 2008, coils are followed by somewhat bigger moves (1.00–1.29× usual). Breakouts out of them
-  show no proven follow-through once you allow for chance. So it is a watch list for the bots' tested rules, not a
-  signal to trade on its own.
+- **The analyst desk works and is honest about what it knows.** It finds quiet ("coiled") markets and breakouts, and
+  gives each one a side from its 1-, 3- and 12-month trend: LONG, SHORT, WATCH or SKIP. Measured since 2008 (before
+  costs), breakouts with the trend kept going in crypto (+0.91 ± 0.35 ATR in 10 days); breakouts against it lost money
+  in currencies and indices, so the desk skips them. Elsewhere the side is a filter for the bots' tested rules, not an
+  edge on its own.
 - **The licensed-fund route in Mauritius exists, but comes later.** A CIS manager licence needs evidence of MUR 1
   million in share capital, and a fund vehicle (for example, a protected cell company) costs thousands of US dollars a
   year before anyone is paid. Build a live track record on own money first.
@@ -59,8 +60,8 @@ DONNA keeps six duties (jarvis/agents/hq.py; DONNA.md is the manual):
 | Build the institution | House rules, decisions, goals, the situation room. |
 | Keep herself running | Audit log, heartbeat, backups. |
 
-The brokerage work (client compliance, growth and leads, a broker's dealing desk) is in `archive/brokerage/`:
-19 agents, their 13 jobs and their test files. Its README says how to restore a piece.
+The brokerage work (client compliance, growth and leads, a broker's dealing desk: 19 agents and 13 jobs) was
+removed. Git history keeps it (commit 1a7cc00, `archive/brokerage/`).
 
 ### The trading system: four desks
 
@@ -167,8 +168,11 @@ Growth comes from the philosophy, in this order:
 
 ## What is left
 
-- **Fund compliance:** nothing automates the fund's own regulatory work yet (the FSC licence, filings, investor
-  reporting). The House has a "licence" system waiting as an idea for when you take outside money.
+- **Fund compliance, own money only (fund/compliance.py, `!legal`):** refuses any deposit not from you, keeps the
+  filing calendar (MRA tax return checked at mra.mu; the Registrar's annual return date and audit rules *to verify*),
+  and sends your monthly statement (equity, money in and out, profit, drawdown) on the 2nd. Still to settle once with
+  a Mauritius lawyer or accountant: whether trading through a company needs any FSC licence, and the dates marked
+  *to verify*. Outside money stays out until the Mauritius route above is done.
 - Patterns desk: one table of which pattern passed on which market, built from the labs' results.
 - Stocks desk: a stock list without survivorship bias (index members as of each date).
 - Broker checks marked *to verify* above, done by you with each broker before you open an account.

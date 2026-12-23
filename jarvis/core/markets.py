@@ -5,12 +5,8 @@ Market hours (UTC, the broker's trading week):
       holidays below (25 December, 1 January). Outside that a quiet price feed, a cTrader server in
       weekend maintenance or no new trade is normal: no alerts, no red flags, no "failing".
   Crypto (BTC, ETH, ...): 7 days a week, 24 hours.
-Back-office reports are produced on working days, so their age is counted in working days (Mon-Fri):
+Reports are produced on working days, so their age is counted in working days (Mon-Fri):
 a report from Friday is still current on Sunday.
-
-Data sources switched off: Syntellicore (the CRM) is not available to SH, so everything built on its
-exports (CRM KPIs, CRM leads, customer documents / KYC, IB commissions) shows as "not used" instead of
-missing or red. Turn it back on with JARVIS_SYNTELLICORE=on in /etc/vertex1/vertex1.env.
 """
 from __future__ import annotations
 
@@ -90,17 +86,3 @@ def closed_note(now: datetime | None = None) -> str:
         return "markets closed for the holiday (crypto still trades)"
     return "markets closed for the weekend (crypto still trades); FX, metals and indices reopen Sunday " \
            f"{WEEK_OPEN_HOUR:02d}:00 UTC"
-
-
-# ------------------------------------------------------------------ data sources switched off
-SYNTELLICORE_KINDS = ("docs", "kpi", "leads", "ib")      # export kinds that come from the Syntellicore CRM
-NOT_USED = "not used (Syntellicore is switched off)"
-
-
-def syntellicore_on() -> bool:
-    return os.getenv("JARVIS_SYNTELLICORE", "off").strip().lower() in ("1", "on", "yes", "true")
-
-
-def source_off(kind: str) -> bool:
-    """True when this export kind comes from a source DONNA doesn't use, so it must never count as missing."""
-    return kind in SYNTELLICORE_KINDS and not syntellicore_on()

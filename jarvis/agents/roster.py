@@ -80,6 +80,10 @@ ROSTER: dict[str, dict[str, Any]] = {
     "ceo": {"does": "The CEO desk: one goal a week per team lead from its worst KPI (scored on Monday), the one "
                     "morning page (came in / went out / needs your yes) and the record of everything that went out.",
             "jobs": ["ceo"], "next": "Working. !page, !ceo, !outbox."},
+    "legal": {"does": "The fund's own legal work, for the owner's money only: refuses outside money, keeps the "
+                      "filing calendar (MRA, Registrar) and sends the owner's monthly statement (fund/compliance.py).",
+              "jobs": ["fund_legal"],
+              "next": "Settle the open questions with a Mauritius lawyer or accountant (!legal), then set the dates."},
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},
