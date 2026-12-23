@@ -112,6 +112,21 @@ profits ÷ losses, and filtering out weak trades raised it from 1.22× to 1.81×
 - Most of the spot wallet is stablecoins (USDG, USD, USDC) that the EUR engines cannot use without a conversion you
   authorise. In a bear market that money earns more as futures collateral, where both sleeves can trade down moves.
 
+### Should spot decide more often? (tested 23 Dec 2026)
+Kraken perp prices as a proxy, EUR 1,000, 0.25% fees + 0.1% slippage per side:
+
+| Momentum decides... | Jun 2024 – Dec 2026 (with gold) | Dec 2022 – Dec 2026 (6 coins, no gold) |
+|---|---|---|
+| Weekly, Monday (current) | +37% | **+131%** |
+| Every day | +53% | +55% |
+| Every 4 hours | **−23%** (999 trades, EUR 547 in fees) | not run |
+
+Harvest checking every 4 hours instead of daily: +26.3% vs +26.0%, with 44% more fees. Every-4-hours loses outright.
+Every-day looked better on the short test but lost badly on the longer one: the short test's gap came from
+which weekday it traded (Monday was the worst of seven there, and among the best on the longer test), not from an
+edge. Decision: spot stays daily/weekly. Intraday protection comes from the stops resting on Kraken, and intraday
+trading happens on futures, where fees are about a tenth.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
