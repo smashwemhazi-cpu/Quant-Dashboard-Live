@@ -119,9 +119,10 @@ Kraken perp prices as a proxy, EUR 1,000, 0.25% fees + 0.1% slippage per side:
 |---|---|---|
 | Weekly, Monday (current) | +37% | **+131%** |
 | Every day | +53% | +55% |
+| Every 8 hours | +24% (617 trades, EUR 446 in fees), drop −32% | +35%, drop −46% |
 | Every 4 hours | **−23%** (999 trades, EUR 547 in fees) | not run |
 
-Harvest checking every 4 hours instead of daily: +26.3% vs +26.0%, with 44% more fees. Every-4-hours loses outright.
+Harvest checking every 8 or 4 hours instead of daily: +26.4% / +26.3% vs +26.0%, with 44% more fees. Every-4-hours loses outright.
 Every-day looked better on the short test but lost badly on the longer one: the short test's gap came from
 which weekday it traded (Monday was the worst of seven there, and among the best on the longer test), not from an
 edge. Decision: spot stays daily/weekly. Intraday protection comes from the stops resting on Kraken, and intraday
