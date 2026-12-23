@@ -9,7 +9,7 @@ a source or the words *to verify*.
 
 - **This is your own fund, not a broker's system.** The repository grew some brokerage tools along the way (IB
   recruitment, country campaigns, client compliance, LP slippage, mentions of "Vertex 1 Brokers"). The fund doesn't
-  need them, so they were moved to `archive/brokerage/`. Nothing is deleted.
+  need them, so they were moved to `archive/brokerage/`; git history keeps the rest.
 - **Two systems, one job each.** DONNA is the *management system*: she runs the schedule, reports and keeps watch.
   The *trading system* is four desks, each a folder with one command: analyst, stocks, patterns & pricing, trading.
 - **At EUR 1,000 the cheapest way in is CFDs on cTrader for metals, oil, indices and FX, plus Kraken spot for crypto.**
@@ -60,7 +60,7 @@ DONNA keeps six duties (jarvis/agents/hq.py; DONNA.md is the manual):
 | Keep herself running | Audit log, heartbeat, backups. |
 
 The brokerage work (client compliance, growth and leads, a broker's dealing desk) is in `archive/brokerage/`:
-19 agents, their 13 jobs, their tests and their manual sections. Its README says how to restore a piece.
+19 agents, their 13 jobs and their test files. Its README says how to restore a piece.
 
 ### The trading system: four desks
 

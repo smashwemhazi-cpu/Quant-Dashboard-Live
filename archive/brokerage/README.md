@@ -1,7 +1,7 @@
 # Archived: the brokerage work
 
 This folder holds the work this repository once did for a broker's client book. The fund doesn't need it, so it no
-longer runs. Nothing was deleted: every file was moved here with `git mv`, so its full history is still in git.
+longer runs. Every agent was moved here with `git mv`, so its full history is still in git.
 
 ## What is here
 
@@ -12,8 +12,7 @@ longer runs. Nothing was deleted: every file was moved here with `git mv`, so it
 | `agents/growth.py`, `copilot.py`, `leadfinder.py`, `leadchase.py`, `radar.py`, `campaigns.py`, `contentcal.py`, `attribution.py`, `clients.py`, `pipeline.py`, `channel.py` | Growth: lead finding and follow-ups, partner radar, country campaigns, the content calendar and Telegram channel, attribution, client retention, the deal pipeline. |
 | `agents/dealing.py` | A broker's dealing desk: LP slippage, trader toxicity, the A/B book. |
 | `lead_monitor.py`, `vertex1-leads.service` | The Telegram user session that searched public groups for leads, and its systemd unit. |
-| `tests/` | Their tests, including the brokerage tests split out of the live test files (`*_brokerage.py`). |
-| `DONNA-brokerage.md` | The DONNA manual sections for these agents, word for word. |
+| `tests/` | Their whole test files. The brokerage tests that were cut out of the live test files, and the DONNA manual sections for these agents, are not kept here: commit 1a7cc00 has them (`archive/brokerage/tests/*_brokerage.py`, `archive/brokerage/DONNA-brokerage.md`). |
 
 `pytest.ini` keeps this folder out of the test run, and DONNA only loads agents from `jarvis/agents/`, so none of
 this is imported or scheduled.
