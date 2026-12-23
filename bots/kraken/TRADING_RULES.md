@@ -168,6 +168,18 @@ It helped in the 2021-22 crash but cost 3-7 points a year since mid-2022 for abo
 futures (cut from -10% to -25%) it cost 0.6 points a year and saved nothing. The halts stay as they are; the
 momentum halt at -45% was not reached in this test (worst -42%), so it stays a known risk, watched in the journal.
 
+### More leverage? (tested 23 Dec 2026, decision: stay at 1x)
+| Futures since 2023 | Growth a year | Worst fall | 2025-26 |
+|---|---|---|---|
+| 1x (live) | +21% | -20% | +14% |
+| 1.25x | +26% | -25% | +18% |
+| 1.5x | +31% | -29% | +21% |
+| 2x | +41% | -36% | +28% |
+
+Leverage raises growth and the worst fall by about the same amount, and above 1x it reaches the 25% halt.
+Decision: run 1x until about 20-30 live trades show how live fills compare with the backtest. Revisit then:
+1.25x with the halt at 30% is the only step worth considering.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
