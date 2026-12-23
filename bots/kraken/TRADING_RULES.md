@@ -63,6 +63,19 @@ Both sleeves together, on Kraken data with fees, slippage and funding (breakout 
 They move together only partly (correlation 0.31), so together they make more for each unit of drop. Running both at
 full size gave −26%, past the 25% kill switch, so each is sized down.
 
+### Is 55 days too slow for crypto? (tested)
+Turtle alone, then both sleeves together:
+
+| Entry/exit days | 2023–24 (trending) | 2025–26 (choppy) | Since 2023, both sleeves | Worst drop |
+|---|---|---|---|---|
+| 20/10 (Dennis System 1) | +22.7%/yr | +2.4%/yr | +26.6%/yr | −20% |
+| 30/15 | +17.6%/yr | +2.6%/yr | +24.2%/yr | −21% |
+| 40/20 | +14.6%/yr | +3.2%/yr | +22.8%/yr | −21% |
+| 55/20 (current) | +11.0%/yr | +3.6%/yr | +20.9%/yr | −20% |
+
+Faster made more in the strong trends of 2023–24 and less in the choppy market of 2025–26. No setting won both halves,
+so 55/20 stays for now; the journal watches whether trends speed up again.
+
 ## Win rate
 | | Win rate | Average win | Average loss | Profits ÷ losses |
 |---|---|---|---|---|
