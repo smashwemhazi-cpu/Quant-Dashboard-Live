@@ -17,10 +17,11 @@ a source or the words *to verify*.
   EUR 1,000 in every market checked. Micro corn fits from about EUR 7,700; gold and the Nasdaq need over EUR 180,000
   (table below).
 - **The analyst desk works and is honest about what it knows.** It finds quiet ("coiled") markets and breakouts, and
-  gives each one a side from its 1-, 3- and 12-month trend: LONG, SHORT, WATCH or SKIP. Measured since 2008 (before
-  costs), breakouts with the trend kept going in crypto (+0.91 ± 0.35 ATR in 10 days); breakouts against it lost money
-  in currencies and indices, so the desk skips them. Elsewhere the side is a filter for the bots' tested rules, not an
-  edge on its own.
+  gives each one a side from a -20..+20 momentum forecast (pysystemtrade's way of scaling): LONG, SHORT, WATCH or
+  SKIP. On top, **the book** holds at most 4 markets, one per group, sized to a 12% yearly volatility target with every
+  stop capped at 1% of the account. Replayed 2009–2026 after costs: Sharpe 0.55, worst fall -24% (0.29 without
+  crypto). The list of calls alone, at 1% risk each with no cap, would have fallen 88%. See
+  docs/OPEN_SOURCE_COMPARISON.md.
 - **The licensed-fund route in Mauritius exists, but comes later.** A CIS manager licence needs evidence of MUR 1
   million in share capital, and a fund vehicle (for example, a protected cell company) costs thousands of US dollars a
   year before anyone is paid. Build a live track record on own money first.
@@ -173,6 +174,9 @@ Growth comes from the philosophy, in this order:
   and sends your monthly statement (equity, money in and out, profit, drawdown) on the 2nd. Still to settle once with
   a Mauritius lawyer or accountant: whether trading through a company needs any FSC licence, and the dates marked
   *to verify*. Outside money stays out until the Mauritius route above is done.
+- **From the open-source comparison** (docs/OPEN_SOURCE_COMPARISON.md): a cTrader reconciliation that stops new
+  entries on a symbol whose position doesn't match the bots' record; a parity test so the C# bots and the Python
+  research trade the same rule; back-adjusted futures data.
 - Patterns desk: one table of which pattern passed on which market, built from the labs' results.
 - Stocks desk: a stock list without survivorship bias (index members as of each date).
 - Broker checks marked *to verify* above, done by you with each broker before you open an account.

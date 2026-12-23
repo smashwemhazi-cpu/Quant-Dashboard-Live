@@ -5,8 +5,8 @@ system) sends their output to you and keeps the bots within the rules. The whole
 
 | Desk | Folder | Command | What it gives you |
 |---|---|---|---|
-| Analyst | `desks/analyst` | `python -m desks analyst scan` | Which futures, metals, oil and energy, grains, softs, indices, rates, currencies and crypto markets are coiled (unusually quiet) or breaking out, which way to trade each one (LONG, SHORT, WATCH or SKIP, from the trend), the entry line, a 2-ATR stop and how to trade it at our size. DONNA sends this every weekday at 08:00 Mauritius time. |
-| | | `python -m desks analyst check` | What followed such signals in each market's own history since 2008: read this before trusting the list. |
+| Analyst | `desks/analyst` | `python -m desks analyst scan` | Which futures, metals, oil and energy, grains, softs, indices, rates, currencies and crypto markets are coiled (unusually quiet) or breaking out, which way to trade each one (LONG, SHORT, WATCH or SKIP, from the forecast), the entry line, a 2-ATR stop and how to trade it at our size; first, **the book**: the few positions the fund would hold, sized to one risk budget. DONNA sends this every weekday at 08:00 Mauritius time. |
+| | | `python -m desks analyst check` | What followed such signals in each market's own history since 2008, and the book's backtest after costs: read this before trusting the list. |
 | Stocks | `desks/stocks` | `python -m desks stocks scan` / `check` | The same scan on 44 large US stocks, with relative volume. |
 | Patterns & pricing | `desks/patterns` | `python -m desks patterns labs` | Every research lab and result note: which patterns were tested, which passed, which failed. |
 | | | `python -m desks patterns price` | What one CME micro future risks at a 2-ATR stop, against the account, and the account size at which it fits 1% risk. |
@@ -20,27 +20,43 @@ Options: `--account 1000` (EUR, for the sizing checks), `--refresh` (download fr
   10 or less counts as coiled.
 - **Breakout:** the daily close is beyond the previous 20-day high (up) or low (down). "From a coil" means the market
   was coiled (20 or less) the day before.
-- **Trend (the direction):** the signs of the 1-, 3- and 12-month returns, averaged: +1 when all three are up, -1
-  when all three are down. This is time-series momentum (Moskowitz, Ooi & Pedersen 2012; Hurst, Ooi & Pedersen 2017).
-- **The call:** a breakout **with** the trend is LONG or SHORT; a breakout **against** it is SKIP; a coiled market is
-  WATCH LONG or WATCH SHORT, its trend side only. Stop 2 × ATR(14) from entry, then trail 2 ATR behind the best close.
-- **Proven:** a call is marked proven only where its group's past breakouts with the trend kept going (95% interval
+- **Forecast (the direction and how strong):** the 3-, 6- and 12-month returns, each divided by the volatility
+  expected over that span (normalised time-series momentum; Moskowitz, Ooi & Pedersen 2012), scaled so the average
+  size is 10 and capped at ±20, the way pysystemtrade scales forecasts. Weaker than ±3 means no side. No moving averages.
+- **The call:** a breakout **with** the forecast is LONG or SHORT; a breakout **against** it is SKIP; a coiled market
+  is WATCH LONG or WATCH SHORT, its forecast side only. Stop 2 × ATR(14) from entry, then trail 2 ATR behind the best
+  close.
+- **Proven:** a call is marked proven only where its group's past breakouts with the forecast kept going (95% interval
   above zero in `check`). Everything else is paper or demo only.
+- **The book (`desks/analyst/book.py`):** the list of calls is not a portfolio: taken together at 1% risk each, with no
+  limit on how many, they would have run at about 42% volatility with an 88% fall. The book holds at most 4 markets,
+  one per group, enters at a forecast of 8 or more, leaves when it fades below 3 or flips, changes on Fridays only,
+  sizes each to a 12% yearly volatility target for the whole book and cuts any position whose 2-ATR stop would lose more
+  than 1% of the account. It only buys on spot venues (Kraken) and leaves out markets brokers rarely list.
 
 What it showed, on 37 futures since 2008 (non-overlapping 10-day outcomes, 2026-12-23, **before costs**):
 
-| Group | Breakouts with the trend (ATR, 95%) | Against the trend | Proven |
+| Group | Breakouts with the forecast (ATR, 95%) | Against the forecast | Proven |
 |---|---|---|---|
-| crypto | +0.91 ± 0.35 (56% went on) | +0.05 ± 0.82 | yes |
-| currencies | -0.05 ± 0.15 | **-0.39 ± 0.31** | no |
-| indices | -0.01 ± 0.12 | **-0.36 ± 0.25** | no |
+| crypto | +1.04 ± 0.42 (57% went on) | -0.17 ± 0.63 | yes |
+| currencies | -0.12 ± 0.18 | -0.27 ± 0.28 | no |
+| indices | +0.04 ± 0.14 | **-0.33 ± 0.25** | no |
 | energy, grains, metals, rates, softs, livestock | within noise of zero | within noise of zero | no |
-| stocks (44 large US names) | +0.09 ± 0.05 | -0.19 ± 0.12 | yes, but optimistic (today's list: survivorship bias) |
 
-What that means: the trend side is the right side to target. Breakouts against the trend lost money in currencies and
-indices, so the desk now skips them. A proven follow-through with the trend shows only in crypto (and stocks,
-optimistically); elsewhere the direction call is a filter for the bots' own tested rules, not an edge on its own.
+The book, replayed 2009 to 2026 on the 33 markets it may trade, **after costs** (`analyst check`):
+
+| | A year | Volatility | Sharpe | Worst fall |
+|---|---|---|---|---|
+| The book | +6.9% | 12.4% | 0.55 | -24% |
+| At 3× the costs | +5.8% | 12.4% | 0.47 | -28% |
+| Without crypto | +3.5% | 11.9% | 0.29 | -31% |
+
+What that means: target the forecast side, and let the book, not the list, decide what is held. Breakouts against the
+forecast lost money in indices, so the desk skips them. The book held up in both halves (Sharpe 0.40 to 2018, 0.73
+after) and at 3× the costs, but much of its edge is crypto, the data are front-month series that are not
+back-adjusted, and the rules came from pysystemtrade rather than being fitted here: read it as a range, not a promise.
 After a coil the next 10 days moved 1.00–1.29× the usual amount: bigger, but not explosive.
+How this compares with open-source automated funds: docs/OPEN_SOURCE_COMPARISON.md.
 
 ## Rules
 
