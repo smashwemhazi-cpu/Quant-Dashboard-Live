@@ -76,6 +76,18 @@ Turtle alone, then both sleeves together:
 Faster made more in the strong trends of 2023–24 and less in the choppy market of 2025–26. No setting won both halves,
 so 55/20 stays for now; the journal watches whether trends speed up again.
 
+## Pound for pound: your ideas vs the build (EUR 1,000, same data, same costs)
+
+| Setup | Since Jan 2023 | Last 12 months | Worst drop | Kill switch |
+|---|---|---|---|---|
+| Old live: 6 coins, 0.5%, every signal | EUR 1,404 | EUR 1,007 | −12% | no |
+| Bigger size: 13 coins, 1%, every signal | EUR 1,038 | EUR 1,190 | −25% | **fires** |
+| Add to winners (2 units every 1R, 1.5x) | about EUR 1,150 | about EUR 1,170 | −25% | **fires** |
+| **Build: strongest breakouts 0.6% + Turtle 0.1%** | **EUR 2,117** | **EUR 1,360** | −20% | no |
+
+Deflated Sharpe (tradingcalc, 20 variants tried, zero-skill null): 0.84 probability that the build's edge is not
+the luck of picking the best of 20. Strong, not proof; the live journal is the final test.
+
 ## Win rate
 | | Win rate | Average win | Average loss | Profits ÷ losses |
 |---|---|---|---|---|
