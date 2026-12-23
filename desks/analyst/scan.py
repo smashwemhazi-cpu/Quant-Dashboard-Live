@@ -313,16 +313,17 @@ def _call_line(r: Row) -> str:
 
 
 def report(rows: list[Row], title: str = "ANALYST DESK", top: int = 12, watch: int = 5,
-           holdings: list[book.Holding] | None = None, account_eur: float = 1000.0) -> str:
+           holdings: list[book.Holding] | None = None, account_eur: float = 1000.0,
+           stars: dict[str, str] | None = None) -> str:
     """The book first (when given), then trades, watches and skips; then the `watch` quietest of the rest, so the
     list is never empty."""
     if not rows:
         return f"{title}: no market had fresh data."
     head = book_text(holdings, account_eur) + "\n\n" if holdings is not None else ""
-    return head + _calls_text(rows, title, top, watch)
+    return head + _calls_text(rows, title, top, watch, stars or {})
 
 
-def _calls_text(rows: list[Row], title: str, top: int, watch: int) -> str:
+def _calls_text(rows: list[Row], title: str, top: int, watch: int, stars: dict[str, str]) -> str:
     asof = max(r.date for r in rows)
     signal = [r for r in rows if r.state != "normal"][:top]
     quiet = sorted((r for r in rows if r.state == "normal"), key=lambda r: r.coil)[:watch]
@@ -336,7 +337,9 @@ def _calls_text(rows: list[Row], title: str, top: int, watch: int) -> str:
     elif quiet:
         quiet = quiet[:max(0, watch - len(signal))]
     for r in signal + quiet:
-        lines.append(f"{r.market.name} ({r.market.group}): {r.state}, coil {r.coil:.0f}, {_fc_words(r.forecast)}")
+        g = stars.get(r.market.ticker)
+        lines.append(f"{r.market.name} ({r.market.group}) {g or ''}".rstrip()
+                     + f": {r.state}, coil {r.coil:.0f}, {_fc_words(r.forecast)}")
         c = _call_line(r)
         if c:
             lines.append(c)
@@ -348,7 +351,8 @@ def _calls_text(rows: list[Row], title: str, top: int, watch: int) -> str:
     lines += ["", "Coil = today's 20-day volatility against the last year (0 = quietest): it says a market is quiet. "
                   "Forecast = 3-, 6- and 12-month momentum on a -20..+20 scale: it gives the side. Only trade the "
                   "forecast side; 'proven' means that group's breakouts with the forecast went on in the past. "
-                  "Run `python -m desks analyst check` for the numbers."]
+                  + ("Stars = the market's rating, 1-5 (`analyst rate`). " if stars else "")
+                  + "Run `python -m desks analyst check` for the numbers."]
     return "\n".join(lines)
 
 
@@ -391,6 +395,18 @@ def holdings(data: dict[str, pd.DataFrame], markets: list[Market], account_eur: 
     feats = {t: f for t, f in feature_set(data, markets, tradable=True).items()
              if now.replace(tzinfo=None) - f.index[-1].to_pydatetime() <= timedelta(days=stale_days)}
     return book.holdings(feats, markets, account_eur)
+
+
+def ratings(data: dict[str, pd.DataFrame], markets: list[Market], account_eur: float = 1000.0) -> list:
+    """Star ratings for every market (desks/analyst/ratings.py), marking what today's book holds."""
+    from desks.analyst import ratings as rt
+    held = {h.market.ticker for h in holdings(data, markets, account_eur)}
+    return rt.rate(feature_set(data, markets), markets, held)
+
+
+def star_marks(rs: list) -> dict[str, str]:
+    """ticker -> its stars, for the scan's lines."""
+    return {r.market.ticker: r.star_text for r in rs if r.stars}
 
 
 def book_check(data: dict[str, pd.DataFrame], markets: list[Market], start: str = "2009-01-01") -> list[book.Stats]:

@@ -21,7 +21,8 @@ a source or the words *to verify*.
   SKIP. On top, **the book** holds at most 4 markets, one per group, sized to a 12% yearly volatility target with every
   stop capped at 1% of the account. Replayed 2009–2026 after costs: Sharpe 0.55, worst fall -24% (0.29 without
   crypto). The list of calls alone, at 1% risk each with no cap, would have fallen 88%. See
-  docs/OPEN_SOURCE_COMPARISON.md.
+  docs/OPEN_SOURCE_COMPARISON.md. Every market also has a **star rating** (`analyst rate`), 1-5 stars on Morningstar's
+  published method. Checked walk-forward, 4-5 star futures beat 1-2 star ones by 2.3% a year (8 of 13 years).
 - **The licensed-fund route in Mauritius exists, but comes later.** A CIS manager licence needs evidence of MUR 1
   million in share capital, and a fund vehicle (for example, a protected cell company) costs thousands of US dollars a
   year before anyone is paid. Build a live track record on own money first.
@@ -126,6 +127,28 @@ report the result.
 
 The fund's own tooling already covers part of the manager's job: the risk rules, the roster, the daily records and
 DONNA's audit log. The administrator, custodian and auditor are outside firms.
+
+## Who we model the fund on
+
+A **managed-futures fund** (a CTA): systematic rules on liquid futures and their CFDs across metals, energy, grains,
+indices, rates, currencies and crypto, decided by tested rules rather than opinions. The firms that built this style
+are Man AHL and Winton (founded by David Harding, one of AHL's founders). We follow it the way Rob Carver, a former
+AHL portfolio manager, published it in *Systematic Trading* and the open-source pysystemtrade, because that is the
+version written down in full and small enough for one person. On top, the analyst desk rates every market the way a
+research house such as Morningstar rates funds: 1-5 stars, with a check that the stars work.
+
+| What a systematic fund has | Ours |
+|---|---|
+| Research: a rule is tested before it trades | `fund/research` labs, `analyst check` (with costs), `analyst rate` |
+| Signals with a strength, not just a direction | forecasts -20..+20 (`desks/analyst/book.py`) |
+| Portfolio construction: one risk budget | the book: 4 markets, one per group, 12% volatility target, stops capped at 1% |
+| A research rating on every market | 1-5 stars per market, checked walk-forward (`desks/analyst/ratings.py`) |
+| Execution with cost and slippage control | the trading desk's bots (cTrader, Kraken), resting stops, slippage caps |
+| Risk oversight separate from the traders | DONNA: rules, kill switches, stale-data block; reconciliation still to build |
+| Operations: books, statement, audit trail | DONNA's hash-chained audit log, the owner's statement (`fund/compliance.py`) |
+
+What we can't copy at EUR 1,000: dozens of markets at once (minimum trade sizes), an outside administrator, custodian
+and auditor. Those come with outside money (the route below).
 
 ## The Mauritius route
 

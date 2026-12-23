@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from desks.analyst import book
+from desks.analyst import ratings as rt
 from desks.analyst import scan as engine
 from desks.markets import BY_TICKER, FUTURES, STOCKS, Market
 from desks.patterns.pricing import micro_check
@@ -213,3 +214,39 @@ def test_donna_sends_the_analyst_desk_on_weekday_mornings(monkeypatch):
     monkeypatch.setattr(channels, "broadcast", lambda *a, **k: {"t": "ERROR down"})
     with pytest.raises(RuntimeError):
         scheduler.job_analyst_desk()
+
+
+def test_mrar_punishes_swings_and_stars_follow_the_published_split():
+    calm = pd.Series([0.01] * 36)
+    wild = pd.Series([0.06, -0.04] * 18)                               # same average month, bigger swings
+    assert rt.mrar(calm) > rt.mrar(wild) and abs(rt.mrar(calm) - (1.01 ** 12 - 1)) < 1e-9
+    st = rt.stars_from_rank({str(i): float(i) for i in range(40)})
+    counts = [sum(v == k for v in st.values()) for k in range(1, 6)]
+    assert counts == [4, 9, 14, 9, 4]                                  # 10 / 22.5 / 35 / 22.5 / 10 of 40
+    assert rt.overall({36: 1, 60: 3, 120: 5}, 130) == 4                # 0.2*1 + 0.3*3 + 0.5*5 = 3.6
+    assert rt.overall({36: 2, 60: 5}, 70) == 4 and rt.overall({36: 3}, 40) == 3 and rt.overall({}, 20) is None
+
+
+def test_flags_sit_beside_the_stars():
+    m = Market("X", "X", "metals", "gold CFD")
+    assert rt.flags(m, (0.5, 0.4), 0.10, 0.005) == []
+    assert rt.flags(m, (-0.2, -0.1), 0.10, 0.005) == ["lost in both halves"]
+    assert rt.flags(m, (0.5, 0.5), 0.10, 0.06) == ["costs eat the gain"]
+    hogs = rt.flags(Market("H", "H", "livestock", "rarely offered as a CFD"), (0.5, 0.5), 0.1, 0.0)
+    assert hogs == ["roll gaps in the prices", "rarely listed by brokers"]
+    assert rt.flags(Market("B", "B", "crypto", "BTC on Kraken spot"), (0.5, 0.5), 0.1, 0.0) == ["buy only"]
+
+
+def test_star_ratings_on_the_desk_and_the_check_that_they_work():
+    data = {f"M{i}": _bars(_walk(2600, seed=10 + i, drift=0.0008 * (i - 2))) for i in range(6)}
+    mk = [Market(f"M{i}", f"Market {i}", "metals", "gold CFD") for i in range(6)]
+    rs = engine.ratings(data, mk)
+    assert len(rs) == 6 and all(r.stars in (1, 2, 3, 4, 5) for r in rs)
+    assert [r.stars for r in rs] == sorted((r.stars for r in rs), reverse=True)
+    text = rt.table_text(rs, rt.validate(engine.feature_set(data, mk), mk, first_year=2010))
+    assert "\u2605" in text and "Market 0" in text and "Does the rating work?" in text
+    card = rt.card_text(rs[0])
+    assert "Flags:" in card and "years:" in card and "\u2605" in card
+    assert set(engine.star_marks(rs)) == set(data)
+    c = rt.validate(engine.feature_set(data, mk), mk, first_year=2010)
+    assert c is not None and c.years >= 1 and set(c.by_star) <= {1, 2, 3, 4, 5}

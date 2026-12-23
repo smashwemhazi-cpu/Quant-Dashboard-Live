@@ -7,12 +7,14 @@ system) sends their output to you and keeps the bots within the rules. The whole
 |---|---|---|---|
 | Analyst | `desks/analyst` | `python -m desks analyst scan` | Which futures, metals, oil and energy, grains, softs, indices, rates, currencies and crypto markets are coiled (unusually quiet) or breaking out, which way to trade each one (LONG, SHORT, WATCH or SKIP, from the forecast), the entry line, a 2-ATR stop and how to trade it at our size; first, **the book**: the few positions the fund would hold, sized to one risk budget. DONNA sends this every weekday at 08:00 Mauritius time. |
 | | | `python -m desks analyst check` | What followed such signals in each market's own history since 2008, and the book's backtest after costs: read this before trusting the list. |
+| | | `python -m desks analyst rate` | A star rating for every market, 1–5 stars, with a check that higher-rated markets did better the next year (`--market GC=F` for one card). |
 | Stocks | `desks/stocks` | `python -m desks stocks scan` / `check` | The same scan on 44 large US stocks, with relative volume. |
 | Patterns & pricing | `desks/patterns` | `python -m desks patterns labs` | Every research lab and result note: which patterns were tested, which passed, which failed. |
 | | | `python -m desks patterns price` | What one CME micro future risks at a 2-ATR stop, against the account, and the account size at which it fits 1% risk. |
 | Trading | `desks/trading` | `python -m desks trading status` | Every bot, its stage (paper, demo, live, held, stopped), its markets, the roster check and the rules every order passes. |
 
-Options: `--account 1000` (EUR, for the sizing checks), `--refresh` (download fresh prices), `--all` (scan: every market).
+Options: `--account 1000` (EUR, for the sizing checks), `--refresh` (download fresh prices), `--all` (scan: every market),
+`--market` (rate: one market's card).
 
 ## How the analyst desk reads a market
 
@@ -57,6 +59,38 @@ after) and at 3× the costs, but much of its edge is crypto, the data are front-
 back-adjusted, and the rules came from pysystemtrade rather than being fitted here: read it as a range, not a promise.
 After a coil the next 10 days moved 1.00–1.29× the usual amount: bigger, but not explosive.
 How this compares with open-source automated funds: docs/OPEN_SOURCE_COMPARISON.md.
+
+## The analyst desk's star rating (`desks/analyst/ratings.py`)
+
+Built on the method Morningstar publishes for its fund star rating (our own rating, not theirs):
+
+- **How a market gets its stars.** The desk's rule is traded on each market alone, after costs. Its monthly returns
+  give a risk-adjusted return that punishes swings as well as losses (MRAR(2)). Markets are ranked against each other:
+  - top 10%: ★★★★★
+  - next 22.5%: ★★★★
+  - middle 35%: ★★★
+  - next 22.5%: ★★
+  - bottom 10%: ★
+
+  This is done over 3, 5 and 10 years and combined: 50/30/20 with 10 years of history. Under 3 years: not rated.
+- **Proof that it works, rerun with every `rate`.** The rating is replayed at every year-end using only what was known
+  then, and each star level's return the next year is measured. On 23 Dec 2026 (2014–2026):
+
+  | Next year's return | ★ | ★★ | ★★★ | ★★★★ | ★★★★★ | 4–5★ minus 1–2★ |
+  |---|---|---|---|---|---|---|
+  | Futures | -3.8% | +0.3% | +2.6% | +0.4% | +5.1% | +2.3% a year, 8 of 13 years |
+  | Stocks | +3.3% | +5.7% | +5.7% | +6.3% | +9.3% | +2.0% a year, 10 of 13 years |
+
+  A real but small edge: stars rank markets, they don't promise returns. Three other versions were tested and none was
+  clearly better, so the version fixed in advance stays.
+- **Flags, beside the stars and not mixed into them** (mixing them in made the check worse):
+  - lost in both halves of the history;
+  - roll gaps in the prices (grains, softs, livestock);
+  - rarely listed by brokers;
+  - buy only;
+  - costs eat the gain.
+- **Uncertainty:** each Sharpe ratio is shown with its 95% interval (about ±0.5 over 16 years on one market).
+- The morning scan shows each market's stars on its line; `--market GC=F` prints one market's card.
 
 ## Rules
 

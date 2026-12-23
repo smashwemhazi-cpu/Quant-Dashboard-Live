@@ -15,6 +15,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--account", type=float, default=1000.0, help="account size in EUR (default 1000)")
     ap.add_argument("--refresh", action="store_true", help="download fresh prices even if the cache is recent")
     ap.add_argument("--all", action="store_true", help="scan: list every market, not only signals")
+    ap.add_argument("--market", default="", help="rate: show one market's card (ticker or name)")
     a = ap.parse_args(argv)
     import importlib
 
