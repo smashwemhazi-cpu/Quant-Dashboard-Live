@@ -1613,3 +1613,16 @@ def test_config_rejects_bad_breakeven_r():
     with pytest.raises(ValueError):
         Config(breakout_breakeven_r=0.2).validate()
     Config(breakout_breakeven_r=0.0).validate()
+
+
+def test_breakout_min_conviction_skips_weak_breakouts():
+    from dataclasses import replace
+    h, d = _bo_data()
+    s = bo.signals(bo.frame(h), bo.frame(d), "BTC", Config(), None)
+    assert s.sig.iloc[-1] == 1
+    strong = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) - 1e-9)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", strong, None).sig.iloc[-1] == 1
+    weak = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) + 1e-6)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", weak, None).sig.iloc[-1] == 0
+    with pytest.raises(ValueError):
+        replace(Config(), breakout_min_conviction=-1).validate()

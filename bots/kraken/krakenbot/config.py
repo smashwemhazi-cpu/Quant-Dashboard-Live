@@ -78,6 +78,7 @@ class Config:
     breakout_max_positions: int = 2
     breakout_max_notional: float = 0.5            # per coin, as a share of sleeve equity (2 x 0.5 = 1x: no leverage)
     breakout_min_notional: float = 10.0           # USD
+    breakout_min_conviction: float = 0.0          # trade only breakouts this strong (0 = all). 2.85 = the strongest third
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
     breakout_shorts: bool = True                  # also SHORT breakdowns while BTC's daily close < its EMA200 (REVIEW 1j)
@@ -166,6 +167,8 @@ class Config:
         if not (0 <= self.treasury_futures_share_bull <= 1 and 0 <= self.treasury_futures_share_bear <= 1
                 and 0.02 <= self.treasury_skim_trigger <= 1 and 0 < self.treasury_skim_share <= 1):
             p.append("treasury shares must be in [0, 1], skim trigger in [0.02, 1] and skim share in (0, 1]")
+        if self.breakout_min_conviction < 0:
+            p.append("breakout_min_conviction must be >= 0")
         if not 0 < self.breakout_risk <= 0.02:
             p.append("breakout_risk must be in (0, 0.02]")
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \

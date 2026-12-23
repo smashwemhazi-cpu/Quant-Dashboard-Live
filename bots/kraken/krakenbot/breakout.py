@@ -111,6 +111,8 @@ def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: 
         short_ok &= False
     out["sig"] = long_ok.fillna(False).astype(int) - short_ok.fillna(False).astype(int)
     out["conv"] = (bx / bm) * (vx / vm)
+    if cfg.breakout_min_conviction > 0:                   # skip weak breakouts (journal: they lost in both halves)
+        out.loc[out.conv.fillna(0) < cfg.breakout_min_conviction, "sig"] = 0
     out["stop_dist"], out["trail_dist"] = sm * out.atr, tm * out.atr
     return out
 
