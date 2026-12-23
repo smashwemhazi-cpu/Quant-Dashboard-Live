@@ -52,7 +52,7 @@ namespace cAlgo.Robots
     public class IndexPullbackBot : Robot
     {
         // Printed as the first log line, so a log always shows which version of this file was built and run.
-        private const string CodeVersion = "2026-12-19 (news source required live)";
+        private const string CodeVersion = "2026-12-21 (news: per-currency manual list, retry after blackout)";
 
         // Each market: symbol aliases (first one the broker has is used) | time zone | cash open-close [| news currencies]
         private const string DefaultMarkets =
@@ -166,8 +166,21 @@ namespace cAlgo.Robots
         [Parameter("Require News Source (live)", DefaultValue = true, Group = "Firm")]
         public bool RequireNewsSource { get; set; }
 
-        [Parameter("Manual Blackouts UTC (yyyy-MM-dd HH:mm;...)", DefaultValue = "", Group = "Firm")]
+        // Each entry is "yyyy-MM-dd HH:mm" (blocks every market) or "yyyy-MM-dd HH:mm USD" / "... EUR,GBP" (blocks the
+        // markets whose ccy is listed, plus Global News Currencies). `python -m fund.econ_calendar --paste` prints it,
+        // and DONNA sends it on Sundays.
+        [Parameter("Manual Blackouts UTC (yyyy-MM-dd HH:mm [CCY];...)", DefaultValue = "", Group = "Firm")]
         public string ManualBlackoutsUtc { get; set; }
+
+        // The manual list keeps counting as a news source this long after its last release's blackout ends, so the
+        // list pasted on Sunday still covers Friday's closes and the weekend. Only applies without Use Firm State.
+        [Parameter("Manual List Grace (h)", DefaultValue = 72, MinValue = 0, Group = "Firm")]
+        public int ManualListGraceHours { get; set; }
+
+        // A setup blocked by a news blackout is retried on each 15-minute bar until the blackout ends, within the
+        // Evaluation Window. Off: the session's setup is skipped, as before.
+        [Parameter("Retry After News Blackout", DefaultValue = true, Group = "Firm")]
+        public bool RetryAfterNews { get; set; }
 
         [Parameter("Blackout Before (min)", DefaultValue = 15, MinValue = 0, Group = "Firm")]
         public int BlackoutBeforeMinutes { get; set; }
@@ -199,6 +212,7 @@ namespace cAlgo.Robots
             public readonly List<SessionBar> Sessions = new List<SessionBar>();
             public DateTime LastEvaluated = DateTime.MinValue; // session date already handled
             public bool EntryPending, ExitPending;
+            public bool NewsRetry;                          // last session's setup waits for a news blackout to end
         }
 
         private class Blackout { public DateTime StartUtc, EndUtc; public string[] Currencies; public string[] Symbols; public string Title; }
@@ -221,7 +235,13 @@ namespace cAlgo.Robots
         private sealed class Shadow { public DateTime EntryDate; public double Entry, Stop, R, CostR; }
         private readonly Dictionary<string, Shadow> _shadow = new Dictionary<string, Shadow>();
         private readonly List<double> _shadowR = new List<double>();
-        private List<DateTime> _manualEvents = new List<DateTime>();
+        private sealed class ManualEvent
+        {
+            public DateTime Time;
+            public HashSet<string> Ccy;                     // null: blocks every market
+        }
+
+        private List<ManualEvent> _manualEvents = new List<ManualEvent>();
         private HashSet<string> _globalCcy;
         private FirmState _firm;
         private DateTime _firmLoadedAt = DateTime.MinValue, _lastFirmWarn = DateTime.MinValue;
@@ -266,6 +286,10 @@ namespace cAlgo.Robots
                 _markets.Count, RsiPeriod, RsiEntryBelow, MomentumSessions, ExitMode, MaxHoldSessions, StopAtr, AtrPeriod,
                 RiskPercent, MaxRiskPercent, MaxOpenPositions, MaxOpenRiskPercent, UseFirmState && !IsBacktesting ? FirmStateFile : "off");
             PrintSizingTable();
+            if (!IsBacktesting && _manualEvents.Count > 0)
+                Print("NEWS: {0} manual blackouts, last {1:yyyy-MM-dd HH:mm} UTC; the list counts until {2:yyyy-MM-dd HH:mm} UTC.",
+                    _manualEvents.Count, _manualEvents.Max(e => e.Time),
+                    _manualEvents.Max(e => e.Time) + TimeSpan.FromMinutes(BlackoutAfterMinutes) + TimeSpan.FromHours(ManualListGraceHours));
             if (!IsBacktesting && !HasNewsSource(Server.Time))
                 Print(RequireNewsSource
                     ? "NEWS: no news source is active, so live entries are refused until you add this week's high-impact release times to Manual Blackouts UTC or turn on Use Firm State."
@@ -414,7 +438,7 @@ namespace cAlgo.Robots
             if (m.Sessions.Count == 0)
                 return;
             var s = m.Sessions[m.Sessions.Count - 1];
-            if (s.Date <= m.LastEvaluated && !m.ExitPending)
+            if (s.Date <= m.LastEvaluated && !m.ExitPending && !m.NewsRetry)
                 return;
             var nowLocal = ToLocal(Server.Time, m.Tz);
             var closeLocal = s.Date + m.Close;
@@ -427,7 +451,13 @@ namespace cAlgo.Robots
                     m.LastEvaluated = s.Date;
                     Note(m, s, "late (session completed outside the evaluation window: no action)");
                 }
+                else if (m.NewsRetry)
+                {
+                    Note(m, s, "SETUP skipped: the news blackout lasted past the evaluation window");
+                    Count("skip_newsLate");
+                }
                 m.ExitPending = false;
+                m.NewsRetry = false;
                 return;
             }
 
@@ -472,10 +502,12 @@ namespace cAlgo.Robots
             }
             if (open.Length == 0)
                 m.ExitPending = false;
-            if (s.Date <= m.LastEvaluated)
+            bool retry = m.NewsRetry && s.Date <= m.LastEvaluated;   // same session: re-check a news-blocked setup
+            m.NewsRetry = false;
+            if (s.Date <= m.LastEvaluated && !retry)
                 return;                                     // only the exit retry was pending
             m.LastEvaluated = s.Date;
-            bool shadowExited = UpdateShadow(m, s, prev, rsi);
+            bool shadowExited = !retry && UpdateShadow(m, s, prev, rsi);
 
             // ---- 2. Entry
             if (open.Length > 0) { Note(m, s, string.Format(CultureInfo.InvariantCulture, "holding (close {0}, prev high {1}, RSI {2:F1})", s.C, prev.H, rsi)); return; }
@@ -497,7 +529,24 @@ namespace cAlgo.Robots
             if (!regime) { Note(m, s, ind + " -> setup but momentum filter is off-side"); Count("skip_regime"); return; }
 
             string block = EntryBlock(m, atr);
-            if (block != null) { Note(m, s, ind + " -> SETUP blocked: " + block); Count("skip_" + block.Split(' ')[0]); return; }
+            if (block != null)
+            {
+                if (RetryAfterNews && block.StartsWith("news "))
+                {
+                    m.NewsRetry = true;                     // same setup, re-checked on the next 15-minute bar
+                    if (!retry)
+                    {
+                        Note(m, s, ind + " -> SETUP waiting: " + block + " (retried each 15 min within the evaluation window)");
+                        Count("wait_news");
+                    }
+                    return;
+                }
+                Note(m, s, ind + " -> SETUP blocked: " + block);
+                Count("skip_" + block.Split(' ')[0]);
+                return;
+            }
+            if (retry)
+                Note(m, s, "news blackout over: entering the waiting setup at the current price");
 
             double stopDist = StopAtr * atr;
             double stopPips = stopDist / m.Sym.PipSize;
@@ -787,8 +836,10 @@ namespace cAlgo.Robots
             var before = TimeSpan.FromMinutes(BlackoutBeforeMinutes);
             var after = TimeSpan.FromMinutes(BlackoutAfterMinutes);
             foreach (var e in _manualEvents)
-                if (nowUtc >= e - before && nowUtc < e + after)
-                    return string.Format("manual blackout {0:yyyy-MM-dd HH:mm} UTC", e);
+                if (nowUtc >= e.Time - before && nowUtc < e.Time + after
+                    && (e.Ccy == null || e.Ccy.Overlaps(m.NewsCcy) || e.Ccy.Overlaps(_globalCcy)))
+                    return string.Format("manual blackout {0:yyyy-MM-dd HH:mm} UTC{1}", e.Time,
+                        e.Ccy == null ? "" : " " + string.Join(",", e.Ccy));
             if (!UseFirmState || IsBacktesting) return null;
             LoadFirmState(nowUtc);
             if (_firm == null) return null;                // handled by EntryBlock
@@ -803,13 +854,13 @@ namespace cAlgo.Robots
             return null;
         }
 
-        // A news source is active when the firm state is on, or when the manual list still has an event
-        // whose blackout has not ended.
+        // A news source is active when the firm state is on, or when the manual list's last blackout ended less
+        // than Manual List Grace hours ago (so a list left from weeks ago does not count).
         private bool HasNewsSource(DateTime nowUtc)
         {
             if (UseFirmState) return true;
-            var after = TimeSpan.FromMinutes(BlackoutAfterMinutes);
-            return _manualEvents.Any(e => e + after > nowUtc);
+            var keep = TimeSpan.FromMinutes(BlackoutAfterMinutes) + TimeSpan.FromHours(ManualListGraceHours);
+            return _manualEvents.Any(e => e.Time + keep > nowUtc);
         }
 
         private double FirmMultiplier()
@@ -1005,15 +1056,21 @@ namespace cAlgo.Robots
             return r > 0;
         }
 
-        private List<DateTime> ParseEvents(string list)
+        // "yyyy-MM-dd HH:mm" or "yyyy-MM-dd HH:mm CCY[,CCY]", separated by ';'.
+        private List<ManualEvent> ParseEvents(string list)
         {
-            var events = new List<DateTime>();
+            var events = new List<ManualEvent>();
             foreach (var s in (list ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
+                var parts = s.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 DateTime t;
-                if (DateTime.TryParseExact(s.Trim(), "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
+                if (parts.Length >= 2 && parts.Length <= 3
+                    && DateTime.TryParseExact(parts[0] + " " + parts[1], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
                         DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out t))
-                    events.Add(t);
+                {
+                    var ccy = parts.Length == 3 ? SplitList(parts[2]).Select(x => x.ToUpperInvariant()).ToArray() : new string[0];
+                    events.Add(new ManualEvent { Time = t, Ccy = ccy.Length > 0 ? new HashSet<string>(ccy) : null });
+                }
                 else
                     Print("Ignoring invalid blackout time '{0}'.", s);
             }

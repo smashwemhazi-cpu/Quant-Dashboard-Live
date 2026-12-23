@@ -5,7 +5,7 @@
   !undo 12                       put a task ticked by mistake back on the list
   !task 12 / !email 14           what it's about, where it came from, and the next step
   !edit 12 due friday            change a task's date, urgency (urgent / normal) or title
-  !add Call LP about XAU spreads | 2026-10-24 | high     (date and priority optional)
+  !add Check the pullback bot log | 2026-10-24 | high   (date and priority optional)
   !today                         the my-day brief (calendar, tasks, inbox, trading, bots)
   !ask <question>                ask D.O.N.N.A anything; she answers from the live agents (read-only)
   !help / !commands
@@ -19,7 +19,6 @@ Thinking partner (jarvis/agents/mind.py):
   !remember <fact>  !memory  !forget <id>   what D.O.N.N.A knows about you
   !shutdown                      close the day; !week for the weekly review
   !morning  !evening  !risk      the two daily digests on demand, and live position risk
-  !growth  /  !exp               growth review + next experiment / experiments; !exp start 3, !exp stop 3
   !audit                         what DONNA did today, and whether the audit trail is intact
 
 Plain messages are only answered in DONNA_DISCORD_CHAT_CHANNELS (also private), and only from the
@@ -56,23 +55,22 @@ HELP = ("D.O.N.N.A commands:\n"
         "!discipline  !streak       your trading days against your own rules: clean days, streak, what they made\n"
         "!guard                     live discipline guard: cool-off after a loss, trades used today, losses in a row\n"
         "!decide                    everything only you can decide, Yes / No / Later (rules, forget <rule>)\n"
-        "!sitrep  !sitrep orders    where we are and what we're up to: seven fronts, standing orders, crew log\n"
+        "!sitrep  !sitrep orders    where we are and what we're up to: five fronts, standing orders, crew log\n"
         "!house                     the firm's operating system: institution score, rules, habits, plan, decisions\n"
         "!rules !habits !goals !decided !systems   the rulebook, habits, growth plan, decision log, systems register\n"
         "!house review week|month|quarter   the review; !house help for every rule/habit/goal/system command\n"
         "!selfcare                  what DONNA fixed herself overnight (run / undo <alert kind>)\n"
         "!guard week                rules mirror: cool-offs kept or broken and what breaking them cost (also: month)\n"
-        "!owndata                   what idle agents work out from your own data until firm reports arrive\n"
-        "!channel                   Vertex 1 Telegram channel: waiting posts (you approve each), !channel post <text>\n"
+        "!owndata                   your own cTrader fills: stop-outs and how far past the stop they filled\n"
         "!meet jo@x.com | tomorrow | Intro call | 45m   book a meeting; the invitation goes only after you Approve\n"
         "!meet E14 | 2026-11-12 10:00 | Account opening   the same, with the sender of email 14; !meet = waiting ones\n"
         "!alerts  !alerts policy  !ack  !quiet 2h   what pinged you and what was held back; what deserves a ping\n"
         "!hq  !agents  !run <job>   one view across all agents / each agent's record / run one now\n"
-        "!agent leadfinder          one agent's record: what it did this week, how it's doing, what's next\n"
+        "!agent briefing            one agent's record: what it did this week, how it's doing, what's next\n"
         "!team  !team why <question>   DONNA's team leads: who answers what, with which tools\n"
         "!depth  !depth why <question>   levels of thinking: how hard each lead thinks, and what it cost today\n"
         "!deep <question>           ask with deeper thinking (slower, more credit); 'quick' in a message = quick\n"
-        "!kpi  !kpi leads|trading|compliance|...   KPI scorecard (grow and protect); !kpi targets, !kpi set <name> <n>\n"
+        "!kpi  !kpi trading|...     KPI scorecard (grow and protect); !kpi targets, !kpi set <name> <n>\n"
         "!tasks                     open tasks\n"
         "!tasks tidy                close duplicate email tasks (one per thread)\n"        "!handled 14                email E14 is dealt with: its conversation leaves the inbox, tasks and alerts\n"
         "!recall kene zimbabwe      everything I've seen that mentions those words (emails, tasks, your notes)\n"
@@ -90,27 +88,7 @@ HELP = ("D.O.N.N.A commands:\n"
         "!diary  !diary add <title> | YYYY-MM-DD HH:MM | 45m  !diary block 12   week ahead, add to calendar, focus time\n"
         "!workflow  !workflow 30    where your email, tasks and meeting time go, and what to streamline\n"
         "!waiting  !waiting done E12  replies you owe (oldest first) and emails others haven't answered\n"
-        "!ask <question>            e.g. !ask which clients are at risk this week?\n"
-        "\nCOMPLIANCE & RISK\n"
-        "!compliance                full compliance & risk report\n"
-        "!cases   !case 12          case register / one case with history\n"
-        "!investigate 12 <note>     !escalate 12 <why>   !close 12 <what you did>\n"
-        "!kri                       key risk indicators (red/amber/green)\n"
-        "!complaints  !complaint 3  complaints register (!complaint for all the commands)\n"
-        "!screening  !screen <name> [YYYY-MM-DD]   sanctions & PEP screening status / check one name\n"
-        "!attribution  !attribution country   where funded clients come from, cost and value (!spend fb 1200)\n"
-        "!campaign kenya ib         regional campaign (ib / clients / retention); !campaigns, !campaign 3 results\n"
-        "!radar  !radar run         Partner Radar: potential IBs (!radar countries ZA,MU first)\n"
-        "!ib  !ib IB123             IB control: rebates vs revenue, abuse flags (!ib rate IB123 6.5)\n"
-        "!str 12                    STR evidence pack for case 12 (!str 12 filed <ref> / nofile <why>)\n"
-        "!mi 30                     management info for the last 30 days\n"
-        "!oblig                     regulatory calendar  (!oblig add <name> | YYYY-MM-DD | monthly, !oblig done 3)\n"
-        "!review <text>             check marketing copy before it goes out\n"
-        "\nGROWTH\n"
-        "!leads                     Lead Finder: possible IBs and traders (Telegram, YouTube, web, LinkedIn)\n"
-        "!leads today               the 3 leads to contact today, with the message ready to paste\n"
-        "!leads run / sources / linkedin / add <link> KE <note> / draft 12 / send 12 / stats    !crm  CRM backlog\n"
-        "!drafts                    today's compliant social-post drafts\n"
+        "!ask <question>            e.g. !ask which bot lost most this month?\n"
         "\nThinking partner:\n"
         "just talk                  in the chat channel; she remembers (!reset clears)\n"
         "!dump <whatever>           sort a messy head into focus, tasks, ideas\n"
@@ -120,12 +98,10 @@ HELP = ("D.O.N.N.A commands:\n"
         "!remember <fact>  !memory  !forget <id>\n"
         "!shutdown  !week           close the day / weekly review\n"
         "!morning  !evening  !risk  today's digests / live position risk\n"
-        "!growth  !exp              growth review / experiments (!exp start 3)\n"
         "!audit                     what DONNA did today; audit trail check\n"
         "!pad                       your PAD status (!pad clear <symbol> buy 0.1 <why>, !pad restrict, !pad pack)\n"
         "!journal                   your trading analysis (drop a cTrader statement - Excel or PDF - in here first)\n"
-        "!status                    running version and what is connected / broken\n"
-        "!pack  !pack 30            management pack PDF (last 7 / 30 days) to forward to the directors")
+        "!status                    running version and what is connected / broken")
 
 
 def _list(v: str) -> set[str]:
@@ -201,18 +177,6 @@ def mind_command(cmd: str, rest: str, channel: str) -> str | None:
                 "!risk": lambda: "\n".join(rhythm.risk_lines())}[cmd]()
     if cmd == "!week":
         return mind.week_review()
-    if cmd in ("!growth", "!exp"):
-        from jarvis.agents import copilot
-
-        if cmd == "!growth":
-            return copilot.review()
-        sub, _, arg = rest.strip().partition(" ")
-        eid, note = mind.parse_idea_ref(arg)
-        if sub.lower() in ("start", "stop") and eid is not None:
-            return copilot.start(eid) if sub.lower() == "start" else copilot.stop(eid, note)
-        if sub:
-            return "Usage: !exp | !exp start 3 | !exp stop 3 [why]"
-        return copilot.experiments_text()
     if cmd == "!audit":
         return audit_text()
     if cmd == "!journal":
@@ -385,27 +349,20 @@ def handle(text: str, channel: str = "") -> str | None:
         # read-only: anything that would write or send still needs approval in the console.
         # Goes through mind.chat so a follow-up !ask remembers the previous one.
         return mind.chat(rest, channel=f"discord:{channel.lower()}", allow_writes=False)
-    from jarvis.agents import complaints, ib, str_pack
-
-    from jarvis.agents import channel as tg_channel
-    from jarvis.agents import (alerts, attribution, campaigns, ceo, contentcal, desk, edge, feeds, followup, guard, hq, kpi, leadfinder,
-                               house, meetings, sitroom, owndata, pad, policies, radar, review, roster, screening, selfcare, team,
-                               vsmarket, weekly, workflow)
+    from jarvis.agents import (alerts, ceo, desk, edge, feeds, followup, guard, hq, kpi, house, meetings, sitroom, owndata,
+                               pad, policies, review, roster, selfcare, team, vsmarket, weekly, workflow)
 
     from jarvis.agents import decide as decide_list
     from jarvis.core import depth
 
-    reply = (ceo.command(cmd, rest) or contentcal.command(cmd, rest) or house.command(cmd, rest) or sitroom.command(cmd, rest) or roster.command(cmd, rest) or team.command(cmd, rest) or depth.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest) or complaints.command(cmd, rest) or str_pack.command(cmd, rest) or ib.command(cmd, rest)
-             or leadfinder.command(cmd, rest) or radar.command(cmd, rest) or campaigns.command(cmd, rest) or attribution.command(cmd, rest)
-             or screening.command(cmd, rest) or workflow.command(cmd, rest) or followup.command(cmd, rest)
+    reply = (ceo.command(cmd, rest) or house.command(cmd, rest) or sitroom.command(cmd, rest) or roster.command(cmd, rest)
+             or team.command(cmd, rest) or depth.command(cmd, rest) or selfcare.command(cmd, rest) or decide_list.command(cmd, rest)
+             or workflow.command(cmd, rest) or followup.command(cmd, rest)
              or hq.command(cmd, rest) or pad.command(cmd, rest) or kpi.command(cmd, rest)
              or feeds.command(cmd, rest) or policies.command(cmd, rest) or weekly.command(cmd, rest)
              or alerts.command(cmd, rest) or meetings.command(cmd, rest) or desk.command(cmd, rest)
              or edge.command(cmd, rest) or vsmarket.command(cmd, rest)
-             or review.command(cmd, rest) or guard.command(cmd, rest) or owndata.command(cmd, rest) or tg_channel.command(cmd, rest))
-    if reply is not None:
-        return reply
-    reply = compliance_commands(cmd, rest)
+             or review.command(cmd, rest) or guard.command(cmd, rest) or owndata.command(cmd, rest))
     if reply is not None:
         return reply
     if cmd in ("!help", "!commands"):
@@ -413,75 +370,13 @@ def handle(text: str, channel: str = "") -> str | None:
     return mind_command(cmd, rest, f"discord:{channel.lower()}")
 
 
-def compliance_commands(cmd: str, rest: str) -> str | None:
-    from jarvis.agents import compliance as co, growth
-
-    num = re.match(r"\s*(\d+)\s*(.*)", rest, re.S)
-    if cmd == "!compliance":
-        return co.report_text()
-    if cmd == "!cases":
-        rows = co.list_cases(rest.strip() or "active")
-        return "\n".join(f"#{c['id']:<4} {c['severity'][:1].upper()} {c['status'][:5]:<5} due {c['due']}  "
-                         f"{c['category']} {c['subject']}: {c['finding'][:90]}" for c in rows) or "No cases."
-    if cmd == "!case":
-        c = co.get_case(int(num.group(1))) if num else None
-        if not c:
-            return "Usage: !case 12"
-        hist = "\n".join(f" {h['ts'][:16]} {h['who']}: {h['action']} {h['note'] or ''}" for h in c["log"])
-        return (f"Case #{c['id']} [{c['severity']}] {c['category']} / {c['rule']} - {c['status']}\n"
-                f"Subject: {c['subject']}\nOpened: {c['opened'][:16]}  Due: {c['due']}  Owner: {c['owner']}\n"
-                f"Finding: {c['finding']}\n" + (f"Resolution: {c['resolution']}\n" if c["resolution"] else "")
-                + f"History:\n{hist}")
-    if cmd in ("!investigate", "!close", "!escalate", "!reopen"):
-        if not num:
-            return f"Usage: {cmd} 12 <note>"
-        if cmd == "!close" and not num.group(2).strip():
-            return "A case can only be closed with a note of what you found or did: !close 12 <note>"
-        status = {"!investigate": "investigating", "!close": "closed", "!escalate": "escalated", "!reopen": "open"}[cmd]
-        ok = co.update_case(int(num.group(1)), status, num.group(2).strip(), who="discord")
-        return f"Case #{num.group(1)} -> {status}" if ok else "No case with that number."
-    if cmd == "!kri":
-        return "\n".join(f"[{k['status']:<7}] {k['kri']}: {k['value']}" for k in co.kris())
-    if cmd == "!mi":
-        m = co.management_info(int(num.group(1)) if num else 30)
-        lines = [f"Last {m['days']} days: {m['cases']} cases"] + [
-            f" {cat}: opened {v['opened']}, closed {v['closed']}, open {v['open']}" for cat, v in m["by_category"].items()]
-        if m["avg_hours_to_close"] is not None:
-            lines.append(f" Average time to close: {m['avg_hours_to_close']:.1f} h")
-        return "\n".join(lines)
-    if cmd == "!oblig":
-        sub, _, arg = rest.strip().partition(" ")
-        if sub == "add":
-            p = [x.strip() for x in arg.split("|")]
-            try:
-                oid = co.add_obligation(p[0], p[1] if len(p) > 1 else "", p[2].lower() if len(p) > 2 else "")
-            except (ValueError, IndexError) as e:
-                return f"Usage: !oblig add <name> | YYYY-MM-DD | monthly/quarterly/yearly/weekly ({e})"
-            return f"Obligation #{oid} added"
-        if sub == "done" and arg.strip().isdigit():
-            return f"Obligation #{arg.strip()}: {co.complete_obligation(int(arg))}"
-        return "\n".join(f"#{o['id']:<3} {o['due']}  {o['name']}" + (f"  ({o['repeat']})" if o["repeat"] else "")
-                         for o in co.list_obligations()) or "No obligations yet - !oblig add <name> | YYYY-MM-DD | monthly"
-    if cmd == "!review":
-        if not rest.strip():
-            return "Usage: !review <paste the marketing text>"
-        r = co.review_promotion(rest.strip())
-        out = [f"Verdict: {r['verdict'].replace('_', ' ').upper()}"]
-        out += [f" - \"{i['phrase']}\": {i['problem']} -> {i['fix']}" for i in r["issues"]]
-        if r["compliant_version"]:
-            out += ["", "Compliant version:", r["compliant_version"]]
-        return "\n".join(out)
-    if cmd == "!drafts":
-        return growth.drafts_text(growth.draft_posts())
-    return None
-
 
 MAX_UPLOAD_MB = 15
 
 
 def save_upload(filename: str, data: bytes) -> Path | None:
     """Put a file sent in Discord into the inbox; None if it isn't a type DONNA reads."""
-    from jarvis.agents.backoffice import UPLOAD_TYPES, inbox
+    from jarvis.agents.uploads import UPLOAD_TYPES, inbox
 
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename).name)[:120]
     if not name or Path(name).suffix.lower() not in UPLOAD_TYPES:
@@ -495,11 +390,11 @@ def save_upload(filename: str, data: bytes) -> Path | None:
 
 def upload_reply(names: list[str], skipped: list[str]) -> str:
     """Ingest what was just saved and say, in plain words, what DONNA did with each file."""
-    from jarvis.agents.backoffice import BackOfficeAgent
+    from jarvis.agents import uploads
 
-    res = BackOfficeAgent().ingest()
+    res = uploads.ingest()
     got = {r["file"]: r for r in res.get("files", [])}
-    words = {"statement": "trade statement", "botlog": "cBot log", "leads": "leads list", "customers": "client list"}
+    words = {"statement": "trade statement", "botlog": "cBot log"}
     L = []
     for n in names:
         r = got.get(n)
@@ -513,7 +408,7 @@ def upload_reply(names: list[str], skipped: list[str]) -> str:
                 L.append("  Type !journal for the trading analysis.")
         else:
             L.append(f"{n}: not recognised ({r.get('error') or r.get('status')}). "
-                     "If it's a PDF, export the same report from cTrader or the CRM as Excel or CSV.")
+                     "If it's a PDF, export the same statement from cTrader as Excel or CSV.")
     L += [f"{n}: skipped - I read Excel, CSV, PDF and cBot .log files up to {MAX_UPLOAD_MB} MB." for n in skipped]
     return "\n".join(L)
 
@@ -663,22 +558,6 @@ def main() -> None:
             return
         if not allowed(message.author.id, channel):
             return
-        strp = re.fullmatch(r"!str\s+#?(\d+)", message.content.strip().lower())
-        if strp:
-            try:
-                from jarvis.agents import str_pack
-
-                async with message.channel.typing():
-                    cid = int(strp.group(1))
-                    summary = await asyncio.to_thread(str_pack.text, cid)
-                    pdf = await asyncio.to_thread(str_pack.build_pdf, cid)
-                await message.channel.send(f"```{summary[:1800]}```", file=discord.File(io.BytesIO(pdf), str_pack.filename(cid)))
-            except ValueError as e:
-                await message.channel.send(str(e))
-            except Exception as e:
-                log.exception("str pack failed")
-                await message.channel.send(f"Sorry - the STR pack failed ({type(e).__name__}).")
-            return
         padpack = re.fullmatch(r"!pad\s+pack(?:\s+(\d{4}-\d{2}))?", message.content.strip().lower())
         if padpack:
             try:
@@ -703,18 +582,6 @@ def main() -> None:
             except Exception as e:
                 log.exception("weekly page failed")
                 await message.channel.send(f"Sorry - the weekly page failed ({type(e).__name__}).")
-            return
-        pack = re.fullmatch(r"!pack(?:\s+(\d{1,3}))?", message.content.strip().lower())
-        if pack:
-            try:
-                from jarvis.agents import pack as pk
-
-                async with message.channel.typing():
-                    pdf = await asyncio.to_thread(pk.build_pdf, int(pack.group(1) or 7))
-                await message.channel.send("Management pack:", file=discord.File(io.BytesIO(pdf), pk.filename()))
-            except Exception as e:
-                log.exception("pack failed")
-                await message.channel.send(f"Sorry - the pack failed ({type(e).__name__}).")
             return
         try:
             async with message.channel.typing():

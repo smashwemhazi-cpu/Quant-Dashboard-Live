@@ -20,11 +20,11 @@ def _statement_pdf(path: Path) -> None:
 
 
 def test_pdf_statement_is_read_like_the_excel_one(tmp_path):
-    from jarvis.agents import backoffice, personal
+    from jarvis.agents import personal, uploads
 
     p = tmp_path / "cT_123456_2026-11-06.pdf"
     _statement_pdf(p)
-    d = backoffice._read(p)
+    d = uploads._read(p)
     assert personal.is_statement(d) and len(d) == 5
 
 
@@ -32,7 +32,6 @@ def test_discord_upload_lands_in_the_journal(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
     monkeypatch.setenv("JARVIS_INBOX_DIR", str(tmp_path / "inbox"))
     from donna import discord_bot
-    from jarvis.agents import personal
 
     src = tmp_path / "x.pdf"
     _statement_pdf(src)
@@ -46,7 +45,7 @@ def test_discord_upload_lands_in_the_journal(tmp_path, monkeypatch):
 def test_unreadable_pdf_says_what_to_do(tmp_path):
     from fpdf import FPDF
 
-    from jarvis.agents import backoffice
+    from jarvis.agents import uploads
 
     pdf = FPDF()
     pdf.add_page()
@@ -55,7 +54,7 @@ def test_unreadable_pdf_says_what_to_do(tmp_path):
     p = tmp_path / "letter.pdf"
     pdf.output(str(p))
     try:
-        backoffice._read(p)
+        uploads._read(p)
     except ValueError as e:
         assert "Excel or CSV" in str(e)
     else:

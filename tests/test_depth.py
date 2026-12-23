@@ -12,25 +12,25 @@ def _fresh(tmp_path, monkeypatch):
 def test_each_lead_has_its_level(tmp_path, monkeypatch):
     _fresh(tmp_path, monkeypatch)
     assert depth.pick(["day"])["effort"] == "low"
-    assert depth.pick(["compliance"])["effort"] == "high"
+    assert depth.pick(["trading"])["effort"] == "high"
     assert depth.pick([])["level"] == "standard"                       # whole team
-    assert depth.pick(["day", "compliance"])["level"] == "deep"         # the deeper of two leads
+    assert depth.pick(["day", "trading"])["level"] == "deep"         # the deeper of two leads
 
 
 def test_message_words_move_the_level(tmp_path, monkeypatch):
     _fresh(tmp_path, monkeypatch)
     assert depth.pick(["desk"], "think hard about yesterday's slippage")["level"] == "deep"
-    assert depth.pick(["compliance"], "deep dive on case 4")["level"] == "deepest"
-    assert depth.pick(["compliance"], "quick: how many open cases?")["level"] == "quick"
+    assert depth.pick(["trading"], "deep dive on yesterday's stop-out")["level"] == "deepest"
+    assert depth.pick(["trading"], "quick: how many open positions?")["level"] == "quick"
     assert depth.pick(["day"], "!deep what should I do first today")["level"] == "deep"
 
 
 def test_sh_can_change_a_level(tmp_path, monkeypatch):
     _fresh(tmp_path, monkeypatch)
-    assert "deepest" in depth.command("!depth", "set compliance deepest")
-    assert depth.levels()["compliance"] == "deepest"
-    assert "default" in depth.command("!depth", "set compliance default")
-    assert depth.levels()["compliance"] == "deep"
+    assert "deepest" in depth.command("!depth", "set trading deepest")
+    assert depth.levels()["trading"] == "deepest"
+    assert "default" in depth.command("!depth", "set trading default")
+    assert depth.levels()["trading"] == "deep"
     assert "Levels" in depth.set_level("day", "ultra")
     assert "No job" in depth.set_level("nobody", "deep")
 
@@ -39,18 +39,18 @@ def test_daily_deep_cap_falls_back_to_standard(tmp_path, monkeypatch):
     _fresh(tmp_path, monkeypatch)
     monkeypatch.setenv("JARVIS_DEEP_PER_DAY", "2")
     monkeypatch.setattr(depth, "deep_used_today", lambda: 2)
-    p = depth.pick(["compliance"])
+    p = depth.pick(["trading"])
     assert p["level"] == "standard" and "used up" in p["note"]
     assert depth.pick(["day"])["level"] == "quick"                      # quick answers aren't capped
 
 
 def test_depth_text_shows_levels_and_cost(tmp_path, monkeypatch):
     _fresh(tmp_path, monkeypatch)
-    rows = [{"event": "depth_used", "payload": '{"jobs": ["compliance"], "level": "deep", "input": 10000, "output": 3000}'}]
+    rows = [{"event": "depth_used", "payload": '{"jobs": ["trading"], "level": "deep", "input": 10000, "output": 3000}'}]
     monkeypatch.setattr(depth.audit, "since", lambda ts, limit=500: rows)
     t = depth.command("!depth", "")
-    assert "Compliance lead: deep" in t and "TODAY: 1 Claude answer" in t and "$0.10" in t
-    assert "Compliance lead" in depth.command("!depth", "why any AML cases?")
+    assert "Trading coach: deep" in t and "TODAY: 1 Claude answer" in t and "$0.10" in t
+    assert "Trading coach" in depth.command("!depth", "did my stop loss on my position hit?")
 
 
 class _Brain:
@@ -67,8 +67,9 @@ def test_chat_passes_the_level_to_claude(tmp_path, monkeypatch):
     monkeypatch.setattr(mind, "persona", lambda: "you are donna")
     monkeypatch.setattr(mind, "history", lambda ch: [])
     b = _Brain()
-    mind._team_ask(b, [{"role": "user", "content": "any AML cases?"}], "any AML cases?", "", "t", False)
-    assert b.calls[-1] == {"level": "deep", "jobs": ["compliance"]}
+    q = "did my stop loss on my position hit?"
+    mind._team_ask(b, [{"role": "user", "content": q}], q, "", "t", False)
+    assert b.calls[-1] == {"level": "deep", "jobs": ["trading"]}
     mind._team_ask(b, [{"role": "user", "content": "what's in my inbox?"}], "what's in my inbox?", "", "t", False)
     assert b.calls[-1]["level"] == "quick"
 

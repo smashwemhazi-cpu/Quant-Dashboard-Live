@@ -43,9 +43,9 @@ def test_agents_board_shows_ok_waiting_failing_and_run_now(tmp_path, monkeypatch
     scheduler.job_failed("execution", KeyError("fill_rate"))
     states = hq.job_states(now)
     assert states["daily_wrap"]["state"] == "ok" and states["inbox_triage"]["state"] == "waiting"
-    assert states["execution"]["state"] == "failing" and states["weekly_pack"]["state"] == "not_run"
+    assert states["execution"]["state"] == "failing" and states["fund_review"]["state"] == "not_run"
     text = hq.agents_text(now)
-    assert "BE YOUR PA  [partly waiting on setup]" in text and "WATCH THE DESK AND THE MARKETS  [needs a fix]" in text
+    assert "BE YOUR PA  [partly waiting on setup]" in text and "KEEP THE TRADING DESK WITHIN THE RULES  [needs a fix]" in text
     assert "OK       daily_wrap" in text and "last ran 60m ago" in text and "Google refused" in text
 
     ran = []
@@ -65,7 +65,7 @@ def test_hq_view_puts_needs_you_first(tmp_path, monkeypatch):
     monkeypatch.setattr(rhythm, "needs_you", lambda: ["NEEDS YOU", " 1. Overdue #3: FSCA return"])
     monkeypatch.setattr(rhythm, "health_lines", lambda: ["SYSTEM: all connections OK"])
     text = hq.hq_text()
-    assert text.index("NEEDS YOU") < text.index("YOUR AGENTS") and "Grow the business:" in text
+    assert text.index("NEEDS YOU") < text.index("YOUR AGENTS") and "Run the analyst desk:" in text and "Grow the business:" not in text
 
 
 def test_the_manual_carries_the_mandate():

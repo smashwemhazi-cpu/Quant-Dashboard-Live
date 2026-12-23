@@ -4,22 +4,22 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 
-def test_feeds_say_what_is_old_and_how_to_automate(tmp_path, monkeypatch):
+def test_feeds_show_the_live_connections_only(tmp_path, monkeypatch):
+    import sqlite3
+
     from donna import discord_bot as b
-    from jarvis.agents import backoffice, feeds
+    from jarvis.agents import feeds
 
     monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
-    monkeypatch.setenv("JARVIS_REPORT_SENDERS", "reports@backoffice.com")
-    with backoffice._db() as c:
-        c.execute("INSERT OR REPLACE INTO bo_meta VALUES ('last_docs', '2026-10-22')")
-        c.execute("INSERT OR REPLACE INTO bo_meta VALUES ('last_eod', '2026-11-12')")
-    rows = {r["kind"]: r for r in feeds.status(date(2026, 11, 13))}
-    assert rows["docs"]["state"] == "old" and rows["docs"]["age_days"] == 22
-    assert rows["eod"]["state"] == "fresh" and rows["kpi"]["state"] == "never"
+    with sqlite3.connect(tmp_path / "s.db") as c:
+        c.execute("CREATE TABLE email_seen (processed_at TEXT)")
+        c.execute("INSERT INTO email_seen VALUES ('2026-11-01T10:00:00')")
+    rows = {r["name"]: r for r in feeds.status(date(2026, 11, 13))}
+    assert set(rows) == {"Inbox (email sorting)", "Your cTrader account (read-only)", "Your trade history"}
+    assert rows["Inbox (email sorting)"]["state"] == "old" and rows["Your cTrader account (read-only)"]["state"] == "never"
     text = feeds.feeds_text(date(2026, 11, 13))
-    assert "🔴 Customer documents (KYC): last one 2026-10-22 (22 days old)" in text
-    assert "🟢 End-of-day accounts" in text and "PUT REPORTS ON AUTOPILOT" in text
-    assert "reports@backoffice.com" in text and "YOUR DATA" in b.handle("!feeds")
+    assert "3 of 3 connections need a look" in text and "LIVE CONNECTIONS" in text
+    assert "back office" not in text.lower() and "YOUR DATA" in b.handle("!feeds")
 
 
 def _policy_pdf() -> bytes:

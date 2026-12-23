@@ -68,7 +68,7 @@ def test_digests_survive_dead_sources(rhythm, monkeypatch):
     m = rhythm.morning_text()
     assert "GOOD MORNING" in m and "NEEDS YOU" in m and "MARKETS: unavailable (ConnectionError)" in m
     # sections with nothing connected collapse into one line instead of empty NO DATA blocks
-    assert "NOT SET UP YET: calendar, live positions (cTrader)" in m and "CALENDAR\n" not in m and "!compliance" in m
+    assert "NOT SET UP YET: calendar, live positions (cTrader)" in m and "CALENDAR\n" not in m and "!risk" in m
     e = rhythm.evening_text()
     assert "SHUTDOWN" in e and "NOT SET UP YET:" in e and "trading journal" in e and "POST /api" not in e
 
@@ -131,18 +131,14 @@ def test_unconverted_position_is_not_added_to_dollar_totals(rhythm):
     assert "USDJPY: no conversion rate" in text and "(quote currency)" in text
 
 
-def test_evening_compliance_block_and_market_label(rhythm, monkeypatch):
+def test_market_label(rhythm, monkeypatch):
     from datetime import date
 
     import pandas as pd
 
-    from jarvis.agents import briefing, compliance
+    from jarvis.agents import briefing
 
-    monkeypatch.setattr(compliance, "kris", lambda: [{"kri": "Largest client share of equity %", "value": "53",
-                                                      "status": "RED"}])
-    compliance.open_case("AML", "AML_TEST", "high", "#1", "test")
-    assert rhythm.compliance_lines()[1].startswith(" 1 open case(s): 1 high, 0 overdue, 1 new today")
-    assert "Red KRIs: Largest client share" in rhythm.compliance_lines()[2]
+    assert not hasattr(rhythm, "compliance_lines")          # the brokerage compliance block is archived
     inst = briefing.WATCHLIST[0]
     row = {"inst": inst, "close": 1.0, "chg_pct": 1.0, "chg_5d_pct": 1.0, "range_atr": 1.0, "stale": False,
            "date": date.today().isoformat(), "df": pd.DataFrame()}

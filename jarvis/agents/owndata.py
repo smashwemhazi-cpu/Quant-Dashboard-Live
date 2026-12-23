@@ -1,11 +1,7 @@
 """Own-data mode: agents that wait for firm reports work on what DONNA already has, until those reports arrive.
 
-retention   -> who has gone quiet: email contacts (clients, LPs, payments) and lead-finder partners that stopped
-               writing or moving.
-pipeline    -> the lead-finder pipeline (approved .. meeting) and stalled steps, plus your Decide taps.
 execution   -> your own cTrader fills: stop-outs and how far past your stop they filled (stop slippage).
-lp_slippage -> the same fills: a stop that filled badly past its level, one alert per trade.
-desk_report -> market moves (watchlist) plus your own account's last 24 hours.
+slippage    -> the same fills: a stop that filled badly past its level, one alert per trade (the execution job).
 
 Each one says plainly that it is partial: it is not the firm's book, only what DONNA can see herself.
 Nothing here trades, sends or contacts anyone.
@@ -18,11 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 PARTIAL_NOTE = "using your own data until the firm reports arrive"
-QUIET_DAYS = int(os.getenv("JARVIS_QUIET_DAYS", "21"))          # a regular contact silent this long = gone quiet
-STALL_DAYS = int(os.getenv("JARVIS_STALL_DAYS", "7"))           # a lead step untouched this long = stalled
 SLIP_PIPS = float(os.getenv("JARVIS_OWN_SLIP_PIPS", "3"))       # a stop filled this far past its level = alert
-WATCH_CATEGORIES = ("client", "liquidity_provider", "payments")  # email contacts worth keeping warm
-LIVE_STEPS = ("approved", "contacted", "replied", "meeting")
 
 
 def _now(now: datetime | None) -> datetime:
@@ -54,69 +46,6 @@ def pip_size(symbol: str, price: float = 0) -> float:
     if len(s) == 6 and s.isalpha():
         return 0.01 if "JPY" in s else 0.0001
     return 1.0
-
-
-# ------------------------------------------------------------------ retention
-def retention(now: datetime | None = None) -> dict[str, Any]:
-    """Contacts who used to write regularly and have gone quiet, from the inbox; partners whose lead step stalled."""
-    from jarvis.agents import assistant, leadfinder
-
-    now = _now(now)
-    since = _iso(now - timedelta(days=120))
-    with assistant._db() as c:
-        rows = c.execute(
-            f"SELECT sender_domain, category, COUNT(*) n, MAX(received) last FROM email_seen WHERE received >= ? "
-            f"AND category IN ({','.join('?' * len(WATCH_CATEGORIES))}) AND sender_domain != '' "
-            "GROUP BY sender_domain, category", (since, *WATCH_CATEGORIES)).fetchall()
-    quiet = []
-    for r in rows:
-        d = _days(r["last"], now)
-        if r["n"] >= 3 and d is not None and d >= QUIET_DAYS:   # 3+ emails = a regular, not a one-off
-            quiet.append({"who": r["sender_domain"], "kind": r["category"].replace("_", " "), "emails": r["n"],
-                          "silent_days": d, "why": f"{r['n']} emails in 4 months, nothing for {d} days"})
-    with leadfinder._db() as c:
-        leads = [dict(r) for r in c.execute(
-            "SELECT p.id, p.name, p.kind, p.status, MAX(e.ts) last FROM lead_prospects p "
-            "LEFT JOIN lead_events e ON e.prospect = p.id WHERE p.status IN ('replied', 'meeting', 'partner') "
-            "GROUP BY p.id")]
-    for r in leads:
-        d = _days(r["last"], now)
-        if d is not None and d >= STALL_DAYS * (3 if r["status"] == "partner" else 1):
-            quiet.append({"who": f"#{r['id']} {r['name']}", "kind": f"lead ({r['status']})", "emails": 0,
-                          "silent_days": d, "why": f"{r['status']} {d} days ago, no step since"})
-    quiet.sort(key=lambda q: -q["silent_days"])
-    return {"partial": True, "source": "your inbox and the lead finder", "gone_quiet": quiet[:15]}
-
-
-# ------------------------------------------------------------------ pipeline
-def pipeline(now: datetime | None = None) -> dict[str, Any]:
-    """The lead-finder pipeline as a deal pipeline: count per step, stalled prospects, your Decide taps (7 days)."""
-    from jarvis.agents import decide, leadfinder
-
-    now = _now(now)
-    with leadfinder._db() as c:
-        by_step = {r["status"]: r["n"] for r in c.execute(
-            "SELECT status, COUNT(*) n FROM lead_prospects GROUP BY status")}
-        live = [dict(r) for r in c.execute(
-            f"SELECT p.id, p.name, p.kind, p.country, p.status, p.score, COALESCE(MAX(e.ts), p.first_seen) last "
-            f"FROM lead_prospects p LEFT JOIN lead_events e ON e.prospect = p.id "
-            f"WHERE p.status IN ({','.join('?' * len(LIVE_STEPS))}) GROUP BY p.id", LIVE_STEPS)]
-    stale = []
-    for r in live:
-        d = _days(r["last"], now)
-        if d is not None and d >= STALL_DAYS:
-            nxt = {"approved": "send the draft", "contacted": "follow up once", "replied": "book a call",
-                   "meeting": "ask for the signature"}[r["status"]]
-            stale.append({"deal_id": r["id"], "name": r["name"], "stage": r["status"], "days_idle": d,
-                          "kind": r["kind"], "country": r["country"], "next": nxt})
-    stale.sort(key=lambda s: -s["days_idle"])
-    with decide._db() as c:
-        taps = {r["choice"]: r["n"] for r in c.execute(
-            "SELECT choice, COUNT(*) n FROM decide_log WHERE ts >= ? GROUP BY choice",
-            ((now - timedelta(days=7)).isoformat(),))}
-    return {"partial": True, "source": "the lead finder and your Decide taps",
-            "stages": {s: by_step.get(s, 0) for s in leadfinder.STATUSES}, "stale_deals": stale[:15],
-            "decide_7d": taps}
 
 
 # ------------------------------------------------------------------ execution / slippage (your own fills)
@@ -178,51 +107,9 @@ def slippage_new(now: datetime | None = None) -> list[dict[str, Any]]:
     return out
 
 
-# ------------------------------------------------------------------ desk report
-def desk(now: datetime | None = None) -> dict[str, Any]:
-    now = _now(now)
-    moves: list[dict[str, Any]] = []
-    try:
-        from jarvis.agents import briefing
-
-        for r in briefing.market_table():
-            if r.get("error") or r.get("stale"):
-                continue
-            moves.append({"inst": getattr(r["inst"], "name", str(r["inst"])), "chg_pct": round(r["chg_pct"], 2),
-                          "range_atr": round(r["range_atr"], 1) if r.get("range_atr") else None})
-    except Exception as e:  # noqa: BLE001 - no market data must not stop the account half
-        moves = [{"error": str(e)[:120]}]
-    big = [m for m in moves if "chg_pct" in m and m["chg_pct"] == m["chg_pct"]]
-    big.sort(key=lambda m: -abs(m["chg_pct"]))
-    mine = _closed(None, now - timedelta(days=1))
-    actions = [f"{m['inst']} moved {m['chg_pct']:+.2f}% (range {m['range_atr']}x normal)"
-               for m in big[:3] if m.get("range_atr") and m["range_atr"] >= 1.5]
-    ex = execution(days=1, now=now)
-    if ex["slippage_breaches"]:
-        actions.append(f"{ex['slippage_breaches']} of your stops filled {SLIP_PIPS:g}+ pips past their level")
-    return {"partial": True, "source": "market data and your own account", "biggest_moves": big[:5],
-            "your_trades_24h": len(mine), "your_net_24h": round(sum(r["net"] or 0 for r in mine), 2),
-            "recommended_actions": actions}
-
-
 # ------------------------------------------------------------------ one view
 def text(now: datetime | None = None) -> str:
-    L = ["OWN-DATA MODE - what your agents work on until the firm reports arrive (partial picture)"]
-    try:
-        r = retention(now)
-        L += ["", f"RETENTION (from {r['source']})"] + ([f" {q['who']} [{q['kind']}]: {q['why']}"
-                                                        for q in r["gone_quiet"][:6]] or [" nobody has gone quiet"])
-    except Exception as e:  # noqa: BLE001
-        L += ["", f"RETENTION: couldn't read ({e})"]
-    try:
-        p = pipeline(now)
-        L += ["", f"PIPELINE (from {p['source']})",
-              " " + (", ".join(f"{s} {n}" for s, n in p["stages"].items() if n and s in LIVE_STEPS + ("partner",))
-                     or "no live prospects yet (approve some on the Decide list)")]
-        L += [f" #{s['deal_id']} {s['name']}: {s['stage']} {s['days_idle']}d idle -> {s['next']}"
-              for s in p["stale_deals"][:5]]
-    except Exception as e:  # noqa: BLE001
-        L += ["", f"PIPELINE: couldn't read ({e})"]
+    L = ["OWN-DATA MODE - your own cTrader fills (partial picture)"]
     try:
         x = execution(now=now)
         L += ["", f"EXECUTION, 7 days (from {x['source']})",
@@ -231,8 +118,6 @@ def text(now: datetime | None = None) -> str:
         L += [f" {b['symbol']} {b['closed']}: {b['slip_pips']} pips past the stop" for b in x["breaches"][:3]]
     except Exception as e:  # noqa: BLE001
         L += ["", f"EXECUTION: couldn't read ({e})"]
-    L += ["", "Firm-wide fill quality, LP slippage, client churn and the CRM pipeline switch on by themselves once "
-              "the back-office reports arrive."]
     return "\n".join(L)
 
 

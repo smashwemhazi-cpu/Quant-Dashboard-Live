@@ -59,17 +59,17 @@ def test_heal_retries_only_safe_long_failing_jobs_and_reports_the_rest(tmp_path,
     old = now.timestamp() - 5 * 3600
     with scheduler._state() as c:
         c.execute("CREATE TABLE IF NOT EXISTS fail_streak (job TEXT PRIMARY KEY, since REAL)")
-        for j in ("report_mail", "weekly_pack", "inbox_triage"):
+        for j in ("execution", "fund_review", "inbox_triage"):
             c.execute("INSERT INTO fail_streak VALUES (?,?)", (j, old))
     ran = []
 
     def boom():
         raise RuntimeError("still down")
-    fixed, failing = selfcare.heal(now, {"report_mail": lambda: ran.append(1), "weekly_pack": lambda: ran.append(2),
+    fixed, failing = selfcare.heal(now, {"execution": lambda: ran.append(1), "fund_review": lambda: ran.append(2),
                                          "inbox_triage": boom})
-    assert ran == [1] and "report_mail" in fixed[0]
-    assert any(f.startswith("weekly_pack") for f in failing) and any("RuntimeError" in f for f in failing)
-    assert "report_mail" not in scheduler.failing_jobs()
+    assert ran == [1] and "execution" in fixed[0]
+    assert any(f.startswith("fund_review") for f in failing) and any("RuntimeError" in f for f in failing)
+    assert "execution" not in scheduler.failing_jobs()
 
 
 def test_nightly_run_reports_in_the_morning_and_in_selfcare_command(tmp_path, monkeypatch):

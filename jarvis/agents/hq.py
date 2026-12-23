@@ -24,9 +24,8 @@ from typing import Any
 from jarvis.core import audit
 from jarvis.core.registry import Agent, register, tool
 
-PURPOSE = ("Give SH back time and certainty. Nothing important slips, every day starts with a plan and ends "
-           "closed, the routine work of the firm runs without SH, and every decision is made with the facts "
-           "in front of SH.")
+PURPOSE = ("Run the fund with SH: the desks report every day, the bots trade only within the rules, nothing "
+           "important slips, and every decision about the fund is made with the facts in front of SH.")
 
 # Each duty: what DONNA promises, the agents she directs for it, the scheduled jobs that deliver it,
 # the commands SH uses, and how SH can tell it is being done.
@@ -42,39 +41,25 @@ DUTIES: list[dict[str, Any]] = [
                  "!alerts !policy !feeds",
      "proof": "!desk: the eight PA outcomes are green (every email sorted within 30 minutes, no reply owed over 2 "
               "working days, overdue tasks 3 or fewer, focus time booked, nothing waiting for your OK over a day)."},
-    {"key": "compliance", "name": "Keep the firm compliant",
-     "promise": "Runs the AML/KYC and execution rules on every back-office report, keeps the case and "
-                "complaints registers, screens names against sanctions and PEP lists, tracks regulatory "
-                "deadlines and builds the weekly pack and STR evidence packs.",
-     "agents": ["compliance", "screening", "complaints", "str_pack", "ib", "pack", "backoffice"],
-     "jobs": ["backoffice_ingest", "report_mail", "compliance_report", "sanctions_lists", "weekly_pack"],
-     "commands": "!compliance !cases !kri !oblig !complaints !screen !str !ib !pack",
-     "proof": "No regulatory deadline reaches its due date without a reminder 2 days before; "
-              "the Monday pack arrives on its own."},
-    {"key": "desk", "name": "Watch the desk and the markets",
-     "promise": "Watches execution quality and LP slippage, writes the desk report, the morning dispatch "
-                "and the daily wrap.",
-     "agents": ["dealing", "execution", "market", "briefing", "watch"],
-     "jobs": ["execution", "lp_slippage", "desk_report", "morning_dispatch", "daily_wrap", "morning_brief", "watch"],
-     "commands": "!mi  (and the automatic dispatch and wrap)",
-     "proof": "Daily wrap at 21:00 your time; an LP slippage episode is flagged within the hour."},
-    {"key": "trading", "name": "Protect your own trading",
-     "promise": "Reads your cTrader account (read-only), watches open risk, stops and the daily-loss limit, "
-                "keeps your trading journal and watches your cBots, and checks your own trades against the PAD "
-                "policy with a monthly self-review record.",
-     "agents": ["personal", "rhythm", "botlab", "trading", "pad", "edge", "review", "fund"],
-     "jobs": ["ctrader_positions", "pad_pack", "krakenbot_paper", "fund_review"],
+    {"key": "desk", "name": "Run the analyst desk",
+     "promise": "Each weekday morning sends the analyst desk's scan: which futures, metals, energy, grains, "
+                "indices, currencies and crypto markets are coiled or breaking out, with the breakout levels, a "
+                "2-ATR stop and how to trade each one at the fund's size. Writes the morning dispatch and the "
+                "daily wrap, and watches big moves.",
+     "agents": ["market", "briefing", "watch"],
+     "jobs": ["analyst_desk", "morning_dispatch", "daily_wrap", "morning_brief", "watch"],
+     "commands": "on the server: python -m desks analyst scan|check, python -m desks stocks scan, "
+                 "python -m desks patterns price",
+     "proof": "The scan arrives each weekday by 08:00 Mauritius time (04:00 UTC); a failed download is reported, "
+              "never sent as an empty list."},
+    {"key": "trading", "name": "Keep the trading desk within the rules",
+     "promise": "Reads the fund's cTrader accounts (read-only), watches open risk, stops, loss limits and bot "
+                "failures, runs krakenbot's daily paper run, sends the Sunday news line and the monthly fund "
+                "review against each bot's pass marks, and checks SH's own trades against the PAD policy.",
+     "agents": ["personal", "rhythm", "botlab", "trading", "pad", "edge", "review", "fund", "execution", "uploads"],
+     "jobs": ["execution", "ctrader_positions", "pad_pack", "krakenbot_paper", "fund_review", "fund_news_week"],
      "commands": "!risk !journal !pad !edge !discipline",
      "proof": "A position without a stop or a hit daily-loss limit is flagged within 15 minutes."},
-    {"key": "growth", "name": "Grow the business",
-     "promise": "Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns "
-                "and compliant post drafts, plans a week of channel posts every Monday (each waits for your yes), tracks which source brings funded clients, flags clients at risk "
-                "of leaving and runs one growth experiment a week.",
-     "agents": ["growth", "copilot", "leadfinder", "radar", "campaigns", "contentcal", "attribution", "clients",
-                "pipeline"],
-     "jobs": ["marketing_drafts", "growth_review", "partner_radar", "retention", "pipeline", "content"],
-     "commands": "!content !leads !crm !campaign !drafts !review !attribution !growth !exp",
-     "proof": "A fresh lead shortlist each week; nothing is sent to a lead without your confirm."},
     {"key": "mind", "name": "Think with you",
      "promise": "Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against "
                 "the real numbers, remembers your goals and rules, and runs the weekly review.",
@@ -87,7 +72,7 @@ DUTIES: list[dict[str, Any]] = [
                 "data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, "
                 "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
                 "pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first "
-                "lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its "
+                "lieutenant she keeps a situation room on five fronts every 30 minutes, holds each team lead to its "
                 "standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead "
                 "one goal a week from its worst KPI, and every morning one page: what came in, what went out "
                 "(only what you approved) and what needs your yes.",
@@ -106,9 +91,12 @@ DUTIES: list[dict[str, Any]] = [
      "proof": "!status is green, or names exactly what is waiting on you."},
 ]
 
+# The brokerage duties this repository once carried (client compliance, IB and lead growth, a broker's dealing
+# desk) were moved to archive/brokerage/ with their agents: the fund doesn't need them.
+
 BOUNDARIES = [
     "Never places, changes or closes a trade, and never moves money.",
-    "Never messages a client. Leads only get a first message after you type !leads confirm.",
+    "Never places, sizes or changes the bots' trades: only the trading desk's bots trade, within their rules.",
     "Never sends email for you: replies go to your Gmail Drafts for you to check and send.",
     "Never sends a meeting invitation until you tap Approve on that exact invitation; never changes or deletes "
     "your calendar events (only her own [HOLD] placeholders).",

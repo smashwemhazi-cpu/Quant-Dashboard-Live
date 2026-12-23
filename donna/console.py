@@ -55,7 +55,7 @@ def _section(fn: Any) -> Any:
 
 
 def state() -> dict[str, Any]:
-    from jarvis.agents import assistant, compliance, decide, rhythm
+    from jarvis.agents import assistant, decide, rhythm
 
     def calendar() -> Any:
         c = assistant.calendar_events()
@@ -72,12 +72,6 @@ def state() -> dict[str, Any]:
                            for r in ib["high"] if not _promo(r)][:5],
                 "reply": [{"ref": r["ref"], "subject": r["subject"][:90], "from": r["sender_domain"]}
                           for r in ib["needs_reply"] if not _promo(r)][:5]}
-
-    def kris() -> Any:
-        ks = compliance.kris()
-        return {"alerts": [{"kri": k["kri"], "status": k["status"], "value": str(k["value"])[:80]}
-                           for k in ks if k["status"] not in ("GREEN", "OK", "NO DATA")][:8],
-                "no_data": [k["kri"] for k in ks if k["status"] == "NO DATA"], "green": sum(k["status"] == "GREEN" for k in ks)}
 
     def attention() -> list[str]:
         from jarvis.scheduler import waiting_jobs
@@ -112,7 +106,7 @@ def state() -> dict[str, Any]:
             "tasks": _section(lambda: [{"id": t["id"], "title": t["title"][:90], "priority": t["priority"],
                                         "due": t["due"], "overdue": bool(t["due"] and t["due"] < today)}
                                        for t in assistant.list_tasks()[:12]]),
-            "mail": _section(mail), "kris": _section(kris), "risk": _section(rhythm.risk_lines),
+            "mail": _section(mail), "risk": _section(rhythm.risk_lines),
             "house": _section(house_state),
             "sitroom": _section(sitroom_state),
             "decide": _section(lambda: [{k: i.get(k) for k in ("id", "kind", "title", "detail", "yes", "no", "late", "message", "how")}
@@ -134,9 +128,6 @@ INTENTS = [
     (re.compile(r"\b(one page|came in|went out|needs my yes|what needs (?:my )?(?:yes|approval))\b", re.I), "!page"),
     (re.compile(r"\b(outbox|what (?:did we|have we) sen[dt]|what was sent)\b", re.I), "!outbox"),
     (re.compile(r"\b(weekly goals|week'?s goals|team goals|ceo)\b", re.I), "!ceo"),
-    (re.compile(r"\b(ready to paste|social (?:copies|posts)|linkedin (?:post|copy|version)|instagram (?:post|copy|caption|version))\b", re.I),
-     "!social"),
-    (re.compile(r"\b(content calendar|content plan|this week'?s posts|marketing calendar)\b", re.I), "!content"),
     (re.compile(r"\b(what (?:can|do) you do|your (?:job|mandate|duties)|who are you|how can you help)\b", re.I),
      "!mandate"),
     (re.compile(r"\b(brief(?:ing)? me|wake up|good morning|catch me up|what did i miss|sitrep)\b", re.I), "!wake"),
@@ -145,10 +136,7 @@ INTENTS = [
      "!waiting"),
     (re.compile(r"\b(tasks?|to.?do|what (?:do i|should i) (?:need to )?do)\b", re.I), "!tasks"),
     (re.compile(r"\b(my day|today|schedule|calendar|meetings?|agenda)\b", re.I), "!today"),
-    (re.compile(r"\bcomplaints?\b", re.I), "!complaints"),
-    (re.compile(r"\b(kris?|risk indicators?|how (?:is|are) (?:the )?risk)\b", re.I), "!kri"),
-    (re.compile(r"\b(open )?cases\b", re.I), "!cases"),
-    (re.compile(r"\b(positions?|exposure|my risk)\b", re.I), "!risk"),
+    (re.compile(r"\b(positions?|exposure|my risk|how (?:is|are) (?:the )?risk)\b", re.I), "!risk"),
     (re.compile(r"\b(how fresh|data fresh|my data|feeds?|exports?|reports? (?:up to date|fresh|old))\b", re.I), "!feeds"),
     (re.compile(r"\b(status|what(?:'s| is) (?:broken|not working|connected))\b", re.I), "!status"),
     (re.compile(r"\b(sitrep|situation|where (?:are|do) we stand|where are we|what are we up to|eyes on)\b", re.I),
@@ -173,7 +161,7 @@ def intent(text: str) -> str | None:
 
 
 def reply(text: str) -> str:
-    """Commands work as in Discord (!tasks, !done 12, !kri ...); everyday questions map to them;
+    """Commands work as in Discord (!tasks, !done 12, !risk ...); everyday questions map to them;
     anything else is conversation."""
     from donna import discord_bot
     from jarvis.agents import mind
@@ -188,19 +176,6 @@ def reply(text: str) -> str:
         return discord_bot.handle(cmd, channel="console") or ""
     return mind.chat(text, channel="console", allow_writes=False)
 
-
-@router.get("/console/str/{case_id}.pdf", dependencies=[Depends(tunnel_only)])
-def console_str_pdf(case_id: int) -> Any:
-    from fastapi.responses import Response
-
-    from jarvis.agents import str_pack
-
-    try:
-        pdf = str_pack.build_pdf(case_id)
-    except ValueError as e:
-        raise HTTPException(404, str(e)) from e
-    return Response(pdf, media_type="application/pdf", headers={
-        "Content-Disposition": f'inline; filename="{str_pack.filename(case_id)}"', "Cache-Control": "no-store"})
 
 
 @router.get("/console/weekly.pdf", dependencies=[Depends(tunnel_only)])

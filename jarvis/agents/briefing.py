@@ -1,8 +1,8 @@
-"""Vertex 1 daily reports.
+"""The fund's daily reports.
 
 morning_dispatch  forward-looking, sent before London open (~06:00 UTC):
                   system & data health, live tickers vs previous close, predictor outlook,
-                  overnight macro/crypto headlines, CRM, desk priorities.
+                  overnight macro/crypto headlines.
 daily_wrap        backward-looking, sent after the NY close (~22:00 UTC):
                   closes, daily/5-day change, unusually big swings (range vs ATR), biggest moves,
                   24h news recap ranked by market relevance, predictor scorecard.
@@ -25,7 +25,7 @@ import requests
 from jarvis.adapters.market import WATCHLIST, Instrument, daily_bars
 from jarvis.agents import predictor
 from jarvis.core import audit
-from jarvis.core.registry import Agent, agents, register, tool
+from jarvis.core.registry import Agent, register, tool
 
 FEEDS = {
     # several independent free feeds: the old search.cnbc.com address started refusing the server (HTTPError),
@@ -115,7 +115,7 @@ def news(hours: int = 24, per_cat: int = 4) -> dict[str, list[dict[str, Any]]]:
         items, seen, errors = [], set(), []
         for url in [u.strip() for u in urls if u.strip()]:
             try:
-                r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (Vertex1 desk report)"})
+                r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (fund desk report)"})
                 r.raise_for_status()
                 for it in ET.fromstring(r.content).iter("item"):
                     title = (it.findtext("title") or "").strip()
@@ -155,64 +155,6 @@ def telemetry() -> dict[str, Any]:
         except Exception as e:
             t["donna"] = f"DOWN ({type(e).__name__})"
     return t
-
-
-def crm() -> list[str]:
-    lines = []
-    try:   # the Lead Finder (!leads) is where leads live now; the old CRM table only held leads sent from the web form
-        from jarvis.agents import leadfinder
-
-        lines.append(leadfinder.summary_line())
-    except Exception as e:  # noqa: BLE001 - one section must never stop the dispatch
-        lines.append(f"Lead Finder: NO DATA ({type(e).__name__})")
-    db = os.getenv("DONNA_DB_PATH")
-    if db and os.path.exists(db):
-        import sqlite3
-
-        try:
-            with sqlite3.connect(db) as c:
-                by = dict(c.execute("SELECT status, COUNT(*) FROM leads GROUP BY status").fetchall())
-        except sqlite3.Error:
-            by = {}
-        if by:
-            lines.append("CRM backlog (!crm): " + ", ".join(f"{k.lower()} {v}" for k, v in sorted(by.items())))
-    try:
-        p = agents()["pipeline"].analyse()
-        lines.append(f"Pipeline: {p['open_deals']} open deals, weighted forecast {p['weighted_forecast']:,.0f}, "
-                     f"{len(p['stale_deals'])} stale")
-    except Exception as e:
-        lines.append(f"Pipeline: NO DATA ({type(e).__name__})")
-    return lines
-
-
-def desk() -> list[str]:
-    from jarvis.adapters.sources import is_demo
-
-    if is_demo():
-        return ["NO LIVE DATA - dealing analytics are running on synthetic demo data; "
-                "toxic-flow and slippage checks NOT performed on real flow."]
-    try:
-        d = agents()["dealing"].desk_report()
-    except FileNotFoundError:
-        return ["NO DATA - no fills/statements ingested; toxic-flow and slippage checks NOT performed."]
-    out = [f"Session {d['session']}: revenue ${d['revenue_usd']:,.0f}, client P&L ${d['client_pnl_usd']:,.0f}, "
-           f"{d['active_traders']} active traders, {d['slippage_episodes']} slippage episodes"]
-    return out + (d["recommended_actions"] or ["No toxic flow or LP slippage episodes found in the data received."])
-
-
-def business() -> list[str]:
-    from jarvis.agents import backoffice
-
-    try:
-        from jarvis.agents import growth
-
-        backoffice.BackOfficeAgent().ingest()  # pick up anything dropped since the last run
-        # these reports go to the shared team channel: totals only, client-level detail stays private
-        # no blank lines: a blank line starts a new section, which left the BUSINESS heading empty ("-") with its
-        # NO DATA lines split off underneath it
-        return [ln for ln in backoffice.report_lines(team=True) + growth.report_lines(team=True) if ln.strip()]
-    except Exception as e:
-        return [f"NO DATA - back office section failed ({type(e).__name__}: {e})"]
 
 
 def outlook(rows: list[dict[str, Any]], log: bool) -> list[dict[str, Any]]:
@@ -273,7 +215,7 @@ def render_morning() -> tuple[str, dict[str, Any]]:
     now = datetime.now(timezone.utc)
     t, rows = telemetry(), market_table()
     nw, ol = news(hours=12, per_cat=3), outlook(rows, log=True)
-    L = [f"VERTEX 1 | MORNING DISPATCH | {now:%a %d %b %Y %H:%M} UTC", LINE, "SYSTEM & DATA HEALTH"]
+    L = [f"FUND | MORNING DISPATCH | {now:%a %d %b %Y %H:%M} UTC", LINE, "SYSTEM & DATA HEALTH"]
     L.append(f"CPU {t.get('cpu_pct', '?')}% | RAM {t.get('ram_pct', '?')}% | Disk {t.get('disk_pct', '?')}%"
              + (f" | DONNA {t['donna']}" if "donna" in t else ""))
     stale = [r["inst"].label for r in rows if r.get("error") or r.get("stale")]
@@ -284,7 +226,6 @@ def render_morning() -> tuple[str, dict[str, Any]]:
     for cat, items in nw.items():
         L.append(f"{cat.title()}:")
         L += [f" - {x['title']}" for x in items] or [" - nothing market-moving in the last 12h"]
-    L += ["", "CRM"] + crm() + ["", "BUSINESS (back office)"] + business() + ["", "DESK PRIORITIES"] + desk()
     L += ["", LINE, "Internal use only. Predictor output is statistical and not a trading instruction."]
     return "\n".join(L), {"telemetry": t, "outlook": ol, "news": nw}
 
@@ -296,7 +237,7 @@ def render_wrap() -> tuple[str, dict[str, Any]]:
         if not r.get("error"):
             predictor.score_predictions(r["inst"].key, predictor.completed(r["df"]))
     nw, rec = news(hours=24, per_cat=5), predictor.track_record(60)
-    L = [f"VERTEX 1 | DAILY WRAP | {now:%a %d %b %Y} | prices at the last close", LINE]
+    L = [f"FUND | DAILY WRAP | {now:%a %d %b %Y} | prices at the last close", LINE]
     L += ["MARKETS AT THE CLOSE"] + price_table(rows, five_day=True)
     busy = [r["inst"].key for r in rows if not r.get("error") and (r["range_atr"] or 0) > 1.5]
     L += ["", "UNUSUALLY BIG SWINGS TODAY: " + (", ".join(busy) if busy else "none, a normal day everywhere")]
@@ -308,7 +249,6 @@ def render_wrap() -> tuple[str, dict[str, Any]]:
     for cat, items in nw.items():
         L.append(f"{cat.title()}:")
         L += [f" - {x['title']}" for x in items] or [" - nothing market-moving"]
-    L += ["", "BUSINESS (back office)"] + business()
     L += ["", "PREDICTION TRACK RECORD (last 60 days)"] + track_lines(rec)
     L += ["", LINE, "Internal use only."]
     return "\n".join(L), {"news": nw, "track_record": rec}
@@ -317,7 +257,7 @@ def render_wrap() -> tuple[str, dict[str, Any]]:
 @register
 class BriefingAgent(Agent):
     name = "briefing"
-    description = "Vertex 1 morning dispatch and end-of-day wrap; optional delivery to channels."
+    description = "The fund's morning dispatch and end-of-day wrap; optional delivery to channels."
 
     def _out(self, kind: str, text: str, send: bool) -> dict[str, Any]:
         res: dict[str, Any] = {"text": text}
@@ -327,7 +267,7 @@ class BriefingAgent(Agent):
             else:
                 from donna.channels import broadcast
 
-                res["delivery"] = broadcast(text, TARGETS, title=f"Vertex 1 {kind.replace('_', ' ')}")
+                res["delivery"] = broadcast(text, TARGETS, title=f"Fund {kind.replace('_', ' ')}")
         audit.log("briefing", kind, {"chars": len(text), "delivery": res.get("delivery")})
         return res
 

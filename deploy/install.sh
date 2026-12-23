@@ -33,6 +33,14 @@ install -d -o root -g vertex1 -m 750 /opt/vertex1/app/.streamlit
 ln -sf /etc/vertex1/secrets.toml /opt/vertex1/app/.streamlit/secrets.toml
 
 cp "$SRC"/deploy/systemd/*.service "$SRC"/deploy/systemd/*.timer /etc/systemd/system/
+# The Telegram lead monitor was retired with the brokerage agents (archive/brokerage). A server that still has its
+# unit gets one that only idles, so an update that restarts every running service still succeeds; it no longer
+# starts at boot. Remove it for good with: sudo systemctl disable --now vertex1-leads
+if [[ -f /etc/systemd/system/vertex1-leads.service ]] && ! grep -q '^ExecStart=/bin/sleep' /etc/systemd/system/vertex1-leads.service; then
+  printf '%s\n' '[Unit]' 'Description=Retired DONNA lead monitor (idles; remove with systemctl disable --now vertex1-leads)' \
+    '[Service]' 'User=vertex1' 'ExecStart=/bin/sleep infinity' > /etc/systemd/system/vertex1-leads.service
+  systemctl disable vertex1-leads 2>/dev/null || true
+fi
 [[ -f /etc/nginx/sites-available/vertex1 ]] || cp "$SRC/deploy/nginx/vertex1.conf" /etc/nginx/sites-available/vertex1
 install -m 755 "$SRC/deploy/vertex1-connect" /usr/local/bin/vertex1-connect
 install -m 755 "$SRC/deploy/vertex1-update" /usr/local/bin/vertex1-update
@@ -50,8 +58,5 @@ echo "Installed to /opt/vertex1/app (previous release kept in /opt/vertex1/app.p
 echo "Next:"
 echo "  1. Fill in /etc/vertex1/vertex1.env and /etc/vertex1/secrets.toml"
 echo "  2. sudo systemctl enable --now vertex1-donna vertex1-scheduler vertex1-console"
-echo "  3. Lead monitor first login (interactive, once):"
-echo "     sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/vertex1.env; cd /opt/vertex1/app; /opt/vertex1/venv/bin/python -m donna.lead_monitor'"
-echo "     then: sudo systemctl enable --now vertex1-leads"
-echo "  4. Edit /etc/nginx/sites-available/vertex1 (domains), enable it, run certbot for TLS"
-echo "  5. Test: curl -s http://127.0.0.1:8080/health ; sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/vertex1.env; cd /opt/vertex1/app; /opt/vertex1/venv/bin/python -m donna.channels test discord:reports'"
+echo "  3. Edit /etc/nginx/sites-available/vertex1 (domains), enable it, run certbot for TLS"
+echo "  4. Test: curl -s http://127.0.0.1:8080/health ; sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/vertex1.env; cd /opt/vertex1/app; /opt/vertex1/venv/bin/python -m donna.channels test discord:reports'"

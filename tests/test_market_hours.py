@@ -57,53 +57,25 @@ def test_weekend_ctrader_failures_rest_quietly(tmp_path, monkeypatch):
         "state"] == "failing"
 
 
-def _syntellicore_off(monkeypatch):
-    monkeypatch.setenv("JARVIS_SYNTELLICORE", "off")
 
+def test_feeds_weekend(tmp_path, monkeypatch):
+    from jarvis.agents import feeds
 
-def test_feeds_weekend_and_syntellicore_off(tmp_path, monkeypatch):
-    from jarvis.agents import backoffice, feeds
-
-    _syntellicore_off(monkeypatch)
     monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
-    with backoffice._db() as c:
-        c.execute("INSERT OR REPLACE INTO bo_meta VALUES ('last_eod', '2026-11-05')")      # Thursday
-        c.execute("INSERT OR REPLACE INTO bo_meta VALUES ('last_docs', '2026-10-01')")
     with sqlite3.connect(tmp_path / "s.db") as c:
         c.execute("CREATE TABLE position_snapshots (ts TEXT)")
         c.execute("INSERT INTO position_snapshots VALUES ('2026-11-06T21:55:00')")       # last one before the close
         c.execute("CREATE TABLE pt_trades (closed_utc TEXT)")
         c.execute("INSERT INTO pt_trades VALUES ('2026-11-06 20:00:00')")
     rows = {r["name"]: r for r in feeds.status(now=SUN_NOON)}
-    assert rows["End-of-day accounts (equity, balance, margin)"]["state"] == "fresh"   # 1 working day old on Sunday
-    for name in ("Customer documents (KYC)", "CRM KPIs", "CRM leads", "IB commissions"):
-        assert rows[name]["state"] == "off"
     assert rows["Your cTrader account (read-only)"]["state"] == "live"                 # weekend: no snapshots, fine
     assert rows["Your trade history"]["state"] == "live"
     text = feeds.feeds_text(now=SUN_NOON)
-    assert "markets closed for the weekend" in text and "NOT USED" in text
-    assert "⚫ CRM KPIs: not used (Syntellicore is switched off)" in text
-    assert "of 3 reports are missing" in text                                         # off sources not counted
-    assert "🔴" not in text and "Customer documents (KYC): last one" not in text
+    assert "markets closed for the weekend" in text and "🔴" not in text
     assert "optional backup only" in text
     # Monday: the cTrader account must have answered again by now
     assert {r["name"]: r for r in feeds.status(now=datetime(2026, 11, 9, 9, tzinfo=timezone.utc))}[
         "Your cTrader account (read-only)"]["state"] == "old"
-    assert backoffice.data_age("docs") == (None, None) and backoffice.kyc_summary().get("off")
-    assert backoffice.report_lines() and not any("CRM KPIs" in x or x.startswith("KYC") for x in backoffice.report_lines())
-
-
-def test_kpis_and_kris_leave_syntellicore_out(tmp_path, monkeypatch):
-    from jarvis.agents import compliance, growth, kpi
-
-    _syntellicore_off(monkeypatch)
-    monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
-    keys = {r["key"] for r in kpi.scorecard()}
-    assert set(kpi.unused()) == {"crm_conversion", "crm_stale_leads", "co_kyc_pending"}
-    assert not keys & set(kpi.unused())
-    assert "NOT USED (Syntellicore is switched off" in kpi.scorecard_text()
-    assert not any("KYC" in k["kri"] or "IB" in k["kri"] for k in compliance.kris())
-    assert growth.report_lines() == []
 
 
 def test_statement_never_doubles_the_api_history(tmp_path, monkeypatch):

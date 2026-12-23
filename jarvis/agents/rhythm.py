@@ -1,11 +1,11 @@
 """D.O.N.N.A's daily rhythm: one morning message and one evening message instead of a stream of reports.
 
-Morning  NEEDS YOU (ranked: overdue work, urgent email, compliance, risk, bots), focus, calendar,
-         position risk, markets in three lines, and where to find the detail (!today, !compliance ...).
+Morning  NEEDS YOU (ranked: overdue work, urgent email, risk, bots), focus, calendar,
+         position risk, markets in three lines, and where to find the detail (!today, !risk ...).
 Evening  the shutdown (done / open / tomorrow's top 3), the trading day, and markets at the close.
 
 With DONNA_DIGEST=1 (the default) the scheduler sends these two to JARVIS_PERSONAL_TARGETS and stops sending
-the separate my-day brief, compliance report, marketing drafts, evening shutdown and AI morning brief there.
+the separate my-day brief, evening shutdown and AI morning brief there.
 Interrupts still arrive on their own: urgent email, meeting reminders, the midday check and alerts.
 Team reports (morning dispatch, daily wrap) to JARVIS_REPORT_TARGETS are unchanged.
 
@@ -31,7 +31,7 @@ from jarvis.core.registry import Agent, register, tool
 LOCAL_TZ = ZoneInfo(os.getenv("JARVIS_LOCAL_TZ", "UTC"))
 DIGEST = os.getenv("DONNA_DIGEST", "1").strip().lower() not in ("0", "false", "no", "off")
 # Personal-channel jobs the two digests replace (see the scheduler).
-REPLACED_JOBS = {"my_day", "compliance_report", "marketing_drafts", "shutdown", "morning_brief"}
+REPLACED_JOBS = {"my_day", "shutdown", "morning_brief"}
 POSITIONS_STALE_HOURS = float(os.getenv("DONNA_POSITIONS_STALE_HOURS", "12"))
 LINE = "-" * 34
 
@@ -164,40 +164,6 @@ def needs_you() -> list[str]:
         items += [(1, f"Urgent email: {r['subject'][:80]}") for r in ib["high"][:3]]
     except Exception as e:
         items.append((5, f"Inbox check failed ({type(e).__name__})"))
-    try:
-        from jarvis.agents import compliance
-
-        ks = compliance.kris()
-        items += [(1, f"Compliance KRI red: {k['kri']} = {k['value']}") for k in ks if k["status"] == "RED"]
-        from jarvis.agents import backoffice
-
-        old = sorted({backoffice.data_age(s) for s in ("docs", "eod", "activity")} - {(None, None)})
-        old = [(a, n) for a, n in old if n > backoffice.STALE_DAYS]
-        if old:
-            items.append((1, f"Back-office exports are {max(n for _, n in old)} working days old - risk numbers can't be "
-                             "trusted until fresh ones are uploaded (Vertex1-Upload)"))
-        overdue = [c for c in compliance.list_cases() if c["due"] and c["due"] < today]
-        if overdue:
-            items.append((2, f"{len(overdue)} compliance case(s) overdue, oldest #{overdue[0]['id']} "
-                             f"{overdue[0]['subject']}"))
-        from jarvis.agents import complaints
-
-        oc = complaints.active()
-        unack = [r for r in oc if r["ack_overdue"]]
-        late = [r for r in oc if r["overdue"]]
-        if unack:
-            items.append((0, f"{len(unack)} complaint(s) not acknowledged in time, oldest #{unack[0]['id']} - "
-                             f"!complaint {unack[0]['id']} ack"))
-        if late:
-            items.append((0, f"{len(late)} complaint(s) past the final-answer date, oldest #{late[0]['id']}"))
-        new = [r for r in oc if r["status"] == "new" and r["channel"] == "email - confirm" and not r["ack_overdue"]]
-        if new:
-            items.append((1, f"{len(new)} email(s) look like complaints - confirm with !complaint {new[0]['id']} ack, "
-                             f"or !complaint {new[0]['id']} notcomplaint <why>"))
-        due = compliance.list_obligations(days=0)
-        items += [(1, f"Regulatory obligation due: {o['name']} ({o['due']})") for o in due[:3]]
-    except Exception as e:
-        items.append((5, f"Compliance check failed ({type(e).__name__})"))
     r = position_risk()
     if "error" not in r:
         if r["no_stop"]:
@@ -219,7 +185,7 @@ def needs_you() -> list[str]:
             items.append((3, f"Bot {b['bot']}: {b['failures']} failures in 24h"))
     items.sort(key=lambda x: x[0])
     return ["NEEDS YOU"] + ([f" {n}. {t}" for n, (_, t) in enumerate(items[:8], 1)] or [" Nothing urgent. Good."]) \
-        + ([f" ... and {len(items) - 8} more (!tasks, !cases)"] if len(items) > 8 else [])
+        + ([f" ... and {len(items) - 8} more (!tasks)"] if len(items) > 8 else [])
 
 
 def calendar_lines() -> list[str]:
@@ -277,7 +243,7 @@ def trading_day_lines() -> list[str]:
     return L
 
 
-FOOTER = "More: !today  !tasks  !compliance  !cases  !leads  !drafts  !ideas  - or just ask me."
+FOOTER = "More: !today  !tasks  !risk  !journal  !ideas  - or just ask me."
 
 
 def health_lines() -> list[str]:
@@ -338,31 +304,6 @@ def _sections(parts: tuple[tuple[Any, str], ...]) -> list[str]:
     return L
 
 
-def compliance_lines() -> list[str]:
-    """Evening compliance status: what is open, what is overdue, what turned up today, and red KRIs."""
-    from jarvis.agents import compliance
-
-    today = datetime.now(timezone.utc).date().isoformat()
-    active = compliance.list_cases(limit=500)
-    if not active and all(k["status"] == "NO DATA" for k in compliance.kris()[2:]):
-        return ["COMPLIANCE", " NO DATA - no back-office exports yet"]
-    high = sum(c["severity"] == "high" for c in active)
-    overdue = sum(bool(c["due"] and c["due"] < today) for c in active)
-    new = sum(c["opened"][:10] == today for c in active)
-    L = ["COMPLIANCE", f" {len(active)} open case(s): {high} high, {overdue} overdue, {new} new today"]
-    reds = [k["kri"] for k in compliance.kris() if k["status"] == "RED"]
-    if reds:
-        L.append(" Red KRIs: " + "; ".join(reds))
-    return L
-
-
-def grow_lines() -> list[str]:
-    """Three leads to contact today. 140 leads sat untouched because nothing ever put one in front of you."""
-    from jarvis.agents import leadfinder
-
-    return leadfinder.today_lines(3)
-
-
 def decide_lines() -> list[str]:
     from jarvis.agents import decide
 
@@ -402,7 +343,7 @@ def morning_text() -> str:
     now = datetime.now(LOCAL_TZ)
     L = [f"D.O.N.N.A | GOOD MORNING | {now:%a %d %b %Y}", LINE]
     L += _sections(((page_lines, "CAME IN"), (needs_you, "NEEDS YOU"), (house_lines, "HOUSE"), (mind.focus_lines, "FOCUS"), (calendar_lines, "CALENDAR"),
-                    (risk_lines, "POSITION RISK"), (grow_lines, "GROW"), (market_lines, "MARKETS"),
+                    (risk_lines, "POSITION RISK"), (market_lines, "MARKETS"),
                     (selfcare_lines, "SELF-CARE"), (health_lines, "SYSTEM")))
     return "\n".join(L + _held() + [FOOTER])
 
@@ -419,7 +360,7 @@ def evening_text() -> str:
     from jarvis.agents import mind
 
     L = _safe(lambda: mind.shutdown_text().splitlines(), "SHUTDOWN") + [""]
-    L += _sections(((habit_lines, "HABITS"), (compliance_lines, "COMPLIANCE"), (trading_day_lines, "TRADING"), (risk_lines, "POSITION RISK"),
+    L += _sections(((habit_lines, "HABITS"), (trading_day_lines, "TRADING"), (risk_lines, "POSITION RISK"),
                     (market_lines, "MARKETS")))
     return "\n".join(L + _held() + [FOOTER])
 

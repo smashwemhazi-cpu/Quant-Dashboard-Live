@@ -1,15 +1,18 @@
-"""Fund automation run by the JARVIS scheduler on the Vertex 1 server.
+"""Fund automation run by the JARVIS scheduler on the fund's server.
 
   1. krakenbot paper, once a day after 00:05 UTC (7 days a week: crypto never closes).
      Simulated fills on live Kraken prices; no keys. Ledgers live in KRAKENBOT_PAPER_DIR.
   2. The monthly fund review, sent to Telegram on FUND_REVIEW_DAY (default the 1st):
      krakenbot's ledgers, the cTrader journal, the roster and the pass marks from docs/FUND_MAP.md.
+  3. The week's high-impact releases, on Sunday from 18:00 UTC (FUND_NEWS_WEEKDAY, FUND_NEWS_UTC_HOUR), with the
+     line to paste into IndexPullbackBot's `Manual Blackouts UTC` (fund/econ_calendar.py). FUND_NEWS_WEEKLY=0 stops it.
 
   python -m fund.ops paper              # run the paper bot now (same as the scheduler does)
   python -m fund.ops review             # print this month's review, send nothing
   python -m fund.ops review --send      # ...and send it
+  python -m fund.ops news               # print this week's releases and the paste line, send nothing
 
-Both jobs are safe to call every few minutes: each decides for itself whether it is due, and a run that failed is
+All jobs are safe to call every few minutes: each decides for itself whether it is due, and a run that failed is
 retried at the next call (krakenbot does nothing twice for the same daily bar).
 """
 from __future__ import annotations
@@ -21,7 +24,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -218,15 +221,68 @@ def monthly_review(now: datetime | None = None, send: bool = True, force: bool =
     return {"delivery": res, "text": text}
 
 
+NEWS_MAX_LINES = 40
+
+
+def news_due(now: datetime, folder: Path) -> bool:
+    if now.weekday() != _env_int("FUND_NEWS_WEEKDAY", 6) or now.hour < _env_int("FUND_NEWS_UTC_HOUR", 18):
+        return False
+    m = _marker(folder, "last_news")
+    return not m.exists() or m.read_text().strip() != f"{now:%G-W%V}"
+
+
+def news_text(events: list, now: datetime, days: int = 8) -> str:
+    from fund.econ_calendar import paste_line
+
+    end = now + timedelta(days=days)
+    rows = [e for e in events if now <= e.time_utc <= end]
+    lines = [f"NEWS WEEK from {now:%a %d %b} - {len(rows)} high-impact releases (UTC, Yahoo Finance calendar)"]
+    lines += [f"{e.time_utc:%a %d %H:%M} {e.currency} {e.title}" for e in rows[:NEWS_MAX_LINES]]
+    if len(rows) > NEWS_MAX_LINES:
+        lines.append(f"... and {len(rows) - NEWS_MAX_LINES} more")
+    line = paste_line(events, now, days)
+    lines += ["", "IndexPullbackBot > Manual Blackouts UTC (paste, then restart the bot):",
+              line or "(none this week: leave the field empty and set Require News Source = No only for this week)",
+              "", "Not needed when Use Firm State is on and the hourly firm-state task runs on the cTrader PC."]
+    return "\n".join(lines)
+
+
+def weekly_news(now: datetime | None = None, send: bool = True, force: bool = False,
+                sender: Callable[..., dict[str, str]] | None = None,
+                fetch: Callable[..., list] | None = None) -> dict[str, Any]:
+    """Sunday's message with the coming week's releases and the cBot paste line. Raises when the calendar can't
+    be downloaded or nothing was delivered, so the scheduler reports it and retries at the next call."""
+    now = now or datetime.now(timezone.utc)
+    folder = paper_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    if not force and not news_due(now, folder):
+        return {"skipped": "not news day"}
+    if fetch is None:
+        from fund.econ_calendar import fetch
+    text = news_text(fetch(now, days_ahead=8), now)
+    if not send:
+        return {"text": text}
+    targets = review_targets()
+    if not targets:
+        raise RuntimeError("fund news: no delivery target set (set DONNA_TELEGRAM_CHAT_ID or FUND_REVIEW_TARGETS)")
+    if sender is None:
+        from donna.channels import broadcast as sender
+    res = sender(text, targets, title="Fund news week")
+    if all(str(v).startswith("ERROR") for v in res.values()):
+        raise RuntimeError(f"fund news not delivered: {res}")
+    _marker(folder, "last_news").write_text(f"{now:%G-W%V}")
+    return {"delivery": res, "text": text}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="fund.ops")
-    ap.add_argument("command", choices=["paper", "review"])
-    ap.add_argument("--send", action="store_true", help="review: send it now (default: print only)")
+    ap.add_argument("command", choices=["paper", "review", "news"])
+    ap.add_argument("--send", action="store_true", help="review/news: send it now (default: print only)")
     a = ap.parse_args(argv)
     if a.command == "paper":
         print(json.dumps(run_paper(force=True), indent=2))
     else:
-        r = monthly_review(send=a.send, force=True)
+        r = (monthly_review if a.command == "review" else weekly_news)(send=a.send, force=True)
         print(r["text"])
         if a.send:
             print(json.dumps(r["delivery"], indent=2))
