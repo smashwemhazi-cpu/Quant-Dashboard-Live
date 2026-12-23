@@ -20,12 +20,12 @@ slippage and real funding. A rule stays only if it held in **both** halves of th
   feature, not a fault.
 
 ## How big
-- **Risk 0.75% of the futures wallet per trade, ×1.5 on strong breakouts**, so about 1.1% in practice. Up to 3 trades
+- **Breakout: risk 0.6% of the futures wallet per trade, ×1.5 on strong breakouts**, so about 0.9% in practice. Up to 3 trades
   at a time, at most a third of the wallet's value in any one coin, so total exposure stays at or under 1x.
 - **Size follows the wallet**, as Richard Dennis's Turtles did: after profits the next trade is bigger, after
   losses it is smaller. Nothing caps the size below the wallet (`BREAKOUT_CAPITAL_USD=0`). Size is never cut because
   we have been winning, and never raised to win back a loss.
-- Sleeve kill switch: 25% below its peak, it closes everything and stops until you restart it.
+- Kill switch: the futures wallet 25% below its peak closes everything and stops until you restart it.
 
 ## How we exit: let winners run
 - A hard stop rests on Kraken from the first minute.
@@ -44,18 +44,34 @@ Tom Hougaard (*Best Loser Wins*) and the Turtles both add to winning trades, nev
 Crypto trends reverse hard, so units added late get stopped out together. Adding stays off until the journal shows
 our trades running far past 3R often enough to pay for it.
 
-## The next upgrade under test: Dennis's daily trend system
-The Turtle "System 2" (55-day breakout entry, 20-day breakout exit, 2N stop, N = 20-day ATR), one unit, risk 0.15%
-of equity per N, longs and shorts on the same 13 coins:
+## Second futures sleeve: Richard Dennis's daily Turtle system (live, PR #110)
+- Enter when a coin's daily close breaks its previous 55-day high (long) or low (short), same 13 coins.
+- One stop resting on Kraken: the tighter of 2N from the entry (N = 20-day ATR) and the 20-day low/high channel. It
+  moves every day and only ever tightens.
+- Size: a 1N move costs 0.10% of the wallet (the 2N stop = 0.2% a trade). All Turtle trades together at most half
+  the wallet's value. No adding to winners.
+- A coin is held by one sleeve at a time: each sleeve leaves alone a coin where the other has a position or order.
+
+Both sleeves together, on Kraken data with fees, slippage and funding (breakout 0.6% + Turtle 0.1%):
 
 | | Last 12 months | 2025–26 | Since 2023 | Worst drop |
 |---|---|---|---|---|
-| Daily System 2 (research, funding not yet modelled) | +29.6% | +10.6%/yr | +19.3%/yr | −19% |
-| Our 4h breakout, strongest only, 0.75% | +29.2% | +12.2%/yr | +14.6%/yr | −18% |
-| Our 4h breakout, before this change | +9.2% | +10.0%/yr | +7.1%/yr | −20% |
+| Both sleeves | +36.0% | +14.0%/yr | +20.9%/yr | −20% |
+| Breakout alone (0.75%) | +29.2% | +12.3%/yr | +14.6%/yr | −18% |
+| Turtle alone (0.15%) | +17.1% | +6.3%/yr | +11.2%/yr | −17% |
 
-They trade different timeframes, so running both should smooth the ride. It goes live only after funding costs are
-modelled and it passes the same both-halves test.
+They move together only partly (correlation 0.31), so together they make more for each unit of drop. Running both at
+full size gave −26%, past the 25% kill switch, so each is sized down.
+
+## Win rate
+| | Win rate | Average win | Average loss | Profits ÷ losses |
+|---|---|---|---|---|
+| Breakout, every signal (old) | 32% | +2.25R | −0.86R | 1.22× |
+| Breakout, strongest only | 36% | +2.82R | −0.88R | 1.81× |
+| Turtle daily | 34% | +2.93R | −0.85R | 1.75× |
+
+Raising the win rate is easy: take profit early. It made less money every time we tried it. The number that pays is
+profits ÷ losses, and filtering out weak trades raised it from 1.22× to 1.81×.
 
 ## The journal decides what changes next
 Every day the journal answers: what did we do well, where did we fall short, what do we change. Each fix is tested

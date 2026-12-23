@@ -131,6 +131,12 @@ KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUT
 - If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
   `krakenbot_breakout_state.json`.
 
+## Turtle sleeve (Richard Dennis's daily System 2)
+Off unless `turtle_enabled = true`. Daily 55-day breakouts, long and short, on PF_ perps; one reduce-only stop on
+Kraken at the tighter of 2N and the 20-day channel, tightened daily. `krakenbot turtle` (plan; add
+`--i-understand-the-risk` to send), `krakenbot turtle-backtest` (both halves, last 12 months, funding stress). The
+Windows hourly `run_breakout.bat` runs it after the breakout sleeve. Evidence and settings: `TRADING_RULES.md`.
+
 ## Treasury and trading journal (plans and reports only)
 
 ```bash

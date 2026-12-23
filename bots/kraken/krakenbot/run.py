@@ -114,11 +114,13 @@ def _futures(cfg, args) -> int:
             _print(backtest_journal(fb, cfg, args.days))
             return 0
         from .treasury import load_state
-        try:
-            with open(cfg.breakout_state_file, encoding="utf-8") as fh:
-                closed = json.load(fh).get("closed", [])
-        except (OSError, ValueError):
-            closed = []
+        closed = []
+        for f in (cfg.breakout_state_file, cfg.turtle_state_file):     # both futures sleeves' closed trades
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    closed += json.load(fh).get("closed", [])
+            except (OSError, ValueError):
+                pass
         last = load_state(cfg.treasury_state_file).get("last", {})
         _print(run_journal(fb, cfg, closed, last.get("idle_eur", 0.0), last.get("total_eur", 0.0)))
         return 0
@@ -128,6 +130,15 @@ def _futures(cfg, args) -> int:
             raise SystemExit("treasury reads both wallets: set the Kraken Futures keys (read-only is enough).")
         _print(run_treasury(KrakenBroker(cfg, *_keys()), fb, cfg, args.rebase))
         return 0
+    if args.command == "turtle-backtest":
+        from .turtle import turtle_backtest_report
+        _print(turtle_backtest_report(fb, cfg))
+        return 0
+    if args.command == "turtle":
+        from .turtle import TurtleEngine
+        res = TurtleEngine(cfg, fb, execute, private).run_once()
+        _print(res)
+        return 1 if any(isinstance(v, dict) and v.get("status") == "FAILED" for v in res.get("coins", {}).values()) else 0
     if args.command == "breakout-backtest":
         from .breakout import backtest_report
         _print(backtest_report(fb, cfg))
@@ -148,7 +159,7 @@ def _futures(cfg, args) -> int:
     return 0
 
 
-PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "deposit", "futures-fund",
+PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "turtle", "deposit", "futures-fund",
                     "futures-withdraw"}
 
 
@@ -165,7 +176,7 @@ def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
     ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
-                                        "futures-withdraw", "journal", "treasury"])
+                                        "futures-withdraw", "journal", "treasury", "turtle", "turtle-backtest"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
     ap.add_argument("--engine", help="deposit: momentum, harvest or breakout")
     ap.add_argument("--amount", type=float, help="deposit / futures-fund / futures-withdraw: amount")
@@ -185,7 +196,7 @@ def _main(argv=None) -> int:
     from .broker import KrakenBroker, PaperBroker
 
     if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw",
-                        "journal", "treasury"):
+                        "journal", "treasury", "turtle", "turtle-backtest"):
         return _futures(cfg, args)
 
     if args.command == "deposit":

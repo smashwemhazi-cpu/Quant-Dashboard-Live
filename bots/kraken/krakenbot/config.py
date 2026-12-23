@@ -94,6 +94,22 @@ class Config:
     breakout_capital_usd: float = 0.0             # cap on the equity the sleeve sizes from (0 = whole futures wallet)
     breakout_state_file: str = "krakenbot_breakout_state.json"
 
+    # --- turtle sleeve (OPTIONAL, OFF): Richard Dennis's daily System 2 on PF_ perps (turtle.py) -----------------
+    turtle_enabled: bool = False
+    turtle_coins: tuple[str, ...] = ("BTC", "ETH", "SOL", "XRP", "DOGE", "AVAX", "LINK", "ADA", "DOT", "LTC", "BCH",
+                                     "NEAR", "UNI")
+    turtle_risk: float = 0.0015                   # a 1N move costs 0.15% of equity (the 2N stop = 0.3% per trade)
+    turtle_entry_days: int = 55                   # daily close beyond the previous 55-day high / low
+    turtle_exit_days: int = 20                    # exit on the 20-day low (long) / high (short), resting as the stop
+    turtle_stop_n: float = 2.0                    # hard stop 2N from the entry
+    turtle_shorts: bool = True
+    turtle_max_notional: float = 0.25             # per coin, share of sleeve equity
+    turtle_max_total_notional: float = 1.0        # all turtle positions together
+    turtle_max_drawdown: float = 0.25             # futures wallet this far below its peak: close and halt (sticky)
+    turtle_wallet_share: float = 1.0              # share of the futures wallet this sleeve sizes from
+    turtle_capital_usd: float = 0.0               # optional cap on that equity (0 = none)
+    turtle_state_file: str = "krakenbot_turtle_state.json"
+
     # --- treasury + journal (plans and reports only: they never trade or move money) ------------------------
     treasury_futures_share_bear: float = 0.85     # bear (BTC < EMA200): most spare capital to Futures, where breakout
     treasury_futures_share_bull: float = 0.40     # trades both ways; bull: more back to Spot for the trend engines
@@ -169,6 +185,12 @@ class Config:
             p.append("treasury shares must be in [0, 1], skim trigger in [0.02, 1] and skim share in (0, 1]")
         if self.breakout_min_conviction < 0:
             p.append("breakout_min_conviction must be >= 0")
+        if not (0 < self.turtle_risk <= 0.01 and 10 <= self.turtle_entry_days <= 200
+                and 5 <= self.turtle_exit_days < self.turtle_entry_days and 0.5 <= self.turtle_stop_n <= 5
+                and 0 < self.turtle_max_notional <= 1 and 0 < self.turtle_max_total_notional <= 2
+                and 0.05 <= self.turtle_max_drawdown <= 0.5 and 0 < self.turtle_wallet_share <= 1):
+            p.append("turtle settings out of range (risk (0,1%], entry 10-200 days, exit 5 days..entry, stop 0.5-5N, "
+                     "notional caps, drawdown 5-50%, wallet share (0,1])")
         if not 0 < self.breakout_risk <= 0.02:
             p.append("breakout_risk must be in (0, 0.02]")
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \
