@@ -137,6 +137,10 @@ Kraken at the tighter of 2N and the 20-day channel, tightened daily. `krakenbot 
 `--i-understand-the-risk` to send), `krakenbot turtle-backtest` (both halves, last 12 months, funding stress). The
 Windows hourly `run_breakout.bat` runs it after the breakout sleeve. Evidence and settings: `TRADING_RULES.md`.
 
+**One futures budget:** every open futures position (breakout, Turtle, manual) counts toward
+`futures_max_leverage` (default 1.0 = no leverage) before either sleeve opens a trade, and settings whose
+caps exceed it are refused at start-up.
+
 ## Treasury and trading journal (plans and reports only)
 
 ```bash

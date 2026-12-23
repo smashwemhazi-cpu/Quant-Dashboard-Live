@@ -157,3 +157,32 @@ def test_backtest_runs_and_validation_rejects_bad_settings():
     for bad in ({"turtle_risk": 0.05}, {"turtle_exit_days": 60}, {"turtle_max_drawdown": 0.9}):
         with pytest.raises(ValueError):
             dc.replace(Config(), **bad).validate()
+
+
+def test_both_sleeves_share_one_futures_budget(tmp_path):
+    """Fix 1 (23 Dec 2026): breakout + Turtle + manual positions together stay within futures_max_leverage."""
+    from krakenbot.breakout import position_notional, size_order
+    cfg = Config()
+    # breakout: 900 of a 1,000 wallet already used by Turtle -> at most 100 more
+    q = size_order(1000.0, 10.0, 0.1, 1.0, 900.0, cfg)
+    assert 0 < q * 10.0 <= 100.0 + 1e-9
+    assert size_order(1000.0, 10.0, 0.1, 1.0, 1000.0, cfg) == 0.0
+    # turtle: its own caps allow more, but breakout already holds 980 of 1,000 -> at most 20 left
+    n = tt.turtle_size(1000.0, 1.0, 100.0, 0.0, cfg, other_notional=980.0) * 100.0
+    assert 0 < n <= 20.0 + 1e-9
+    assert tt.turtle_size(1000.0, 1.0, 100.0, 0.0, cfg, other_notional=1000.0) == 0.0
+    # positions are counted from ccxt dicts, with or without a 'notional' field, skipping the sleeve's own symbols
+    pos = {"A": {"notional": -300.0}, "B": {"contracts": 2.0, "contractSize": 1.0, "markPrice": 50.0}, "C": {"notional": 999}}
+    assert position_notional(pos, skip={"C"}) == pytest.approx(400.0)
+    # live: a big breakout position on ETH leaves Turtle no room for BTC
+    b = FakeTT(eq=1000.0); b.pos["ETH/USD:USD"] = {"side": "short", "contracts": 10.0, "entryPrice": 100.0, "notional": 1000.0}
+    r = tt.TurtleEngine(_cfg(tmp_path), b, execute=True).run_once()
+    assert "exposure cap" in r["coins"]["BTC"]["status"] and b.calls == []
+
+
+def test_settings_that_add_up_past_the_shared_budget_are_refused():
+    with pytest.raises(ValueError):
+        dc.replace(Config(), turtle_max_total_notional=1.5).validate()
+    with pytest.raises(ValueError):
+        dc.replace(Config(), futures_max_leverage=0.5, breakout_max_notional=0.6).validate()
+    dc.replace(Config(), futures_max_leverage=0.5, breakout_max_notional=0.33, turtle_max_total_notional=0.5).validate()

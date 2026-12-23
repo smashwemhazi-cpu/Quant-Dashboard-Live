@@ -128,6 +128,46 @@ which weekday it traded (Monday was the worst of seven there, and among the best
 edge. Decision: spot stays daily/weekly. Intraday protection comes from the stops resting on Kraken, and intraday
 trading happens on futures, where fees are about a tenth.
 
+## Fund-level risk fixes (tested 23 Dec 2026, after an outside critique)
+Rule agreed beforehand: adopt a fix only if the growth it costs (percentage points a year) is smaller than the
+worst fall it saves (percentage points), checked over the full test and over the most recent years.
+
+**Fix 1: one futures budget. ADOPTED.** Breakout and Turtle each sized from the whole wallet and only counted
+their own positions, so together they reached 1.24x the wallet in the test (1.5x possible with the live
+settings, 2x on defaults). Now every open futures position (breakout, Turtle, manual) counts toward one cap,
+`futures_max_leverage = 1.0`, and settings whose caps exceed it are refused at start-up.
+
+| Futures, live settings | Since 2023 | 2023-24 | 2025-26 | 2022 bear | Most exposure |
+|---|---|---|---|---|---|
+| Before | +20.9%/yr, DD -20% | +26.8% | +14.0% | +3.7% | 1.24x |
+| After (shared 1x cap) | +20.9%/yr, DD -20% | +27.1% | +13.8% | +3.9% | 1.01x |
+
+Same growth, same worst fall, and leverage can no longer creep above 1x: no cost, so adopted.
+
+**Fix 2: one cap per coin across momentum and harvest. NOT adopted.** Spot account (62.5% momentum + 37.5%
+harvest), Yahoo EUR prices with gold futures standing in for PAXG:
+
+| Spot account | 2018-26 | Since mid-2022 | 2020 start | 2022 start |
+|---|---|---|---|---|
+| Before | +34.0%/yr, DD -39% | +16.0%, DD -28% | +34.6%, DD -39% | +12.9%, DD -26% |
+| BTC + gold each <= 40% of the account | +26.5%, DD -34% | +14.0%, DD -21% | +29.2%, DD -35% | +11.1%, DD -24% |
+| ... <= 50% | +30.8%, DD -37% | +15.1%, DD -25% | +32.3%, DD -37% | +12.6%, DD -25% |
+
+Over the full test the 40% cap costs 7.5 points a year to save 5 points of fall; 50% costs 3.2 to save 2.
+
+**Fix 3: cut risk gradually in a fall instead of the sticky halt. NOT adopted.**
+
+| Spot account | 2018-26 | Since mid-2022 | 2022 start |
+|---|---|---|---|
+| Before (halt at -45%) | +34.0%/yr, DD -39% | +16.0%, DD -28% | +12.9%, DD -26% |
+| Cut from -15% to -35%, hard halt -35% | +27.3%, DD -31% | +9.3%, DD -27% | +9.0%, DD -23% |
+| Cut from -20% to -45%, hard halt -45% | +30.7%, DD -35% | +12.1%, DD -27% | +10.7%, DD -25% |
+| Cut from -30% to -45% (only near the halt) | +32.1%, DD -38% | +13.0%, DD -27% | +12.0%, DD -26% |
+
+It helped in the 2021-22 crash but cost 3-7 points a year since mid-2022 for about 1 point less fall. On
+futures (cut from -10% to -25%) it cost 0.6 points a year and saved nothing. The halts stay as they are; the
+momentum halt at -45% was not reached in this test (worst -42%), so it stays a known risk, watched in the journal.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain

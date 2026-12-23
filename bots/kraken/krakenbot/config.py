@@ -94,6 +94,8 @@ class Config:
     breakout_capital_usd: float = 0.0             # cap on the equity the sleeve sizes from (0 = whole futures wallet)
     breakout_state_file: str = "krakenbot_breakout_state.json"
 
+    futures_max_leverage: float = 1.0             # ALL futures positions together (breakout + Turtle + manual) <= this
+                                                  # x the wallet: one shared budget (tested 23 Dec 2026: no cost)
     # --- turtle sleeve (OPTIONAL, OFF): Richard Dennis's daily System 2 on PF_ perps (turtle.py) -----------------
     turtle_enabled: bool = False
     turtle_coins: tuple[str, ...] = ("BTC", "ETH", "SOL", "XRP", "DOGE", "AVAX", "LINK", "ADA", "DOT", "LTC", "BCH",
@@ -211,6 +213,12 @@ class Config:
                 ok = False
             if not ok:
                 p.append(f"hedge_extra entries must look like 'SOL=2.0', got {item!r}")
+        if not 0 < self.futures_max_leverage <= 3:
+            p.append("futures_max_leverage must be in (0, 3]")
+        elif self.turtle_max_total_notional > self.futures_max_leverage + 1e-9 \
+                or self.breakout_max_notional > self.futures_max_leverage + 1e-9:
+            p.append("turtle_max_total_notional and breakout_max_notional must not exceed futures_max_leverage "
+                     "(the sleeves share one futures budget)")
         if self.dual_weight + self.rotation_weight > 1 + 1e-9:
             p.append("dual_weight + rotation_weight must not exceed 1 (no leverage)")
         if not 0 < self.max_weight <= 1 or not 0 < self.target_vol <= 2:

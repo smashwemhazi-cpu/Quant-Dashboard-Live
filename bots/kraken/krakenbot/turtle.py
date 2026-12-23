@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .breakout import _stats, frame
+from .breakout import _stats, frame, position_notional
 from .config import Config
 
 log = logging.getLogger("krakenbot.turtle")
@@ -56,11 +56,15 @@ def turtle_stop(side: int, entry: float, N0: float, row, old: float | None, cfg:
     return s
 
 
-def turtle_size(equity: float, N: float, price: float, open_notional: float, cfg: Config) -> float:
+def turtle_size(equity: float, N: float, price: float, open_notional: float, cfg: Config,
+                other_notional: float = 0.0) -> float:
+    """open_notional: this sleeve's positions; other_notional: every other futures position on the wallet
+    (breakout, manual). Both sleeves together stay within futures_max_leverage x equity."""
     if not (N > 0 and price > 0 and equity > 0) or not math.isfinite(N):
         return 0.0
     notional = min(cfg.turtle_risk * equity / N * price, cfg.turtle_max_notional * equity,
-                   max(0.0, cfg.turtle_max_total_notional * equity - open_notional))
+                   max(0.0, cfg.turtle_max_total_notional * equity - open_notional),
+                   max(0.0, cfg.futures_max_leverage * equity - open_notional - other_notional))
     return notional / price if notional >= cfg.breakout_min_notional else 0.0
 
 
@@ -208,6 +212,13 @@ class TurtleEngine:
             self._save()
             return {**out, "status": "HALTED: " + st["reason"]}
         open_notional = sum(float(p["qty"]) * float(p["entry"]) for p in st["positions"].values())
+        mine_syms = set()
+        for coin in st["positions"]:
+            try:
+                mine_syms.add(self.b.symbol(coin))
+            except Exception:  # noqa: BLE001 - unknown symbol: count its position as someone else's (safer)
+                log.warning("%s: no symbol; its position counts toward the shared budget", coin)
+        other_notional = position_notional(positions, skip=mine_syms)   # breakout + manual: one shared budget
         for coin in cfg.turtle_coins:
             try:
                 sym = self.b.symbol(coin)
@@ -227,7 +238,7 @@ class TurtleEngine:
                     info["status"] = f"{len(foreign)} order(s) from another sleeve/manual: no entry here"
                 elif row.sig != 0 and st["done_bars"].get(coin) != bar:
                     side, N, px = int(row.sig), float(row.N), float(d1.c.iloc[-1])
-                    q = self.b.qty(sym, turtle_size(equity, N, px, open_notional, cfg))
+                    q = self.b.qty(sym, turtle_size(equity, N, px, open_notional, cfg, other_notional))
                     if q <= 0:
                         info["status"] = "signal, but size rounds to 0 / below minimum / exposure cap reached"
                     else:

@@ -127,13 +127,29 @@ def btc_bear(d1_btc: pd.DataFrame, h4_index: pd.DatetimeIndex) -> np.ndarray:
 
 def size_order(equity: float, price: float, stop_dist: float, conviction: float, open_notional: float,
                cfg: Config) -> float:
-    """Coins to trade: risk-based, capped per coin and in total at 1x equity (no leverage). 0 = do not trade."""
+    """Coins to trade: risk-based, capped per coin and in total at futures_max_leverage x equity (1x = no leverage).
+    open_notional must count EVERY open futures position on the wallet (this sleeve's, Turtle's, manual), so the
+    sleeves share one budget instead of each using the whole wallet. 0 = do not trade."""
     if equity <= 0 or price <= 0 or not stop_dist or stop_dist <= 0 or not math.isfinite(stop_dist):
         return 0.0
     risk = equity * cfg.breakout_risk * (cfg.breakout_boost if conviction >= cfg.breakout_boost_at else 1.0)
     notional = min(risk / stop_dist * price, equity * cfg.breakout_max_notional,
-                   max(0.0, equity - open_notional))
+                   max(0.0, cfg.futures_max_leverage * equity - open_notional))
     return notional / price if notional >= cfg.breakout_min_notional else 0.0
+
+
+def position_notional(positions: dict, skip=()) -> float:
+    """USD notional of open futures positions (ccxt position dicts), leaving out the symbols in skip."""
+    total = 0.0
+    for sym, p in positions.items():
+        if sym in skip:
+            continue
+        n = p.get("notional")
+        if n is None:
+            px = p.get("markPrice") or p.get("entryPrice") or 0.0
+            n = float(p.get("contracts") or 0.0) * float(p.get("contractSize") or 1.0) * float(px)
+        total += abs(float(n))
+    return total
 
 
 def trail(stop: float, extreme_close: float, trail_dist: float, side: int = 1) -> float:
@@ -399,11 +415,19 @@ class BreakoutEngine:
                 log.exception("%s breakout step failed", coin)
                 out["coins"][coin] = {"status": "FAILED", "error": repr(e)}
 
+        # one budget for the whole futures wallet: add positions this sleeve does not own (Turtle, manual)
+        mine_syms = set()
+        for coin in st["positions"]:
+            try:
+                mine_syms.add(self.b.symbol(coin))
+            except Exception:  # noqa: BLE001 - unknown symbol: count its position as someone else's (safer)
+                log.warning("%s: no symbol; its position counts toward the shared budget", coin)
+        open_notional += position_notional(positions, skip=mine_syms)
         held = {1: 0, -1: 0}
         for p in st["positions"].values():
             held[int(p.get("side", 1))] += 1
         picks = []
-        for side in (1, -1):                              # each direction has its own slots; total exposure <= 1x
+        for side in (1, -1):                              # each direction has its own slots; total <= the shared cap
             slots = cfg.breakout_max_positions - held[side]
             picks += [c for c in sorted(cands, reverse=True) if c[6] == side][:max(0, slots)]
         if picks:
