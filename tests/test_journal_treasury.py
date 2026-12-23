@@ -82,3 +82,23 @@ def test_profits_are_banked_after_a_ten_percent_gain():
 def test_backtest_trades_carry_excursions():
     from krakenbot.breakout import TRADE_COLUMNS
     assert {"mfe", "mae", "entry", "sd", "exit"} <= set(TRADE_COLUMNS)
+
+
+def test_spot_review_reports_each_ledger_in_plain_words(tmp_path):
+    import json as _j
+    import datetime as _d
+    t0 = _d.datetime(2026, 11, 1, tzinfo=_d.timezone.utc)
+    mom = [{"ts": (t0 + _d.timedelta(days=i)).isoformat(), "equity": 100.0 - (i >= 30) * 8, "holdings": {"BTC": 0.001}}
+           for i in range(32)]
+    harv = [{"ts": (t0 + _d.timedelta(days=i)).isoformat(), "equity": 200.0, "weights": {"BTC": 0.0, "PAXG": 0.0}}
+            for i in range(32)]
+    (tmp_path / "m.json").write_text(_j.dumps({"history": mom}))
+    (tmp_path / "h.json").write_text(_j.dumps({"history": harv}))
+    cfg = SimpleNamespace(state_file=str(tmp_path / "m.json"), harvest_state_file=str(tmp_path / "h.json"))
+    out = journal.spot_review(cfg)
+    assert out[0].startswith("Momentum: EUR 92.00") and "Holding: BTC" in out[0]
+    assert any("Momentum fell short" in x for x in out)
+    assert any("Harvest (BTC + gold) has been in cash for 30 days" in x for x in out)
+    cfg = SimpleNamespace(state_file=str(tmp_path / "none.json"), harvest_state_file=str(tmp_path / "h.json"))
+    assert "no state file" in journal.spot_review(cfg)[0]
+    assert "### Spot pocket" in journal.render("2026-12-23", {}, {}, {"well": [], "short": [], "fix": []}, None, ["x"])

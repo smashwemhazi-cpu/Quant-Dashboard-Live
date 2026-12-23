@@ -86,6 +86,26 @@ so 55/20 stays for now; the journal watches whether trends speed up again.
 Raising the win rate is easy: take profit early. It made less money every time we tried it. The number that pays is
 profits ÷ losses, and filtering out weak trades raised it from 1.22× to 1.81×.
 
+## Spot pocket: how it trades (daily run, 02:05)
+- **Momentum (EUR pairs):** each Monday it scores BTC, gold (PAXG) and six large coins by return per unit of risk over
+  30, 60 and 90 days. It buys the best only if it is in an uptrend (up over most of 10–160 days); otherwise it holds EUR.
+  Every holding has a stop-loss resting on Kraken.
+- **Harvest (BTC + gold):** holds a fixed mix (45% BTC, 45% gold, 10% EUR) and rebalances when a weight drifts 10 points:
+  it sells what ran up and buys what fell. Bear guard: no BTC while BTC is below its 200-day average.
+- **Gold is in the plan** in both engines: it is momentum's safe-haven choice when crypto falls, and half of harvest.
+- **Today (23 Dec 2026)** every candidate is below its 200-day average (BTC −26%, gold −7%, ETH −20%, SOL −25%,
+  XRP −29%), so both engines hold EUR. That is the rule working: buying a falling market is how the APEX era lost.
+- Kraken EUR spot, Jun 2025 – Dec 2026: momentum +12.2%/yr (max drop −19%), harvest +2.3%/yr, holding BTC −37%/yr,
+  holding gold +8.1%/yr.
+- Most of the spot wallet is stablecoins (USDG, USD, USDC) that the EUR engines cannot use without a conversion you
+  authorise. In a bear market that money earns more as futures collateral, where both sleeves can trade down moves.
+
+## Machine learning: what we use, and why it is not a live model
+We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
+correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
+rule (`min_conviction`). With a few hundred trades, a live model would mostly learn noise; a rule we can read and
+test on both halves is safer. The journal keeps feeding new trades into the same check.
+
 ## The journal decides what changes next
 Every day the journal answers: what did we do well, where did we fall short, what do we change. Each fix is tested
 on the full history before it touches real money.

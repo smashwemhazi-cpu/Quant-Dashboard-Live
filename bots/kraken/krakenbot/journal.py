@@ -16,6 +16,7 @@ rules after a few trades is how a system gets fitted to noise.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import re
 
@@ -159,13 +160,17 @@ def _fmt(s: dict) -> str:
     return ", ".join(parts)
 
 
-def render(day: str, today: dict, recent: dict, answers: dict, notes: list[str] | None = None) -> str:
-    out = [f"## {day}", "", f"**Today:** {_fmt(today)}  ", f"**Last 30 trades:** {_fmt(recent)}", ""]
+def render(day: str, today: dict, recent: dict, answers: dict, notes: list[str] | None = None,
+           spot: list[str] | None = None) -> str:
+    out = [f"## {day}", "", "### Futures pocket (breakout + Turtle)", "", f"**Today:** {_fmt(today)}  ",
+           f"**Last 30 trades:** {_fmt(recent)}", ""]
     for title, key in (("1. What did we do well?", "well"), ("2. Where did we fall short?", "short"),
                        ("3. What do we change?", "fix")):
         out += [f"**{title}**", *[f"- {x}" for x in answers[key]], ""]
     if notes:
         out += ["**Notes**", *[f"- {x}" for x in notes], ""]
+    if spot:
+        out += ["### Spot pocket (momentum + harvest)", "", *[f"- {x}" for x in spot], ""]
     return "\n".join(out) + "\n"
 
 
@@ -182,6 +187,50 @@ def write_entry(path: str, day: str, text: str) -> None:
     rest = re.sub(rf"^## {re.escape(day)}\n.*?(?=^## |\Z)", "", rest, flags=re.S | re.M)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(head.rstrip("\n") + "\n\n" + text + ("\n" + rest if rest else ""))
+
+
+def _ledger_review(name: str, hist: list[dict]) -> list[str]:
+    """Plain-words check of one spot ledger from its own run history (equity, holdings, weights per run)."""
+    h = [x for x in hist if isinstance(x.get("equity"), (int, float)) and x.get("ts")]
+    if not h:
+        return [f"{name}: no runs recorded yet."]
+    now = pd.Timestamp(h[-1]["ts"])
+    def ago(days):
+        old = [x for x in h if pd.Timestamp(x["ts"]) <= now - pd.Timedelta(days=days)]
+        return old[-1]["equity"] if old else None
+    eq, peak = h[-1]["equity"], max(x["equity"] for x in h)
+    held = h[-1].get("holdings") or {a: w for a, w in (h[-1].get("weights") or {}).items() if w > 0.01}
+    line = f"{name}: EUR {eq:,.2f}"
+    for d in (7, 30):
+        e0 = ago(d)
+        if e0:
+            line += f", {d}d {eq / e0 - 1:+.1%}"
+    line += f", {eq / peak - 1:+.1%} from its peak. Holding: {', '.join(sorted(held)) if held else 'cash (EUR)'}."
+    out = [line]
+    e7 = ago(7)
+    if e7 and eq / e7 - 1 <= -0.05:
+        out.append(f"{name} fell short: down {eq / e7 - 1:.1%} in 7 days while holding {', '.join(sorted(held)) or 'cash'}. "
+                   "Check the stops fired where planned and the trend filter was right.")
+    elif e7 and eq / e7 - 1 >= 0.03:
+        out.append(f"{name} did well: up {eq / e7 - 1:.1%} in 7 days, holding the trend.")
+    month = [x for x in h if pd.Timestamp(x["ts"]) >= now - pd.Timedelta(days=30)]
+    if len(month) >= 20 and all(not (x.get("holdings") or {}) and not any(
+            w > 0.01 for w in (x.get("weights") or {}).values()) for x in month):
+        out.append(f"{name} has been in cash for 30 days: right while BTC and gold trend down. It buys again when a "
+                   "trend turns up; nothing to fix unless a coin rose for weeks without it.")
+    return out
+
+
+def spot_review(cfg) -> list[str]:
+    """What the two spot engines did, from their state files (no exchange calls)."""
+    out = []
+    for name, f in (("Momentum", cfg.state_file), ("Harvest (BTC + gold)", cfg.harvest_state_file)):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                out += _ledger_review(name, json.load(fh).get("history", []))
+        except (OSError, ValueError):
+            out.append(f"{name}: no state file ({f}) on this machine.")
+    return out
 
 
 def run_journal(broker, cfg, closed: list[dict], idle_eur: float = 0.0, total_eur: float = 0.0, today=None) -> dict:
@@ -208,9 +257,11 @@ def run_journal(broker, cfg, closed: list[dict], idle_eur: float = 0.0, total_eu
     notes = [f"{r['coin']}: not measured ({r.get('why')})" for r in rows if not r.get("usable")]
     if s_recent.get("trades") and not s_today.get("trades"):
         notes.append("No trade closed today; questions 1-3 judge the last 30 trades.")
-    text = render(day, s_today, s_recent, answers, notes)
+    spot = spot_review(cfg)
+    text = render(day, s_today, s_recent, answers, notes, spot)
     write_entry(cfg.journal_file, day, text)
-    return {"day": day, "today": s_today, "last_30": s_recent, "answers": answers, "file": cfg.journal_file}
+    return {"day": day, "today": s_today, "last_30": s_recent, "answers": answers, "spot": spot,
+            "file": cfg.journal_file}
 
 
 def backtest_journal(broker, cfg, days: int = 365) -> dict:
