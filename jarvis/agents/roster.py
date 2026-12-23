@@ -1,7 +1,7 @@
 """Every agent's own record: what it is for, what it actually did, how it is doing and what it needs next.
 
   !agents            every agent in one line each, grouped by duty (state, work done this week, what's next)
-  !agent <name>      one agent's record in full (for example: !agent leadfinder)
+  !agent <name>      one agent's record in full (for example: !agent execution)
   !agents jobs       the older view: each scheduled job and when it last ran
 
 The record is built from facts DONNA already keeps (the audit log and the scheduler), plus a written "next"
@@ -41,43 +41,20 @@ ROSTER: dict[str, dict[str, Any]] = {
                  "next": "Working. Keep."},
     "alerts": {"does": "Decides what deserves a ping (critical / important / held) and repeats criticals until !ack.",
                "jobs": ["alert_repeat"], "next": "Working. Fewer false criticals since the copy-only email fix."},
-    # ---- Keep the firm compliant
-    "compliance": {"does": "Runs the AML/KYC, market-risk and execution rules on back-office reports, case "
-                           "register, KRIs, regulatory calendar.",
-                   "jobs": ["compliance_report"],
-                   "next": "Needs firm-wide reports (cTrader for Brokers / back office) emailed daily to you.",
-                   "needs": "back office to email daily reports"},
-    "screening": {"does": "Screens names against the UN / EU / UK / US sanctions lists (refreshed daily) and PEPs.",
-                  "jobs": ["sanctions_lists"], "next": "Working. Use !screen <name>."},
-    "complaints": {"does": "Complaints register, picked up from email automatically.", "jobs": [],
-                   "next": "Working. Use !complaints."},
-    "str_pack": {"does": "Builds an evidence pack for a suspicious transaction report.", "jobs": [],
-                 "next": "On demand: !str."},
-    "ib": {"does": "IB commission checks.", "jobs": [], "next": "Needs Syntellicore exports (switched off).",
-           "needs": "Syntellicore access"},
-    "pack": {"does": "Weekly management pack PDF on Mondays (and the monthly MLRO / PAD pack).",
-             "jobs": ["weekly_pack"], "next": "Working. Keep."},
-    "backoffice": {"does": "Reads reports from your email and uploads (cTrader EOD book, statements).",
-                   "jobs": ["backoffice_ingest", "report_mail"],
-                   "next": "Paste bridge v6+ (done if you are on v7/v8) so the daily cTrader EOD zip is read.",
-                   "needs": ""},
     # ---- Watch the desk and the markets
-    "dealing": {"does": "Dealing desk: LP slippage root cause, trader toxicity, A/B book, desk report.",
-                "jobs": ["lp_slippage", "desk_report"],
-                "next": "Now on your own data: your stop fills (slippage) and a market + account desk report. Firm-wide LP "
-                        "and book view switch on by themselves with back-office / LP data.",
-                "needs": "broker data feed (back office / LP)"},
-    "execution": {"does": "Fill quality, slippage and failed orders.", "jobs": ["execution"],
-                  "next": "Now on your own fills (stop-outs, stop slippage); requested-vs-filled needs the firm report.", "needs": "broker data feed (back office / LP)"},
+    "execution": {"does": "Fill quality on the fund's own cTrader fills: stop-outs, and a stop that filled past its "
+                          "level (an execution alert, once each).", "jobs": ["execution"], "next": "Working."},
+    "uploads": {"does": "Reads files you send DONNA: a cTrader statement or a cBot log (PDF, HTML, CSV, zip).",
+                "jobs": [], "next": "On demand: send the file in Discord."},
     "market": {"does": "Market regime, volatility and macro context for the morning brief; sends the analyst "
                        "desk's weekday scan (desks/analyst).",
                "jobs": ["morning_brief", "analyst_desk"], "next": "Working."},
     "briefing": {"does": "Morning dispatch (06:00 UTC) and daily wrap: prices, big moves, headlines, odds.",
                  "jobs": ["morning_dispatch", "daily_wrap"],
                  "next": "CNBC headline feed now blocked; switched to other free feeds (see change log)."},
-    "watch": {"does": "Daytime heads-ups: big moves, deadlines, unassigned leads, stopped bots, missing stops.",
+    "watch": {"does": "Daytime heads-ups: big moves, stopped bots, missing stops, the daily-loss limit.",
               "jobs": ["watch"], "next": "Working. Keep."},
-    # ---- Protect your own trading
+    # ---- Protect the fund's trading
     "personal": {"does": "Reads your cTrader account (read-only): positions, journal, cBot health.",
                  "jobs": ["ctrader_positions"], "next": "Working."},
     "fund": {"does": "Runs the krakenbot paper bot daily and sends the monthly fund review to Telegram "
@@ -93,37 +70,11 @@ ROSTER: dict[str, dict[str, Any]] = {
     "edge": {"does": "Where your trades make and lose money, behaviour after losses, what-if rules.", "jobs": [],
              "next": "On demand: !edge."},
     "review": {"does": "Self-review record of your trading month.", "jobs": [], "next": "Part of the PAD pack."},
-    # ---- Grow the business
-    "leadfinder": {"does": "Finds IBs and traders (Telegram public groups, YouTube, web search), scores them, "
-                           "drafts first messages for your OK.",
-                   "jobs": [],
-                   "next": "Web search needs the Brave key (`vertex1-connect leads`). See where leads are: !leads, "
-                           "or the Leads tab on the charts page.",
-                   "needs": "Brave Search key (free $5/month credit, needs a card)"},
-    "radar": {"does": "Weekly YouTube / partner radar that feeds the lead finder.", "jobs": ["partner_radar"],
-              "next": "Needs a free YouTube key (`vertex1-connect radar`).", "needs": "YouTube key (free)"},
-    "growth": {"does": "Lead processing speed, sources, conversion; compliant marketing post drafts.",
-               "jobs": ["marketing_drafts"], "next": "Post drafts need Claude credit.", "needs": "Claude credit"},
-    "copilot": {"does": "Weekly growth review and one growth experiment a week.", "jobs": ["growth_review"],
-                "next": "Works on rules; richer with Claude credit."},
-    "contentcal": {"does": "The weekly content calendar: five educational channel posts planned each Monday, each "
-                           "waiting for your 'Post it' on its day; unanswered ones expire.",
-                   "jobs": ["content"], "next": "Working. !content; the channel needs vertex1-connect channel."},
-    "campaigns": {"does": "Country campaign plans and compliant post drafts.", "jobs": [],
-                  "next": "On demand: !campaign <country>."},
-    "attribution": {"does": "Which source brings funded clients.", "jobs": [],
-                    "next": "Needs CRM data (Syntellicore off).", "needs": "Syntellicore access"},
-    "clients": {"does": "Clients at risk of leaving and retention actions.", "jobs": ["retention"],
-                "next": "Now on your own data: inbox contacts and lead-finder partners who went quiet (!owndata).",
-                "needs": "Syntellicore access"},
-    "pipeline": {"does": "Deal pipeline health and stale deals.", "jobs": ["pipeline"],
-                 "next": "Now runs on the lead-finder pipeline and your Decide taps (!owndata); CRM deals with Syntellicore.",
-                 "needs": "Syntellicore access"},
     # ---- Build the institution with you
-    "house": {"does": "The firm's operating system: house rules she proposes and checks, habits, the growth & "
+    "house": {"does": "The fund's operating system: house rules she proposes and checks, habits, the growth & "
                       "investment plan, the decision log, the systems register and the institution score.",
               "jobs": ["house"], "next": "Working. Proposals on the Decide list; reviews Friday, monthly, quarterly (!house)."},
-    "sitroom": {"does": "The situation room: seven fronts every 30 minutes, standing orders per team lead, what the "
+    "sitroom": {"does": "The situation room: five fronts every 30 minutes, standing orders per team lead, what the "
                         "crew did, and an escalation when anything gets worse.",
                 "jobs": ["sitroom"], "next": "Working. !sitrep, console Situation room panel."},
     "ceo": {"does": "The CEO desk: one goal a week per team lead from its worst KPI (scored on Monday), the one "
@@ -132,7 +83,7 @@ ROSTER: dict[str, dict[str, Any]] = {
     # ---- Keep herself honest and running
     "hq": {"does": "Coordinates all agents, uptime heartbeat, tamper-evident audit log, nightly backup.",
            "jobs": ["heartbeat"], "next": "Working."},
-    "decide": {"does": "One Decide list (complaints, emails, overdue tasks, leads) with Yes / No / Later, and learns "
+    "decide": {"does": "One Decide list (emails, overdue tasks, approvals, house rules) with Yes / No / Later, and learns "
                        "your habits into rules you approve.",
                "jobs": [], "next": "Working. Console Decide panel, morning message and !decide."},
     "selfcare": {"does": "Checks DONNA's own work every night: tidies tasks against the inbox, moves too-chatty "

@@ -13,13 +13,13 @@ She has six duties. Each one is carried out by agents she coordinates, and each 
 | Duty | What she does | Commands | How you can tell |
 |---|---|---|---|
 | **Be your PA** | Knows where everything is and coordinates it: sorts every email (read or not), keeps your task list true and your diary, books meetings for your Approve, reminds you before meetings, opens and closes each day with one message, and analyses your week every Friday. | !desk !today !tasks !task !add !done !draft !waiting !diary !meet !workflow !analysis !weekly !alerts !policy !feeds | !desk: the eight PA outcomes are green (every email sorted within 30 minutes, no reply owed over 2 working days, overdue tasks 3 or fewer, focus time booked, nothing waiting for your OK over a day). |
-| **Run the analyst desk** | Each weekday morning sends the analyst desk's scan: which futures, metals, energy, grains, indices, currencies and crypto markets are coiled or breaking out, with the breakout levels, a 2-ATR stop and how to trade each one at the fund's size. Writes the morning dispatch and the daily wrap, and watches big moves. | !mi; on the server: python -m desks analyst scan|check, python -m desks stocks scan, python -m desks patterns price | The scan arrives each weekday by 08:00 Mauritius time (04:00 UTC); a failed download is reported, never sent as an empty list. |
+| **Run the analyst desk** | Each weekday morning sends the analyst desk's scan: which futures, metals, energy, grains, indices, currencies and crypto markets are coiled or breaking out, with the breakout levels, a 2-ATR stop and how to trade each one at the fund's size. Writes the morning dispatch and the daily wrap, and watches big moves. | on the server: python -m desks analyst scan|check, python -m desks stocks scan, python -m desks patterns price | The scan arrives each weekday by 08:00 Mauritius time (04:00 UTC); a failed download is reported, never sent as an empty list. |
 | **Keep the trading desk within the rules** | Reads the fund's cTrader accounts (read-only), watches open risk, stops, loss limits and bot failures, runs krakenbot's daily paper run, sends the Sunday news line and the monthly fund review against each bot's pass marks, and checks SH's own trades against the PAD policy. | !risk !journal !pad !edge !discipline | A position without a stop or a hit daily-loss limit is flagged within 15 minutes. |
 | **Think with you** | Talks ideas through with you, sorts a messy head into a plan, stress-tests ideas against the real numbers, remembers your goals and rules, and runs the weekly review. | chat in #donna, !dump !think !idea !ideas !remember !memory !week | Every decision you make in chat becomes a task; every idea lands on the board. |
-| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead one goal a week from its worst KPI, and every morning one page: what came in, what went out (only what you approved) and what needs your yes. | !page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | !sitrep always answers where we are and what we're up to; a front that gets worse reaches you within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises. |
+| **Build the institution with you** | Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, keeps the decision log and the register of every system with its owner and KPI, scores the eight pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first lieutenant she keeps a situation room on five fronts every 30 minutes, holds each team lead to its standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead one goal a week from its worst KPI, and every morning one page: what came in, what went out (only what you approved) and what needs your yes. | !page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review | !sitrep always answers where we are and what we're up to; a front that gets worse reaches you within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises. |
 | **Keep herself honest and running** | Keeps a tamper-evident log of everything she does, checks in every 10 minutes so you are emailed if she goes offline, backs herself up nightly, and tells you plainly what is waiting on you. | !status !audit !agents !hq !selfcare | !status is green, or names exactly what is waiting on you. |
 
-**Archived:** this repository once also carried brokerage work for a client book (client compliance, IB and lead growth, a broker's dealing desk). The fund doesn't need it, so those duties (`hq.ARCHIVED_DUTIES`) are off DONNA's schedule. Their agents stay in the code until they are moved to `archive/`; `DONNA_BROKERAGE=1` turns them back on and `!run <job>` still runs one by hand. The plan: docs/FUND_BLUEPRINT.md.
+**Archived:** this repository once also carried brokerage work for a client book (client compliance, complaints, sanctions screening, IB and lead growth, a broker's dealing desk). The fund doesn't need it, so those agents, their tests and their manual sections now live in `archive/brokerage/` (see its README). Nothing was deleted. The plan: docs/FUND_BLUEPRINT.md.
 
 **What she never does:**
 - Never places, changes or closes a trade, and never moves money.
@@ -39,7 +39,7 @@ The mandate lives in `jarvis/agents/hq.py`. A test fails if a new agent job isn'
 
 ## The situation room: DONNA as first lieutenant
 
-The House always knows where we are and what we're up to. Every 30 minutes (job `sitroom`) DONNA looks at seven
+The House always knows where we are and what we're up to. Every 30 minutes (job `sitroom`) DONNA looks at five
 fronts. Each front has the team lead who answers for it, and one of four states: 🟢 in order, 🟠 slipping, 🔴 act now, or
 ⚫ no eyes on it yet (that feed isn't connected).
 
@@ -48,8 +48,6 @@ fronts. Each front has the team lead who answers for it, and one of four states:
 | Money & risk | equity, today's P&L, open risk at stops, any position without a stop, the daily-loss limit | Trading coach |
 | Discipline | house rules broken or slipping today | First lieutenant |
 | Work | overdue tasks, replies owed, decisions waiting on you | PA lead |
-| Compliance | late complaints, overdue cases, regulatory deadlines in the next 2 days | Compliance lead |
-| Growth | today's leads, channel posts waiting for your OK, the lead pipeline | Growth lead |
 | Systems | DONNA's jobs failing or waiting on setup | Systems lead |
 | The House | institution score, goals behind, proposals waiting | First lieutenant |
 
@@ -63,13 +61,13 @@ next sitrep.
 
 `!sitrep` (or `!eyes`) shows the whole picture: the fronts, the orders, what each team did in the last 24 hours and the
 changes. `!sitrep orders` lists the standing orders and `!sitrep log` lists every change in 24 hours. The console's
-*Situation room* panel keeps the seven fronts on screen, and the morning message opens with them in one line. Saying
+*Situation room* panel keeps the five fronts on screen, and the morning message opens with them in one line. Saying
 "where are we" or "what are we up to" to the console works too. It is read-only: it watches and escalates, and never acts on
-trading, clients, money or email.
+trading, money or email.
 
-## The House: DONNA builds the firm's order with you
+## The House: DONNA builds the fund's order with you
 
-DONNA doesn't only follow rules any more. She helps you write them, keeps them and reviews them with you, so Vertex 1
+DONNA doesn't only follow rules any more. She helps you write them, keeps them and reviews them with you, so the fund
 runs as an institution and not only on your memory. It works as one loop:
 **she proposes → you say yes → she checks it every day → the Friday review → her next proposal.**
 
@@ -77,9 +75,9 @@ runs as an institution and not only on your memory. It works as one loop:
 |---|---|---|
 | Rulebook | House rules (SOPs) by pillar, each with an owner, a version and a check. A KPI check runs daily; for the others, you confirm in the review. DONNA proposes one rule at a time on the Decide list. She picks the rule your data says you need most (a KPI that is red right now), or one for your weakest pillar. A rule is only in force after your **Adopt it**. A rule you type yourself is in force at once. | `!rules` `!rule N` `!rule add <text>` `!rule N edit <text>` `!rule N retire` `!rule N kept/broken` |
 | Habits | Daily or weekly habits with streaks. DONNA ticks the ones she can see herself: a clean trading day, the Decide list answered, a task you closed, an idea captured. You tick the rest from the console's ✓ or with `!habit done N`. | `!habits` `!habit add <name> [daily/weekly] [N]` `!habit done N [yesterday]` `!habit N drop` |
-| The plan | Growth & investment goals in five areas: the firm, clients, money (investing), your trading and you. Each has a target, a date and a measure (a KPI, or a number you update), and DONNA tracks whether it is on track or behind by pace. | `!goals` `!goal add money Build a cash reserve target 20000 by end of year` `!goal N at <n>` `!goal N done/drop` |
+| The plan | Growth & investment goals in five areas: the fund, investors & partners, money (investing), your trading and you. Each has a target, a date and a measure (a KPI, or a number you update), and DONNA tracks whether it is on track or behind by pace. | `!goals` `!goal add money Build a cash reserve target 20000 by end of year` `!goal N at <n>` `!goal N done/drop` |
 | Decision log | Each big decision with its reason and a date to check it (90 days by default). On that date it comes back on the Decide list as "Did it work?". Rules adopted, changed or retired are logged by themselves. | `!decided <what> because <why> [review 30d]` `!decided` `!decided N worked/failed/mixed` |
-| Systems register | Every system DONNA runs (live state from her mandate) and every firm system that exists or should exist: onboarding, the IB programme, complaints, treasury, own investing, people, continuity and the board. Each has a pillar, an owner, a KPI and a status. | `!systems` `!system add <name> [pillar p]` `!system <key> owner/kpi/status <value>` |
+| Systems register | Every system DONNA runs (live state from her mandate) and every fund system that exists or should exist: the four desks, the bot pipeline, the fund licence, treasury, own investing, people, continuity and the board. Each has a pillar, an owner, a KPI and a status. | `!systems` `!system add <name> [pillar p]` `!system <key> owner/kpi/status <value>` |
 
 **Institution score.** DONNA scores eight pillars from 0 to 4: governance, compliance, risk, operations, growth, capital,
 people and technology. **Exists** means a running system, **Owned** means every one of those systems has an owner and a KPI,
@@ -95,14 +93,13 @@ decisions and add goals you state.
 
 ## KPIs: how DONNA scores every agent and your trading
 
-Every agent and every trader has KPIs with a target, scored GREEN, AMBER, RED or NO DATA (the source isn't connected yet, so it is never shown as green). Each KPI is either **grow** (the business gets bigger) or **protect** (it stays safe while it grows). The full list with the starter targets is in the doc "DONNA KPI Scorecard: agents, leads and traders".
+Every agent and the fund's trading have KPIs with a target, scored GREEN, AMBER, RED or NO DATA (the source isn't connected yet, so it is never shown as green). Each KPI is either **grow** or **protect** (it stays safe while it grows).
 
-- `!kpi` the whole scorecard. `!kpi leads`, `!kpi marketing`, `!kpi growth`, `!kpi compliance`, `!kpi admin`, `!kpi desk`, `!kpi self`, `!kpi trading`, `!kpi book` one department.
-- `!kpi targets` every target. `!kpi set leads_qualified_week 20 10` changes one (target 20, amber at 10). `!kpi reset leads_qualified_week` puts it back.
-- `!kpi lead 12` runs the lead quality bar on one lead. A lead only counts if it is in a cleared country, has no red flags, has a public link (never a personal LinkedIn profile), was active recently (60 days for IBs, 14 for traders), is about trading, has 1,000+ followers when shown (IBs) and scores 60+ (IBs) or 50+ (traders). `!leads` tags each lead QUALIFIED or says why it doesn't count, and `!leads stats` shows the qualified count per source and the lead KPIs against target.
-- `!hq` shows the KPI counts and the worst reds. The Monday management pack has a KPI section.
-- **Growth brake:** if red-flag leads were contacted, a sanctions match is open, a complaint or regulatory deadline is late, a lead was messaged without your confirm, or the audit trail breaks, `!kpi` and `!hq` say "growth brake" and name what to fix first.
-- Trader KPIs only read the cTrader feed and back-office exports. DONNA never places, changes or closes a trade.
+- `!kpi` the whole scorecard. `!kpi admin`, `!kpi desk`, `!kpi self`, `!kpi trading` one department.
+- `!kpi targets` every target. `!kpi set tr_max_loss 1 2` changes one (target 1%, amber at 2%). `!kpi reset tr_max_loss` puts it back.
+- `!hq` shows the KPI counts and the worst reds. The CEO desk sets each team lead one goal a week from its worst KPI.
+- **Fix first:** if the audit trail breaks or an open position has no hard stop, `!kpi` and `!hq` say "fix first" and name it.
+- Trader KPIs only read the cTrader feed and your own statements. DONNA never places, changes or closes a trade.
 
 ## What she does for you
 
@@ -117,7 +114,7 @@ Every agent and every trader has KPIs with a target, scored GREEN, AMBER, RED or
 | Not miss things | A reminder 15 minutes before each meeting, and one midday nudge if high-priority work due today is still open. Each is sent once, even after a restart. | Automatic |
 | Close the day | Evening shutdown: what got done, what's still open, ideas captured today, tomorrow's top 3. | Evening, automatic, or `!shutdown` |
 | Step back weekly | Wins, what slipped, one trading habit to keep and one to stop (from the journal), and next week's three outcomes. | `!week` |
-| Daily market and business analysis | Already built: morning dispatch, daily wrap, desk report, back office. Important alerts now reach Discord instead of only the log. | Automatic |
+| Daily market analysis | Morning dispatch, daily wrap and the analyst desk's scan. Important alerts reach Discord instead of only the log. | Automatic |
 
 ## Phase 1 (this PR): her mind
 
@@ -137,7 +134,7 @@ Ranked by how much each step moves DONNA toward "runs my day, thinks with me, gr
 |---|---|---|---|
 | 1 | **Connect your calendar and email** | Already built (read-only email triage into tasks, Google Calendar in the my-day brief and the meeting reminders). Switching it on is what makes her run your day rather than only your task list. | About 10 minutes with `vertex1-connect`: a Google app password and your calendar's private iCal link. No cost. |
 | 2 | ✅ **One morning and one evening message, with live position risk** (step 2 PR) | Up to five reports a day is noise. One morning message and one evening message, ranked by what needs you. The morning one includes your open trades, risk at stop and distance to the daily-loss limit. | Nothing. |
-| 3 | ✅ **Growth co-pilot** | Uses the growth and compliance agents from PR #2 (now merged). A weekly growth review covering leads, funnel, IB performance and retention, plus one experiment to run next, and DONNA tracks whether it worked. | Nothing beyond the Syntellicore exports you already upload. |
+| 3 | ✅ **Growth co-pilot** (archived with the brokerage work) | Uses the growth and compliance agents from PR #2 (now merged). A weekly growth review covering leads, funnel, IB performance and retention, plus one experiment to run next, and DONNA tracks whether it worked. | Nothing beyond the Syntellicore exports you already upload. |
 | 4 | ✅ **Proactive nudges, round 2** | Meeting reminders and the midday check are done. Next is to speak up when it matters: a watchlist move beyond its normal range, a compliance case or obligation about to go overdue, a hot lead left untouched, a bot that stopped. | Nothing. |
 | 5 | **Trading guardrails and the personal-account-dealing check** | Weekly and monthly drawdown limits, a daily trade cap, a cool-off after a loss streak, and a news blackout. Before any trade plan she checks your restricted list and holding period, and logs the pre-clearance. | Your firm's PAD policy: restricted list, holding period, pre-clearance rule. |
 | 6 | ✅ **Security and audit hardening** | You'd expect this as a compliance officer. Client names and numbers are masked in tool results before they reach Claude. The audit log becomes tamper-evident (each entry chained to the last), and `!audit` shows what DONNA did today. | Nothing. |
@@ -149,10 +146,10 @@ Ranked by how much each step moves DONNA toward "runs my day, thinks with me, gr
 With `DONNA_DIGEST=1` (the default) your private channel gets two scheduled messages a day instead of five or six:
 
 - **Morning** (at `JARVIS_MYDAY_UTC_HOUR`):
-  - **Needs you:** a ranked list of overdue or due-today high-priority tasks, urgent emails, red compliance KRIs, overdue cases and due regulatory obligations, positions without a stop, the daily-loss limit if hit, and stopped bots.
+  - **Needs you:** a ranked list of overdue or due-today high-priority tasks, urgent emails, positions without a stop, the daily-loss limit if hit, and stopped bots.
   - Your focus, today's calendar, position risk, and the three biggest market moves.
 - **Evening** (at `JARVIS_SHUTDOWN_UTC_HOUR`): the shutdown, your trading day, position risk, and markets at the close.
-- **Replaced:** the separate my-day brief, compliance report, marketing drafts, shutdown and the paid AI morning brief. Each is still one command away (`!today`, `!compliance`, `!drafts`, `!shutdown`, or just ask), and `!morning`, `!evening` and `!risk` show the digests on demand.
+- **Replaced:** the separate my-day brief, shutdown and the paid AI morning brief. Each is still one command away (`!today`, `!shutdown`, or just ask), and `!morning`, `!evening` and `!risk` show the digests on demand.
 - **Unchanged:** urgent emails, meeting reminders, the midday check and alerts still arrive straight away. The team's morning dispatch and daily wrap still go to the team channel.
 
 **Position risk** needs a live feed of your open positions. DONNA accepts them at `POST /api/positions`, with equity, start-of-day equity, and for each position the symbol, side, units, entry, stop and current price. From that she works out:
@@ -163,27 +160,10 @@ With `DONNA_DIGEST=1` (the default) your private channel gets two scheduled mess
 
 Until a feed is connected, the section says NO DATA.
 
-## Step 3: growth co-pilot
-
-Every Monday (`DONNA_GROWTH_WEEKDAY`, at `JARVIS_GROWTH_UTC_HOUR`) and whenever you type `!growth`, DONNA writes a growth review from the Syntellicore exports you already upload: a headline, up to three wins and three worries, each tied to a number, and **one experiment** for next week.
-
-An experiment is a concrete action (for example "round-robin new leads to sales every hour"), with a target on a number DONNA measures herself from the next exports:
-- new leads in the last 7 days
-- conversion (leads that funded, %)
-- stale leads (untouched for 3+ days)
-- leads with no owner
-- funded accounts
-
-`!exp start 3` records today's value as the baseline. When the end date passes, the next review marks the experiment **won** or **lost** against its target. `!exp` lists them all, and `!exp stop 3` drops one. Proposals stay within what a regulated broker may do: no bonuses or trading incentives, no pressure selling, no profit claims.
-
-Only counts and source or IB names are sent to Claude, never client names, account numbers or customer ids. With no leads export uploaded, the review says NO DATA and doesn't call Claude.
-
 ## Step 4: daytime heads-ups
 
 Every 15 minutes DONNA checks for things that shouldn't wait for the evening message, and tells you **once** in your private channel:
 - **Market:** a watchlist instrument whose range today is 1.5 times its normal day or more (`DONNA_MOVE_ATR`).
-- **Compliance:** a regulatory obligation due within 2 days (`DONNA_OBLIGATION_WARN_DAYS`), or a case due today or tomorrow, before it becomes overdue.
-- **Leads:** new leads still without an owner 2 hours after DONNA first saw the export (`DONNA_LEAD_HOT_HOURS`).
 - **Bots:** a cBot that crashed or went quiet.
 - **Positions:** a live position without a stop, or the daily-loss limit hit.
 
@@ -231,7 +211,7 @@ The link and key stay the same, so no setup questions are asked again.
 4. If Google asks for permission again (new abilities need it), click **Allow**.
 
 Version 2 adds two things:
-- **Reports from email:** cTrader and Syntellicore reports that arrive as attachments are loaded automatically.
+- **Statements from email:** a cTrader statement that arrives as an attachment can be uploaded to DONNA in Discord.
 - **Draft replies:** `!draft 12` writes a reply to task 12's email and saves it in your Gmail **Drafts**. It is never sent; you review it and press send yourself.
 
 Version 4 also reads **all new inbox mail, not just unread**, so mail you opened on your phone first still counts. Mail you've opened or answered is counted for `!workflow` but isn't chased. Version 4 adds **your diary** too: `!diary add <title> | YYYY-MM-DD HH:MM | 45m` and `!diary block 12` put events in your own Google Calendar. They are created with no guests, so nobody is invited, and DONNA never changes or deletes an event that is already there. After pasting version 4, choose **setup** in the function list and click **Run** once, then **Allow**: Google needs your OK for DONNA to add calendar events. `!diary` (reading) and `!workflow` work without this update.
@@ -244,14 +224,6 @@ Version 5 (optional) adds two read-only things. It lists **sent emails nobody ha
 - Promos, newsletters and cold sales pitches are left out. The list says how many were left out, and `!waiting all` shows everything. A conversation that repeats (Re:, Re:, Re:) shows once with a count, such as `x3`. To stop a sender showing up at all, use `!waiting mute example.com`, and undo it with `!waiting unmute example.com`.
 - The second half of `!waiting` lists emails you sent that nobody has answered after 3 working days. This part needs bridge version 5. You can change the number of days with `JARVIS_CHASE_DAYS`.
 - The meeting reminder 15 minutes before a meeting now adds who it's with (bridge version 5), your last 3 emails that match the people or the meeting title, and open tasks that mention them. All of this works without Claude credit.
-
-## Reports by email (no more uploading)
-
-Schedule the cTrader and Syntellicore reports to be emailed to simba@vertex1brokers.com. Every 30 minutes DONNA looks for new spreadsheet attachments (.csv, .xlsx, .xls) from the last 3 days.
-- Files she recognises by their columns (end-of-day, account activity, price streams, KPIs, documents, leads, statements) are loaded. The compliance checks then run straight away, and you get a "Picked up from your email" message.
-- Every other spreadsheet is deleted from the server at once, so a client's file never stays there.
-- To accept reports only from certain senders, run `vertex1-connect email` and answer the "report senders" question (for example `ctrader.com,syntellicore.com`).
-- `!feeds` (or ask the console "how fresh is my data?") lists every report and connection with a green, red or white dot. It says how old each one is, what goes stale without it, and the three steps to put it on autopilot. The weekly page shows the same in one line.
 
 ## Your PA: what "done" means
 
@@ -331,10 +303,6 @@ The same DONNA in your pocket: commands, ✓ buttons, Approve/Reject buttons, th
 If the bot doesn't answer: run `vertex1-connect phone` again and press Enter at the token question to keep the saved token. Then message the bot while it says "I'll wait 10 minutes". The bot only answers once the server shows `PHONE     OK - paired` and then `PHONE     active`. If pairing fails, the last line says why, for example the wrong bot or another program reading its messages.
 Then type the same commands with `/` or `!`: `/tasks` (with ✓ buttons), `/today`, `/waiting`, `/task 4`, `/policy gifts`, `/weekly`. You can also just ask "what's on today?".
 
-## cTrader's daily EOD report by email
-
-cTrader already emails you the "Accounts EOD report" every evening, from trade@alerts.ctrader.com, with `EOD_Report_USD.html.zip` attached. DONNA reads it by herself: balance, equity, margin and floating P&L per account (account numbers only, no names). It feeds the client-risk and margin KRIs, the KPIs and `!feeds`. It needs the Google bridge version 6 or newer. Paste the new `deploy/google-bridge.gs` at script.google.com, save, then Deploy > Manage deployments > pencil > Version: New version > Deploy. The link and key stay the same. cTrader's sender is always accepted, even when you have set your own report senders. You can also drop the zip into Discord as an upload.
-
 ## Ask your policies
 
 Attach your policy PDFs, Word files or text files in Discord to a message that says `!policy add`. Then ask: `!policy what does our AML policy say about PEPs?`, or ask the console out loud. You get the three passages that answer it, each with the document and page. These are the words themselves, not a summary, and the search runs on the server with no Claude credit. `!policy list` shows what she has read; `!policy remove <name>` forgets one. A scanned PDF has no text to search, so export it as a text PDF or Word file.
@@ -366,9 +334,9 @@ The PC gets its own key for this. On the server the key is locked down: it can o
 A window opens with:
 - her animated orb;
 - your calendar, inbox highlights, tasks and risk panels, refreshed every minute;
-- **Your agents**: the seven duties from her mandate, each with a light (green running, amber waiting on setup, red needs a fix). Click a duty for the `!hq` view, or **details** for every agent. Ask "what can you do?" for her mandate.
+- **Your agents**: the six duties from her mandate, each with a light (green running, amber waiting on setup, red needs a fix). Click a duty for the `!hq` view, or **details** for every agent. Ask "what can you do?" for her mandate.
 - **Her wake-up briefing** when the console opens: a systems check (email and calendar, Claude, cTrader), your meetings and the next one, urgent email and replies owed, tasks due and overdue, any trading flag, how many duties are fully running, and the first thing to do. She reads it out. Browsers only allow speech after a click, so if she stays quiet, click anywhere and she'll say it. Ask "brief me" or type `!wake` any time. If the server was off for more than 30 minutes, she posts the same briefing to your personal channel when she's back.
-- **◎ Agent map** (top right, or click a duty under Your agents): DONNA in the middle with her seven duties around her. Each duty's agents are its small moons, and colour shows its state. A number badge counts jobs that need attention, and a red duty pulses. Click a duty for what it promises, how you can tell, each agent job, when it last ran and what's wrong.
+- **◎ Agent map** (top right, or click a duty under Your agents): DONNA in the middle with her six duties around her. Each duty's agents are its small moons, and colour shows its state. A number badge counts jobs that need attention, and a red duty pulses. Click a duty for what it promises, how you can tell, each agent job, when it last ran and what's wrong.
 
 How to use it:
 - **Hold the button or the space bar** to talk, and let go when you are done. She answers on screen and out loud.
@@ -387,144 +355,6 @@ Privacy and limits:
 - The console is not on the internet. It travels inside a private SSH link to your server, which only your PC can open.
 - Speech recognition in Edge and Chrome sends your voice to Microsoft or Google to turn into text. If that is not acceptable for a conversation, type instead.
 - She needs Claude API credit to talk. Commands like `!tasks` work without it.
-
-## Complaints register
-
-Every client complaint gets a number, deadlines and an evidence trail: received, acknowledged, decided and why, and the root cause. That is what an ombud or regulator asks for.
-
-**Getting complaints in:**
-- Log one yourself with `!complaint add CU142 | withdrawal | what the client says`. Use the account or customer number only, never the name; leave it blank if you don't know it.
-- Emails that read like complaints ("complaint", "ombud", "refund", "still not received", "legal action"…) are logged automatically as **new – from email**. Confirm with `!complaint 3 ack`, or `!complaint 3 notcomplaint <why>`; the reason is kept.
-
-**Working a complaint:**
-- `!complaint 3 ack <note>`, then `!complaint 3 investigate <note>`.
-- `!complaint 3 resolve upheld | <root cause> | <what was done> | <redress>`. Use `partly` or `rejected` instead of `upheld` as needed. An outcome and a root cause are required.
-- `!complaint 3 close`. Use `!complaint 3 escalate <note>` if the client goes to the ombud.
-
-**Deadlines:** acknowledge within 2 days and give the final answer within 42 days (six weeks). Change them to match your complaints policy with `JARVIS_COMPLAINT_ACK_DAYS` and `JARVIS_COMPLAINT_RESOLVE_DAYS`.
-- Overdue items go to the top of the morning list and appear as risk indicators.
-- You get a reminder on the day an acknowledgement is due, and in the last week before an answer is due.
-
-**Management information:** `!complaint mi 90` shows volumes by category, the upheld rate, average days to answer, top root causes and redress paid. The daily compliance report has a complaints section.
-
-## STR evidence pack (suspicious transaction reports)
-
-`!str 12` turns compliance case 12 into everything you need to decide on, and file, a suspicious transaction report. In Discord it comes as text plus a PDF for the file; in the Console, open `localhost:8765/console/str/12.pdf`. It contains:
-- the case and why it may be suspicious, in plain words;
-- the account's deposits, withdrawals, deals and volume from the reports on file, and its balances;
-- KYC documents on file, plus other cases and complaints on the same account;
-- the **reporting deadline**: 15 business days after the suspicion was formed, the FIC Act regulation 24(3) period. Change it with `JARVIS_STR_DEADLINE_DAYS` if your FIU's rule differs;
-- the goAML checklist of what the report needs (identity details come from the CRM, never from DONNA);
-- the tipping-off warning.
-
-**Record the decision either way.** "Why we did not report" is evidence too.
-- `!str 12 filed <FIC reference>` marks the case escalated.
-- `!str 12 nofile <why it is not reportable>`.
-
-Both are kept with the case history. The pack is built from DONNA's own records, so it works without Claude credit.
-
-## IB control
-
-Schedule your CRM's **IB / partner commission report** to your email, or upload it. DONNA recognises it by its columns: an IB or partner id, the client account, and the commission or rebate paid, plus lots when present. She joins it to the cTrader account-activity report.
-
-`!ib` shows, per IB:
-- clients and funded clients;
-- deposits and withdrawals;
-- lots and rebates paid;
-- what the broker earned from those clients (an estimate: commission + swaps + client losses);
-- rebates as a % of those earnings.
-
-Each of these becomes a compliance case (category IB) automatically:
-
-| Flag | What it means |
-|---|---|
-| Paid more than earned | Rebates exceed what the IB's clients brought in |
-| Rate mismatch | Paid ≠ agreed rate × lots. Set the agreed rate with `!ib rate IB123 6.5` |
-| Rebate farming | A client trades heavily (100+ deals) for almost no profit or loss while the IB earns the rebate |
-| Self-referral | The IB trades as a client under its own code |
-| In and out, no trading | Several of the IB's clients deposit and withdraw without trading |
-| Identical deposits | Several clients made exactly the same deposit (possible multi-accounting) |
-
-`!ib IB123` shows one IB with the accounts behind each flag. The thresholds are settings (`JARVIS_IB_FARM_MIN_DEALS`, `JARVIS_IB_RATE_TOLERANCE_PCT`, `JARVIS_IB_SAME_DEPOSIT_MIN`, `JARVIS_IB_IN_OUT_MIN`). The revenue figure is an estimate, so check it with the dealing desk before acting on one IB.
-
-## Partner Radar (finding IBs)
-
-Every Monday DONNA searches YouTube for trading educators, academies and communities in the countries you have cleared for marketing. She scores each one and posts a shortlist to your private channel. She **never contacts anyone**.
-
-**Set up, once:**
-1. **Clear your countries:** `!radar countries ZA,MU,KE`. List only countries where Vertex 1 may market; the radar searches nothing else. Codes: ZA, MU, KE, NG, GH, AE, SA, QA, KW, BH, OM, BW, ZM, NA, ZW.
-2. **Get a free YouTube key:**
-   - At **console.cloud.google.com**, create a project called "DONNA radar".
-   - Under **APIs & Services → Library**, search **YouTube Data API v3** and click **Enable**.
-   - Under **Credentials → Create credentials → API key**, copy the key. Restricting it to "YouTube Data API v3" is recommended.
-3. On the server, run `vertex1-connect radar` and paste the key. It should say `RADAR OK`.
-
-**Using it:**
-- `!radar run` searches now; `!radar` shows the shortlist.
-- Each prospect shows a fit score: audience, views per video, posting in the last 60 days, and trading-education focus.
-- Channels that promise returns, offer to trade for clients, sell signals or pass prop challenges are kept **off** the shortlist. `!radar flagged` shows them.
-- Work the list with `!radar 12 approve`, `!radar 12 reject <why>`, `!radar 12 contacted`, `!radar 12 partner`.
-- `!radar draft 12` writes a first message with the risk warning. Check it with `!review`, then send it yourself.
-
-## Regional campaigns
-
-`!campaign kenya ib` builds a complete, ready-to-review campaign for a country you have cleared (`!radar countries`). Each campaign is built from templates, so it works without Claude credit, and nothing is ever posted or sent.
-
-The three types:
-- **ib** (partner recruitment): who to approach, the first message, the follow-up, a partner one-pager and a two-week plan.
-- **clients:** three posts, landing-page copy, an email to new leads and a two-week plan.
-- **retention:** a win-back email, a WhatsApp follow-up for opted-in clients, a post and a plan.
-
-**What every piece includes:**
-- The angle that works in that market: mobile money in Kenya, Ghana and Nigeria; swap-free accounts and Arabic support in the GCC; rand funding and fast EFT withdrawals in South Africa.
-- The firm disclosure and the CFD risk warning. Set `DONNA_FIRM_DISCLOSURE` to include your licence number, e.g. "Vertex 1 Brokers, FSP 12345".
-- A red-flag check for wording like guarantees, risk-free or signals.
-
-**Tracking:**
-- Each campaign gets a tracking tag such as `ke-ib-2026w44`, built into its links.
-- `!campaign 3` counts the leads and funded clients whose CRM lead source contains the tag.
-- `!campaigns` lists them all; `!campaign 3 live|done|stopped` sets the status.
-- Run each piece through `!review` before you publish it yourself.
-
-## Marketing attribution
-
-`!attribution` shows where your funded clients come from, for leads created in the last 90 days (`!attribution 30` for 30 days). For each source it gives:
-- leads, funded clients and conversion %;
-- net deposits;
-- estimated revenue: commission + swaps + client losses, for comparing channels, not for the accounts;
-- cost per funded client and ROI.
-
-Sources are grouped: your `!campaign` tags (ke-clients-2026w44), IBs and partners, and the CRM's own sources such as facebook and google. `!attribution country` shows the same figures by country. When an IB report is on file, an IB section shows each IB's funded clients, deposits, revenue, rebates and the net.
-
-**For the value columns**, the Syntellicore leads export needs the client's **trading account** column alongside the customer number. Without it you still get leads, funded clients and conversion.
-
-**For cost:**
-- Record what you spend with `!spend facebook 1200 Oct ads` or `!spend ke-clients-2026w44 250`. The source name must match the CRM source, or the campaign tag.
-- `!spend` on its own lists what has been recorded.
-
-## Sanctions and PEP screening
-
-**Lists.** Every night DONNA downloads the official lists:
-- the **UN Security Council Consolidated List**, which the FIC's targeted financial sanctions follow;
-- the **US OFAC SDN** list, with its aliases.
-
-Add others, such as the UK or EU consolidated lists or a licensed PEP list, as a CSV (columns: name, dob, list, ref) with `JARVIS_SANCTIONS_EXTRA_CSV`. If a download fails she keeps yesterday's copy. If none have ever loaded, `!status` says that screening is not running.
-
-**Clients.** Schedule the Syntellicore **customer list** to your email daily, with customer number, first and last name, date of birth and the PEP field. The KYC documents export is screened too. Each client is compared against the lists:
-- **Strong match:** the name matches at 92% or more and the date of birth agrees, or the list gives none.
-- **Possible match:** the name matches at 85% or more (`JARVIS_SCREEN_THRESHOLD`).
-- A near-identical name with a different birth year is dropped. An identical name with a different birth year is still reported as possible.
-- **PEP:** the CRM marks the client as a PEP, which calls for enhanced due diligence.
-
-Each one opens a compliance case and turns the "Open sanctions / PEP matches" indicator red. Clear a false positive with the reason, for example `!close 12 false positive - different date of birth and nationality`; the decision stays on file.
-
-**Names are never stored.** They are compared in memory and discarded. DONNA keeps only the customer number, the list entry and the score, so screening repeats with each daily customer export.
-
-**Commands:**
-- `!screening` shows the lists loaded, the last screening and the open matches.
-- `!screen <full name> [YYYY-MM-DD]` checks one person before onboarding. The name you type stays in Discord's history, so use the Console for this if you prefer.
-
-**PEP lists:** there is no free official PEP list. OpenSanctions has one, but its free licence is non-commercial, so a broker needs their paid licence or another vendor.
 
 ## Uptime alerts and backups
 

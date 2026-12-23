@@ -48,7 +48,7 @@ DUTIES: list[dict[str, Any]] = [
                 "daily wrap, and watches big moves.",
      "agents": ["market", "briefing", "watch"],
      "jobs": ["analyst_desk", "morning_dispatch", "daily_wrap", "morning_brief", "watch"],
-     "commands": "!mi; on the server: python -m desks analyst scan|check, python -m desks stocks scan, "
+     "commands": "on the server: python -m desks analyst scan|check, python -m desks stocks scan, "
                  "python -m desks patterns price",
      "proof": "The scan arrives each weekday by 08:00 Mauritius time (04:00 UTC); a failed download is reported, "
               "never sent as an empty list."},
@@ -56,7 +56,7 @@ DUTIES: list[dict[str, Any]] = [
      "promise": "Reads the fund's cTrader accounts (read-only), watches open risk, stops, loss limits and bot "
                 "failures, runs krakenbot's daily paper run, sends the Sunday news line and the monthly fund "
                 "review against each bot's pass marks, and checks SH's own trades against the PAD policy.",
-     "agents": ["personal", "rhythm", "botlab", "trading", "pad", "edge", "review", "fund", "execution"],
+     "agents": ["personal", "rhythm", "botlab", "trading", "pad", "edge", "review", "fund", "execution", "uploads"],
      "jobs": ["execution", "ctrader_positions", "pad_pack", "krakenbot_paper", "fund_review", "fund_news_week"],
      "commands": "!risk !journal !pad !edge !discipline",
      "proof": "A position without a stop or a hit daily-loss limit is flagged within 15 minutes."},
@@ -72,7 +72,7 @@ DUTIES: list[dict[str, Any]] = [
                 "data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, "
                 "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
                 "pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first "
-                "lieutenant she keeps a situation room on seven fronts every 30 minutes, holds each team lead to its "
+                "lieutenant she keeps a situation room on five fronts every 30 minutes, holds each team lead to its "
                 "standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead "
                 "one goal a week from its worst KPI, and every morning one page: what came in, what went out "
                 "(only what you approved) and what needs your yes.",
@@ -91,44 +91,8 @@ DUTIES: list[dict[str, Any]] = [
      "proof": "!status is green, or names exactly what is waiting on you."},
 ]
 
-# Brokerage work this repository once carried for a client book (IB recruitment, country campaigns, client
-# compliance, LP slippage). The fund doesn't need it: these duties' jobs are left out of the schedule
-# (scheduler.active_jobs) unless DONNA_BROKERAGE=1, and their agents stay importable until the files are moved
-# to archive/ (docs/FUND_BLUEPRINT.md, "What is left").
-ARCHIVED_DUTIES: list[dict[str, Any]] = [
-    {"key": "compliance", "name": "Keep the firm compliant",
-     "promise": "Runs the AML/KYC and execution rules on every back-office report, keeps the case and "
-                "complaints registers, screens names against sanctions and PEP lists, tracks regulatory "
-                "deadlines and builds the weekly pack and STR evidence packs.",
-     "agents": ["compliance", "screening", "complaints", "str_pack", "ib", "pack", "backoffice"],
-     "jobs": ["backoffice_ingest", "report_mail", "compliance_report", "sanctions_lists", "weekly_pack"],
-     "commands": "!compliance !cases !kri !oblig !complaints !screen !str !ib !pack",
-     "proof": "No regulatory deadline reaches its due date without a reminder 2 days before; "
-              "the Monday pack arrives on its own."},
-    {"key": "growth", "name": "Grow the business",
-     "promise": "Finds possible IBs and traders, drafts first messages for your OK, builds country campaigns "
-                "and compliant post drafts, plans a week of channel posts every Monday (each waits for your yes), tracks which source brings funded clients, flags clients at risk "
-                "of leaving and runs one growth experiment a week.",
-     "agents": ["growth", "copilot", "leadfinder", "radar", "campaigns", "contentcal", "attribution", "clients",
-                "pipeline"],
-     "jobs": ["marketing_drafts", "growth_review", "partner_radar", "retention", "pipeline", "content"],
-     "commands": "!content !leads !crm !campaign !drafts !review !attribution !growth !exp",
-     "proof": "A fresh lead shortlist each week; nothing is sent to a lead without your confirm."},
-    {"key": "dealing", "name": "Watch a broker's dealing desk",
-     "promise": "LP slippage and the A/B-book desk report.",
-     "agents": ["dealing"],
-     "jobs": ["lp_slippage", "desk_report"],
-     "commands": "", "proof": ""},
-]
-
-
-
-def archived_keys() -> set[str]:
-    """Keys of the archived duties, or none when DONNA_BROKERAGE=1 brings them back."""
-    if os.getenv("DONNA_BROKERAGE", "0") == "1":
-        return set()
-    return {d["key"] for d in ARCHIVED_DUTIES}
-
+# The brokerage duties this repository once carried (client compliance, IB and lead growth, a broker's dealing
+# desk) were moved to archive/brokerage/ with their agents: the fund doesn't need them.
 
 BOUNDARIES = [
     "Never places, changes or closes a trade, and never moves money.",

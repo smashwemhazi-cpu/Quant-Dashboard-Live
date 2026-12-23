@@ -36,14 +36,6 @@ LEADS: dict[str, dict[str, Any]] = {
         "words": r"email|inbox|mail|reply|task|todo|to-do|calendar|meeting|diary|schedule|book |remind|follow.?up|"
                  r"today|tomorrow|week|busy|free slot|draft|agenda|workload|deadline",
     },
-    "compliance": {
-        "lead": "Compliance lead",
-        "brief": "You are the compliance and risk lead at a retail FX/CFD broker: AML/KYC, sanctions/PEP, cases, "
-                 "KRIs, complaints, STRs, regulatory calendar, financial promotions. Cite the rule or the case. "
-                 "Never conclude guilt; say what evidence is missing.",
-        "words": r"complian|aml|kyc|sanction|pep\b|case|kri|complain|str\b|suspicious|regulat|fsc|fsa|cysec|"
-                 r"promo|promotion|risk indicator|screen|onboard|document|ib\b|introducing broker|audit|policy",
-    },
     "desk": {
         "lead": "Desk lead",
         "brief": "You run the fund's analyst desk: which futures, metals, energy, grains, indices, currencies and "
@@ -63,13 +55,6 @@ LEADS: dict[str, dict[str, Any]] = {
                  r"personal account|p&l|pnl|drawdown|lot|pip|risk per|trail|win rate|vs market|my day|"
                  r"eurusd|gbpusd|xauusd|gold|nasdaq|us30|btc",
     },
-    "growth": {
-        "lead": "Growth lead",
-        "brief": "You grow the business: leads, IBs, campaigns, social drafts, funnel, attribution, retention and "
-                 "the deal pipeline. Every outreach is a draft for SH's OK; every promo passes compliance.",
-        "words": r"lead|prospect|\bib\b|partner|campaign|marketing|post|social|funnel|ftd|deposit|conversion|"
-                 r"attribution|client.*(leav|churn|risk)|churn|retention|pipeline|deal|grow|revenue|acquisit",
-    },
     "mind": {
         "lead": "Thinking partner",
         "brief": "You think with SH: talk ideas through, stress-test them against real numbers, sort a messy "
@@ -79,7 +64,7 @@ LEADS: dict[str, dict[str, Any]] = {
     },
     "build": {
         "lead": "First lieutenant",
-        "brief": "You help SH build Vertex 1 into an institution: house rules (SOPs), habits, the growth & investment "
+        "brief": "You help SH build the fund into an institution: house rules (SOPs), habits, the growth & investment "
                  "plan, the decision log and the register of systems with owners and KPIs. Propose rules for SH's "
                  "yes (never adopt one yourself), log decisions with their reason, add goals SH states, and always "
                  "end with the one next step that raises the weakest pillar.",
@@ -99,9 +84,9 @@ LEADS: dict[str, dict[str, Any]] = {
 
 
 def _duties() -> dict[str, dict[str, Any]]:
-    from jarvis.agents.hq import ARCHIVED_DUTIES, DUTIES
+    from jarvis.agents.hq import DUTIES
 
-    return {d["key"]: d for d in DUTIES + ARCHIVED_DUTIES}
+    return {d["key"]: d for d in DUTIES}
 
 
 def team_tools(key: str, all_names: list[str]) -> list[str]:
@@ -110,11 +95,6 @@ def team_tools(key: str, all_names: list[str]) -> list[str]:
     if not d:
         return list(all_names)
     agents = set(d["agents"]) | set(EXTRA_AGENTS.get(key, []))
-    if key == "desk":
-        from jarvis.agents.hq import archived_keys
-
-        if "dealing" not in archived_keys():
-            agents.add("dealing")                        # a broker's dealing desk, only in brokerage mode
     return [n for n in all_names if n.split("__", 1)[0] in agents or n in SHARED_TOOLS]
 
 
@@ -131,10 +111,7 @@ def route(text: str, previous: str = "") -> list[str]:
     s = scores(text)
     if not any(s.values()) and previous:
         s = scores(previous)
-    from jarvis.agents.hq import archived_keys
-
-    off = archived_keys()
-    hits = sorted((k for k, v in s.items() if v and k not in off), key=lambda k: -s[k])
+    hits = sorted((k for k, v in s.items() if v), key=lambda k: -s[k])
     if not hits:
         return []
     top = s[hits[0]]

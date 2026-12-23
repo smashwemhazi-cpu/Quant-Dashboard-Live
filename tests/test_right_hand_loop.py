@@ -34,16 +34,6 @@ def test_on_time_kpi_counts_only_your_own_ticks(tmp_path, monkeypatch):
         assert c.execute("SELECT closed_by FROM tasks WHERE id = ?", (mine,)).fetchone()[0] is None
 
 
-def test_complaints_skip_copies_closed_threads_regulators_and_the_bare_word_regulator(tmp_path, monkeypatch):
-    monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
-    from jarvis.agents import complaints
-
-    assert complaints.from_email("Withdrawal", "I complain, still not paid", "client", "gmail.com", "<1>", fyi="copy") is None
-    assert complaints.from_email("Notice", "this is unacceptable", "kyc_compliance", "fscmauritius.org", "<2>") is None
-    assert complaints.from_email("Licence", "as required by the regulator", "client", "gmail.com", "<3>") is None
-    assert complaints.from_email("Withdrawal", "I complain, still not paid", "client", "gmail.com", "<4>") is not None
-
-
 def test_rules_mirror_counts_broken_cooloffs_and_what_they_cost():
     from jarvis.agents import guard
 
@@ -60,23 +50,3 @@ def test_rules_mirror_counts_broken_cooloffs_and_what_they_cost():
     assert guard.scorecard(run, NOW, limit=10)["streak_days"] == [NOW.date().isoformat()]
 
 
-def test_three_leads_a_day_qualified_first_in_the_morning_and_the_tab(tmp_path, monkeypatch):
-    monkeypatch.setenv("JARVIS_STATE_DB", str(tmp_path / "s.db"))
-    from jarvis.agents import kpi, leadfinder, radar, rhythm
-
-    monkeypatch.setattr(radar, "permitted", lambda: ["ZA"])
-    for i, (score, aud) in enumerate([(40, 200), (90, 9000), (70, 3000), (95, 50), (80, 2000)]):
-        leadfinder.add({"source": "web", "ext_id": f"w{i}", "kind": "ib", "country": "ZA", "name": f"Lead {i}",
-                        "url": f"https://site{i}.co.za", "about": "forex academy", "audience": aud})
-    with leadfinder._db() as db:
-        for i, (score, _) in enumerate([(40, 200), (90, 9000), (70, 3000), (95, 50), (80, 2000)]):
-            db.execute("UPDATE lead_prospects SET score = ?, last_active = ? WHERE ext_id = ?",
-                       (score, datetime.now(timezone.utc).isoformat(), f"w{i}"))
-    picks = leadfinder.today_picks(3)
-    assert [p["name"] for p in picks] == ["Lead 1", "Lead 4", "Lead 2"]  # Lead 3 scores 95 but has 50 followers
-    assert picks[0]["qualified"] and kpi.qualify(picks[0])[0]
-    lines = rhythm.grow_lines()
-    assert lines[0].startswith("GROW - 3 lead(s)") and "!leads draft" in lines[1]
-    assert leadfinder.command("!leads", "today").startswith("GROW")
-    b = leadfinder.board()
-    assert len(b["today"]) == 3 and "CFDs are complex" in b["today"][0]["draft"]

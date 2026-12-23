@@ -6,7 +6,7 @@ So each job gets the level it deserves instead of one setting for everything:
 
     quick     effort low     - routine look-ups: inbox, tasks, status. Fast and cheap.
     standard  effort medium  - everyday questions and reports.
-    deep      effort high    - compliance, your trading, ideas, the firm's rules: where a wrong answer costs.
+    deep      effort high    - your trading, ideas, the fund's rules: where a wrong answer costs.
     deepest   effort xhigh   - only when asked ("think hard", "deep dive", !deep) - the most careful and dearest.
 
 Per message: words like "think hard", "deep dive", "go deep", "carefully", "double check" move the answer one level
@@ -37,8 +37,6 @@ DEFAULTS: dict[str, str] = {
     "day": "quick",          # PA lead: inbox, tasks, diary
     "self": "quick",         # Systems lead: status, health
     "desk": "standard",      # Desk lead: slippage, markets
-    "growth": "standard",    # Growth lead: leads, campaigns
-    "compliance": "deep",    # Compliance lead: AML, cases, promos - a wrong call costs
     "trading": "deep",       # Trading coach: your risk and PAD rules
     "mind": "deep",          # Thinking partner: ideas, decisions
     "build": "deep",         # First lieutenant: rules, plan, institution
@@ -183,7 +181,7 @@ def depth_text() -> str:
         L += ["", "TODAY: no Claude answers yet."]
     L += [f"Deep answers today: {sum(len(by.get(x, [])) for x in DEEP)} of {cap()} allowed "
           "(past that, standard; change with JARVIS_DEEP_PER_DAY on the server).",
-          "", "Change a level: !depth set compliance deepest | !depth set day standard | !depth set growth default",
+          "", "Change a level: !depth set trading deepest | !depth set day standard | !depth set desk default",
           "Jobs: " + ", ".join(DEFAULTS)]
     return "\n".join(L)
 

@@ -1,4 +1,4 @@
-"""The House: DONNA's operating system for Vertex 1. With it she helps SH build the firm's order, not just keep it.
+"""The House: DONNA's operating system for the fund. With it she helps SH build the fund's order, not just keep it.
 
 An institution is a set of systems with owners, written rules people keep, habits that make the rules easy,
 goals with a plan and a cadence of reviews, and a record of why each big decision was made. This module holds
@@ -47,16 +47,16 @@ LINE = "-" * 34
 
 PILLARS: dict[str, str] = {
     "governance": "Governance (rules, decisions, owners)",
-    "compliance": "Compliance (AML/KYC, complaints, regulator)",
-    "risk": "Risk (own trading and the firm's exposure)",
-    "operations": "Operations (the day, the desk, the back office)",
-    "growth": "Growth (clients, IBs, marketing)",
+    "compliance": "Compliance (the fund's licence, regulator filings, investor reporting)",
+    "risk": "Risk (the fund's trading and exposure)",
+    "operations": "Operations (the day, the desks, the books)",
+    "growth": "Growth (capital, markets, track record)",
     "capital": "Capital (treasury, investing, reserves)",
     "people": "People (you, roles, training, habits)",
     "technology": "Technology (DONNA, data, backups)",
 }
 LEVELS = ["Missing", "Exists", "Owned", "Ruled", "Proven"]
-AREAS = {"firm": "The firm", "clients": "Clients & partners", "money": "Money & investing",
+AREAS = {"firm": "The fund", "clients": "Investors & partners", "money": "Money & investing",
          "trading": "Your trading", "me": "You (growth & health)"}
 STATUSES = ("idea", "designing", "running", "retired")
 
@@ -79,17 +79,11 @@ RULE_LIBRARY: dict[str, tuple[str, str, str, str, str]] = {
                   "No more than 10 trades in one day on your personal account (the PAD policy number).",
                   "More trades after the tenth were rarely better trades.", "tr_overtrading"),
     "deadlines": ("compliance", "No regulatory deadline passes",
-                  "Every regulatory obligation is done before its due date; DONNA reminds 2 days before.",
-                  "A missed filing is the fastest way to lose a licence.", "co_obligations_overdue"),
-    "complaints": ("compliance", "Every complaint answered on time",
-                   "Every complaint is acknowledged and answered inside the deadlines of the complaints procedure.",
-                   "Complaints are what the regulator reads first.", "co_complaints_late"),
-    "lead_ok": ("growth", "No lead is contacted without approval",
-                "No first message goes to a lead or partner until you have approved that exact message.",
-                "Growth that breaks the promotion rules costs more than it brings.", "self_unconfirmed_sends"),
-    "red_flags": ("growth", "Red-flag leads are never contacted",
-                  "A lead with a red flag (restricted country, no public trace, unlicensed advice) is never contacted.",
-                  "The firm is judged by the partners it keeps.", "leads_flagged_contacted"),
+                  "Every filing the fund owes (licence, accounts, tax) is done before its due date, kept in the diary.",
+                  "A missed filing is the fastest way to lose a licence.", ""),
+    "paper_first": ("growth", "No bot trades real money before its paper and demo runs",
+                    "A strategy goes research -> paper -> demo -> live (fund/bots.py), and each step needs its exit "
+                    "criteria met and your approval.", "Most backtests fail live; the stages find out cheaply.", ""),
     "overdue": ("operations", "Three overdue tasks at most",
                 "Never more than three overdue tasks: anything older is done, moved to a date, or dropped.",
                 "A list you don't trust is a list you stop reading.", "day_overdue_tasks"),
@@ -111,8 +105,8 @@ RULE_LIBRARY: dict[str, tuple[str, str, str, str, str]] = {
                      "At each month end, a fixed share of the month's net trading profit (you set the %) is moved out "
                      "of the trading account into savings or the firm's reserve.",
                      "Profit that stays in the account is still at risk; profit moved out is capital.", ""),
-    "reserve": ("capital", "The firm keeps a cash reserve",
-                "The firm keeps a cash reserve of at least three months of running costs, separate from client money.",
+    "reserve": ("capital", "The fund keeps a cash reserve",
+                "The fund keeps a cash reserve of at least three months of running costs, separate from trading capital.",
                 "Reserves are what let an institution survive a bad quarter.", ""),
     "learn": ("people", "Every role has a written handover",
               "Every recurring job (yours or a colleague's) has a one-page how-to so someone else could do it.",
@@ -123,26 +117,25 @@ HABIT_LIBRARY: dict[str, tuple[str, str, str, int, str]] = {
     "decide": ("governance", "Answer the Decide list", "daily", 5, "decide"),
     "close_task": ("operations", "Close at least one task yourself", "daily", 5, "tasks"),
     "clean_day": ("risk", "A clean trading day (all four rules kept)", "daily", 5, "clean_day"),
-    "idea": ("growth", "Capture one idea to grow the firm", "weekly", 1, "idea"),
-    "learn": ("people", "30 minutes of learning (markets, regulation, leadership)", "daily", 4, ""),
+    "idea": ("growth", "Capture one idea to grow the fund", "weekly", 1, "idea"),
+    "learn": ("people", "30 minutes of learning (markets, regulation, risk)", "daily", 4, ""),
     "weekly_review": ("governance", "Read the Friday review and answer it", "weekly", 1, ""),
 }
-# DONNA's own systems come from her mandate (hq.DUTIES); these are the firm's.
+# DONNA's own systems come from her mandate (hq.DUTIES); these are the fund's.
 # key: (name, pillar, status, kpi, owner)
 FIRM_SYSTEMS: dict[str, tuple[str, str, str, str, str]] = {
-    "onboarding": ("Client onboarding & KYC", "compliance", "running", "co_kyc_pending", ""),
-    "ib_programme": ("IB / partner programme", "growth", "running", "leads_wins_month", ""),
-    "complaints_sop": ("Complaints procedure", "compliance", "running", "co_complaints_late", ""),
+    "desks": ("The four desks (python -m desks)", "operations", "running", "", ""),
+    "bot_pipeline": ("Bot pipeline: research, paper, demo, live (fund/bots.py)", "risk", "running", "tr_max_loss", ""),
+    "licence": ("Fund licence and regulator filings (FSC Mauritius)", "compliance", "idea", "", ""),
     "treasury": ("Treasury & firm reserve", "capital", "idea", "", ""),
     "investing": ("Own investment plan (beyond trading)", "capital", "idea", "", ""),
     "people": ("Roles, hiring & training", "people", "idea", "", ""),
     "continuity": ("Business continuity & backups", "technology", "running", "self_jobs_ok", "DONNA"),
     "board": ("Board & governance calendar", "governance", "idea", "", ""),
 }
-DUTY_PILLAR = {"day": "operations", "compliance": "compliance", "desk": "operations", "trading": "risk",
-               "growth": "growth", "mind": "people", "self": "technology", "build": "governance"}
-DUTY_KPI = {"day": "day_overdue_tasks", "compliance": "co_obligations_overdue", "desk": "desk_wraps",
-            "trading": "tr_max_loss", "growth": "leads_qualified_week", "self": "self_jobs_ok"}
+DUTY_PILLAR = {"day": "operations", "desk": "operations", "trading": "risk", "mind": "people", "self": "technology",
+               "build": "governance"}
+DUTY_KPI = {"day": "day_overdue_tasks", "desk": "desk_wraps", "trading": "tr_max_loss", "self": "self_jobs_ok"}
 
 
 # ------------------------------------------------------------------ storage
@@ -196,8 +189,8 @@ def _slug(text: str) -> str:
 def _guess_pillar(text: str) -> str:
     t = text.lower()
     for p, words in (("risk", r"trad|stop|loss|risk|position|lot|leverage"),
-                     ("compliance", r"complian|aml|kyc|complain|regulat|sanction|report"),
-                     ("growth", r"lead|client|ib\b|partner|campaign|market(ing)?\b|post"),
+                     ("compliance", r"complian|licen[cs]e|regulat|filing|audit"),
+                     ("growth", r"grow|investor|capital raise|new market|track record"),
                      ("capital", r"capital|reserve|invest|saving|cash|treasury|profit|money"),
                      ("people", r"learn|train|hire|staff|health|sleep|exercise|read|role"),
                      ("technology", r"donna|backup|server|system|data"),
@@ -1004,7 +997,7 @@ def maturity_lines(m: dict[str, dict[str, Any]] | None = None) -> list[str]:
 def overview_text() -> str:
     m = maturity()
     act, hs, gs = rules("active"), habits(), [goal_progress(g) for g in goals()]
-    L = ["D.O.N.N.A | THE HOUSE - how Vertex 1 runs", LINE] + maturity_lines(m) + [""]
+    L = ["D.O.N.N.A | THE HOUSE - how the fund runs", LINE] + maturity_lines(m) + [""]
     checks = [check_rule(r)[0] for r in act]
     L.append(f"RULES  {len(act)} in force: {checks.count('GREEN')} kept, {checks.count('AMBER')} slipping, "
              f"{checks.count('RED')} broken today  (!rules)")

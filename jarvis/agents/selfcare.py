@@ -39,8 +39,7 @@ HEAL_HOURS = float(os.getenv("SELFCARE_HEAL_HOURS", "2"))
 # alerts that exist to protect you or the firm: never quietened, however often they fire
 PROTECTED = {"trading_risk", "regulator_email", "donna_down", "discipline", "approval", "deadline"}
 # jobs that only read (mail, reports, lists, prices): safe to try again on her own
-SAFE_RETRY = ("inbox_triage", "report_mail", "backoffice_ingest", "sanctions_lists", "execution", "lp_slippage",
-              "ctrader_positions")
+SAFE_RETRY = ("inbox_triage", "execution", "ctrader_positions", "analyst_desk")
 
 
 def _db() -> sqlite3.Connection:
@@ -138,8 +137,6 @@ def heal(now: datetime | None = None, jobs: dict[str, Callable[[], None]] | None
     waiting = scheduler.waiting_jobs()
     fixed, failing = [], []
     for name, since in scheduler.failing_jobs().items():
-        if name in scheduler.archived_jobs():
-            continue                                     # off the schedule: its old failure is not news
         if name in waiting or now.timestamp() - since < HEAL_HOURS * 3600:
             continue
         hours = (now.timestamp() - since) / 3600
@@ -198,14 +195,6 @@ def needs_you() -> list[str]:
     elif b["exists"] and not b["offsite_key"]:
         out.append("backups stay on this one server only: run vertex1-connect backup once for the encrypted "
                    "Google Drive copy")
-    try:
-        from jarvis.agents import complaints
-
-        new = [r for r in complaints.active() if r["status"] == "new" and "confirm" in (r.get("channel") or "")]
-        if new:
-            out.append(f"{len(new)} email(s) look like complaints: confirm or dismiss (!complaints)")
-    except Exception:  # noqa: BLE001
-        pass
     return out
 
 

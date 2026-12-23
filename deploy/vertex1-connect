@@ -9,8 +9,9 @@ PY=/opt/vertex1/venv/bin/python
 [ "$(id -u)" = 0 ] || { echo "Run as root."; exit 1; }
 SECTION=${1:-all}
 case "$SECTION" in
-  all|discord|email|calendar|ctrader|radar|leads|telegram|phone|backup|edgescore|update|channel) ;;
-  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|radar|leads|telegram|phone|backup|edgescore|update|channel]   (nothing = all questions)"; exit 1 ;;
+  all|discord|email|calendar|ctrader|phone|backup|edgescore|update) ;;
+  radar|leads|telegram|channel) echo "The lead finder, partner radar and Telegram channel were brokerage work, now in archive/brokerage/: the fund doesn't use them."; exit 0 ;;
+  *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|phone|backup|edgescore|update]   (nothing = all questions)"; exit 1 ;;
 esac
 if [ "$SECTION" = edgescore ]; then
   # the Market Toolkit's token: made here, on the server, and shown so SH can copy it into edgescore on their PC
@@ -108,17 +109,9 @@ ask ctrader DONNA_CTRADER_CLIENT_ID "9/12 cTrader Open API app Client ID (hidden
 ask ctrader DONNA_CTRADER_CLIENT_SECRET "10/12 cTrader Open API app Secret (hidden)" 1
 ask ctrader DONNA_CTRADER_ACCESS_TOKEN "11/12 Access token issued with the ACCOUNT INFO scope - not trading (hidden)" 1
 ask ctrader DONNA_CTRADER_REFRESH_TOKEN "12/12 Refresh token from the same screen (hidden)" 1
-ask radar JARVIS_YOUTUBE_API_KEY "Partner Radar: YouTube Data API key, starts AIza (hidden; Enter = skip)" 1
 case "$SECTION" in phone) echo "In Telegram, open @BotFather, send /newbot, pick a name (e.g. DONNA) and a username ending in bot. It gives you a token."
   if grep -q "^DONNA_TELEGRAM_BOT_TOKEN=.\+" "$ENV"; then echo "A bot token is already saved: press Enter to keep it."; fi ;; esac
 ask phone DONNA_TELEGRAM_BOT_TOKEN "DONNA on your phone: Telegram bot token from @BotFather (hidden; Enter = skip)" 1
-case "$SECTION" in channel) echo "The Vertex 1 Telegram channel: its public @name (e.g. @Vertex1Brokers). Add the DONNA bot to it as an admin first."
-  echo "DONNA only posts what you approve on the Decide list, one post at a time." ;; esac
-ask channel DONNA_TG_CHANNEL "Channel @name" 0
-ask leads JARVIS_BRAVE_API_KEY "Lead Finder web search: Brave Search API key from api-dashboard.search.brave.com (hidden; Enter = skip)" 1
-case "$SECTION" in telegram) echo "From my.telegram.org > API development tools (log in with YOUR phone number):" ;; esac
-ask telegram TG_API_ID "Lead Finder Telegram: api_id (digits)" 0
-ask telegram TG_API_HASH "Lead Finder Telegram: api_hash, 32 letters and digits (hidden)" 1
 
 "$PY" - "$ENV" <<'EOF'
 import os, re, sys
@@ -226,7 +219,7 @@ if "DONNA_DISCORD_WEBHOOK_PERSONAL" not in new and not current.get("DONNA_DISCOR
     print("Personal posts will use the existing webhook (#track-b-personal)")
 for k, v in {"JARVIS_IMAP_HOST": "imap.gmail.com", "JARVIS_LOCAL_TZ": "Etc/GMT-4", "JARVIS_CTRADER_UTC_OFFSET": "4",
              "JARVIS_PERSONAL_TARGETS": "discord:personal", "JARVIS_INBOX_DIR": "/var/lib/vertex1/inbox",
-             "DONNA_DISCORD_COMMAND_CHANNELS": "track-b-personal", "TG_SESSION": "/var/lib/vertex1/donna_lead_monitor"}.items():
+             "DONNA_DISCORD_COMMAND_CHANNELS": "track-b-personal"}.items():
     if k not in present:
         new.setdefault(k, v)
 fmt = lambda v: f'"{v}"' if v and re.search(r"[^A-Za-z0-9_@./:%+=,-]", v) else v  # noqa: E731
@@ -244,18 +237,6 @@ print("Saved:", ", ".join(sorted(new)) or "nothing changed")
 EOF
 
 systemctl restart vertex1-scheduler
-if [ "$SECTION" = telegram ] && grep -q '^TG_API_HASH=.\+' "$ENV"; then
-  if ! grep -qE '^DONNA_API_KEY=.+' "$ENV"; then  # the lead monitor's key for talking to DONNA on this server
-    sed -i '/^DONNA_API_KEY=/d' "$ENV"; echo "DONNA_API_KEY=$(openssl rand -hex 32)" >> "$ENV"
-    systemctl restart vertex1-donna 2>/dev/null || true
-  fi
-  echo
-  echo "Telegram login, once: type your phone number with country code (+27...), then the code Telegram sends you."
-  echo "This logs DONNA's Lead Finder in as you. It only searches public channels and reads groups you are in; it sends nothing."
-  sudo -u vertex1 bash -c 'set -a; . /etc/vertex1/vertex1.env; cd /opt/vertex1/app; /opt/vertex1/venv/bin/python -m donna.lead_monitor login' \
-    && { systemctl enable -q vertex1-leads 2>/dev/null; systemctl restart vertex1-leads; sleep 3
-         echo "TELEGRAM  $(systemctl is-active vertex1-leads) - searches public Telegram once a day; see !leads"; }
-fi
 if [ "$SECTION" = phone ] && grep -q '^DONNA_TELEGRAM_BOT_TOKEN=.\+' "$ENV"; then
   echo
   systemctl stop vertex1-phone 2>/dev/null || true   # only one program may read the bot's messages at a time
@@ -315,17 +296,6 @@ else:
 c = a.calendar_events(days=7)
 print(\"CALENDAR \", (\"FAILED - \" + c[\"error\"]) if \"error\" in c else (\"OK - %d events in the next 7 days\" % len(c[\"events\"])))
 print(\"API KEY  \", \"set\" if os.getenv(\"ANTHROPIC_API_KEY\") else \"MISSING - email analysis needs it\")
-yk = os.getenv(\"JARVIS_YOUTUBE_API_KEY\")
-if yk:
-    import requests
-    try:
-        rr = requests.get(\"https://www.googleapis.com/youtube/v3/channels\", timeout=20,
-                          params={\"part\": \"id\", \"id\": \"UC_x5XG1OV2P6uZZ5FSM9Ttw\", \"key\": yk})
-        print(\"RADAR     \" + (\"OK - YouTube key works\" if rr.ok else \"FAILED - YouTube refused the key (is YouTube Data API v3 enabled?)\"))
-    except Exception as e:
-        print(\"RADAR     FAILED -\", type(e).__name__)
-else:
-    print(\"RADAR     not set (optional: vertex1-connect radar)\")
 from jarvis.adapters import ctrader_feed as ct
 if ct.configured():
     t = ct.poll()

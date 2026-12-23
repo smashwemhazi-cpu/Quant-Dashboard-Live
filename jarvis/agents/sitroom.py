@@ -2,13 +2,11 @@
 
 DONNA is SH's first lieutenant. This is her watch post:
 
-  PICTURE   Seven fronts, each with the team lead who answers for it and a state:
+  PICTURE   Five fronts, each with the team lead who answers for it and a state:
             GREEN in order / AMBER slipping / RED act now / DARK no eyes on it yet (a feed isn't connected).
               money       account equity, today's P&L, open risk at stops, positions without a stop
               discipline  house rules broken today, the trading guard
               work        overdue tasks, replies owed, decisions waiting on you
-              compliance  late complaints, overdue cases, regulatory deadlines in the next 2 days
-              growth      today's leads, posts waiting, the lead pipeline
               systems     DONNA's own jobs: failing, waiting on setup
               house       institution score, proposals waiting, goals behind
   ORDERS    The chain of command. Each team lead has standing orders (the jobs DONNA gives them). She checks
@@ -20,7 +18,7 @@ DONNA is SH's first lieutenant. This is her watch post:
             recovers she says so in the next sitrep.
 
   !sitrep (or !eyes, !situation)   the whole picture now     !sitrep log   the last 24h of changes
-  console "Situation room" panel   the seven fronts as dots, always on screen
+  console "Situation room" panel   the five fronts as dots, always on screen
 
 Read-only: it looks, it never acts on trading, clients, money or email.
 """
@@ -42,8 +40,6 @@ FRONTS: list[tuple[str, str, str]] = [   # key, name, team lead who answers for 
     ("money", "Money & risk", "trading"),
     ("discipline", "Discipline", "build"),
     ("work", "Work", "day"),
-    ("compliance", "Compliance", "compliance"),
-    ("growth", "Growth", "growth"),
     ("systems", "Systems", "self"),
     ("house", "The House", "build"),
 ]
@@ -54,10 +50,7 @@ ORDERS: list[tuple[str, str, str, float]] = [
     ("day", "Close your day with the evening message", "evening", 26.0),
     ("trading", "Read your trading account every few minutes while markets are open", "ctrader_positions", 1.0),
     ("trading", "Run the krakenbot paper bot once a day", "krakenbot_paper", 26.0),
-    ("compliance", "Load the back-office reports", "backoffice_ingest", 1.0),
-    ("compliance", "Refresh the sanctions lists daily", "sanctions_lists", 26.0),
     ("desk", "Send the daily wrap", "daily_wrap", 26.0),
-    ("growth", "Scan for new partners and leads", "partner_radar", 24.0 * 8),
     ("self", "Heartbeat every 10 minutes", "heartbeat", 0.5),
     ("self", "Nightly self-care and backup check", "selfcare", 26.0),
     ("build", "Audit the house rules and run the reviews", "house", 26.0),
@@ -82,7 +75,7 @@ def _money(m: float) -> str:
     return f"-${-m:,.2f}" if m < 0 else f"${m:,.2f}"
 
 
-# ------------------------------------------------------------------ the seven fronts
+# ------------------------------------------------------------------ the five fronts
 def _front_money() -> tuple[str, str, list[str]]:
     from jarvis.agents import rhythm
 
@@ -149,38 +142,6 @@ def _front_work() -> tuple[str, str, list[str]]:
     return st, head, lines
 
 
-def _front_compliance() -> tuple[str, str, list[str]]:
-    from jarvis.agents import complaints, compliance
-
-    today = date.today()
-    late = [c for c in complaints.active() if c["ack_overdue"] or c["overdue"]]
-    cases = compliance.list_cases(limit=500)
-    over = [c for c in cases if c["due"] and c["due"] < today.isoformat()]
-    soon = [o for o in compliance.list_obligations(2) if not o.get("done") and o.get("status", "open") != "done"]
-    past = [o for o in soon if o["due"] < today.isoformat()]
-    head = (f"{len(cases)} open case(s), {len(over)} overdue; {len(late)} complaint(s) late; "
-            f"{len(soon)} deadline(s) within 2 days")
-    lines = [f"complaint #{c['id']} late" for c in late[:3]] + [f"deadline {o['name']} due {o['due']}" for o in soon[:3]]
-    st = "RED" if late or past else "AMBER" if over or soon else "GREEN"
-    return st, head, lines
-
-
-def _front_growth() -> tuple[str, str, list[str]]:
-    from jarvis.agents import leadfinder
-
-    picks = leadfinder.today_picks(3)
-    try:
-        from jarvis.agents import channel
-
-        posts = channel.pending()
-    except Exception:  # noqa: BLE001
-        posts = []
-    line = leadfinder.summary_line()
-    head = f"{len(picks)} lead(s) ready today, {len(posts)} post(s) waiting for your OK"
-    st = "GREEN" if picks else "AMBER"
-    return st, head, [line]
-
-
 def _front_systems() -> tuple[str, str, list[str]]:
     from jarvis.agents import hq
 
@@ -208,17 +169,12 @@ def _front_house() -> tuple[str, str, list[str]]:
 
 
 SOURCES = {"money": _front_money, "discipline": _front_discipline, "work": _front_work,
-           "compliance": _front_compliance, "growth": _front_growth, "systems": _front_systems, "house": _front_house}
+           "systems": _front_systems, "house": _front_house}
 
 
 def fronts() -> list[dict[str, Any]]:
-    from jarvis.agents.hq import archived_keys
-
-    archived = archived_keys()
     out = []
     for key, name, lead in FRONTS:
-        if key in archived:
-            continue                                     # brokerage fronts: off while their duties are archived
         try:
             st, head, lines = SOURCES[key]()
         except Exception as e:  # noqa: BLE001 - a dead source is a dark front, never a crash
@@ -382,7 +338,7 @@ def command(cmd: str, rest: str) -> str | None:
 @register
 class SitroomAgent(Agent):
     name = "sitroom"
-    description = "The situation room: seven fronts, standing orders, what the crew did, and escalation when anything drifts."
+    description = "The situation room: five fronts, standing orders, what the crew did, and escalation when anything drifts."
 
     @tool()
     def sitrep(self) -> str:

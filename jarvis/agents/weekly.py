@@ -5,7 +5,7 @@ Scheduler      every DONNA_WEEKLY_WEEKDAY (4 = Friday) at JARVIS_WEEKLY_UTC_HOUR
 
 What's on it: four big numbers (tasks closed, replies owed, emails sorted, KPIs red), a bar chart of tasks closed
 and emails per day, what slipped (overdue tasks, oldest replies), what's due next week, your account and risk,
-compliance indicators and how fresh the data is.
+the fund's active bots and how fresh the data is.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from jarvis.core.config import settings
 from jarvis.core.registry import Agent, register
 
 WEEKDAY = int(os.getenv("DONNA_WEEKLY_WEEKDAY", "4"))
-FIRM = os.getenv("DONNA_FIRM_NAME", "Vertex 1 Brokers")
+FIRM = os.getenv("DONNA_FUND_NAME", "The fund")
 
 
 def _db() -> sqlite3.Connection:
@@ -63,9 +63,9 @@ def facts(today: date | None = None) -> dict[str, Any]:
     from jarvis.agents import kpi
 
     kc = _safe(lambda: kpi.counts(kpi.scorecard()), {})
-    from jarvis.agents import compliance
+    from fund.bots import ROSTER
 
-    kris = _safe(compliance.kris, [])
+    bots = [f"{b.stage}: {b.bot_id}" for b in ROSTER if b.stage in ("live", "demo", "paper")]
     from jarvis.agents import feeds
 
     fd = _safe(lambda: feeds.status(today), [])
@@ -83,10 +83,9 @@ def facts(today: date | None = None) -> dict[str, Any]:
         "owed_oldest": [f"{r['subject'][:70]} ({r['sender_domain']}) - {r['days']} days" for r in
                         sorted(owed, key=lambda r: -r["days"])[:3]],
         "kpi": kc,
-        "kri": {s: sum(1 for k in kris if str(k["status"]).upper() == s) for s in ("RED", "AMBER", "GREEN", "STALE")},
-        "kri_red": [f"{k['kri']}: {k['value']}"[:110] for k in kris if str(k["status"]).upper() == "RED"][:3],
-        "feeds_old": [r["name"] for r in fd if r["state"] in ("old", "never") and r["kind"] != "live"],
-        "feeds_total": sum(1 for r in fd if r["kind"] != "live" and r["state"] != "off"),
+        "bots": bots,
+        "feeds_old": [r["name"] for r in fd if r["state"] in ("old", "never")],
+        "feeds_total": len(fd),
         "equity": (snaps[0]["equity"], snaps[-1]["equity"]) if snaps else None,
         "closed_pnl": round(sum(t["net"] or 0 for t in trades), 2), "closed_trades": len(trades),
     }
@@ -99,10 +98,8 @@ def first_moves(f: dict[str, Any]) -> list[str]:
         out.append(f"Clear the oldest overdue task: {f['overdue'][0]}")
     if f["owed_oldest"]:
         out.append(f"Answer the oldest email: {f['owed_oldest'][0]} (!waiting)")
-    if f["kri_red"]:
-        out.append(f"Look at the red indicator: {f['kri_red'][0]}")
     if f["feeds_old"] and len(out) < 3:
-        out.append("Ask the back office to email the missing reports daily (!feeds shows which)")
+        out.append("Reconnect the data source that went quiet (!feeds shows which)")
     return out[:3]
 
 
@@ -235,14 +232,12 @@ def build_pdf(today: date | None = None) -> bytes:
     acct = ([f"Equity {eq[0]:,.2f} -> {eq[1]:,.2f} ({eq[1] - eq[0]:+,.2f})"] if eq else ["No account data this week."]) + \
         ([f"Closed trades: {f['closed_trades']}, net {f['closed_pnl']:+,.2f}"] if f["closed_trades"] else [])
     left = section(y, "Your account", acct, GREEN, "-")
-    kr = f["kri"]
-    comp = [f"Indicators: {kr['RED']} red, {kr['AMBER']} amber, {kr['GREEN']} green, {kr['STALE']} on old data"] + \
-        f["kri_red"]
-    right = section(y, "Compliance indicators", comp, AMBER, "-", x=108)
+    right = section(y, "The fund's bots (python -m desks trading)", f["bots"], AMBER, "No bot on paper, demo or live.",
+                    x=108)
     y = max(left, right) + 4
     old = f["feeds_old"]
-    data = ([f"{len(old)} of {f['feeds_total']} reports missing or old: " + ", ".join(old)] if old else
-            ["Every report is fresh."]) + ["Put reports on autopilot: !feeds shows how."]
+    data = ([f"{len(old)} of {f['feeds_total']} connections quiet: " + ", ".join(old)] if old else
+            ["Every connection is live."]) + ["Details: !feeds."]
     left = section(y, "How fresh the data is", data, GREY, "-")
     kc = f["kpi"]
     kp = [f"{kc.get('GREEN', 0)} green, {kc.get('AMBER', 0)} amber, {kc.get('RED', 0)} red, "

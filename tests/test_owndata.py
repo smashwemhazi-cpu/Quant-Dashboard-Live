@@ -15,29 +15,6 @@ def _ts(days=0, minutes=0):
     return (NOW - timedelta(days=days, minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def test_retention_finds_regular_contacts_gone_quiet_and_stalled_partners(tmp_path, monkeypatch):
-    _env(tmp_path, monkeypatch)
-    from jarvis.agents import assistant as a, leadfinder, owndata, radar
-
-    monkeypatch.setattr(radar, "permitted", lambda: ["ZA"])
-    with a._db() as c:
-        for i, d in enumerate((40, 35, 30)):   # a regular LP, silent 30 days
-            c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, category) VALUES (?,?,?,?)",
-                      (f"lp{i}", _ts(d), "lpbank.com", "liquidity_provider"))
-        for i, d in enumerate((40, 20, 2)):    # still writing
-            c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, category) VALUES (?,?,?,?)",
-                      (f"cl{i}", _ts(d), "client.com", "client"))
-    pid = leadfinder.add({"source": "web", "ext_id": "w1", "kind": "ib", "country": "ZA", "name": "Cape FX",
-                          "url": "https://capefx.co.za", "about": "forex academy", "audience": 5000})
-    leadfinder.update(pid, "replied", now=NOW - timedelta(days=9))
-    r = owndata.retention(NOW)
-    who = [q["who"] for q in r["gone_quiet"]]
-    assert r["partial"] and "lpbank.com" in who and "client.com" not in who and any("Cape FX" in w for w in who)
-
-    p = owndata.pipeline(NOW)
-    assert p["stages"]["replied"] == 1 and p["stale_deals"][0]["next"] == "book a call"
-
-
 def test_stop_slippage_from_own_fills_and_each_bad_fill_alerts_once(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
     from jarvis.agents import owndata, pad
@@ -59,7 +36,6 @@ def test_stop_slippage_from_own_fills_and_each_bad_fill_alerts_once(tmp_path, mo
 
 
 def test_job_without_firm_data_runs_on_own_data_and_shows_partial(tmp_path, monkeypatch):
-    monkeypatch.setenv("DONNA_BROKERAGE", "1")          # exercises the archived brokerage jobs
     _env(tmp_path, monkeypatch)
     from jarvis import scheduler
     from jarvis.agents import hq
@@ -67,17 +43,17 @@ def test_job_without_firm_data_runs_on_own_data_and_shows_partial(tmp_path, monk
     def no_file():
         raise FileNotFoundError("deals.csv")
 
-    res, partial = scheduler._firm_or_own("pipeline", no_file, lambda: {"stale_deals": []})
-    assert partial and "pipeline" in scheduler.partial_jobs()
-    scheduler.save_last("pipeline", NOW.timestamp())
-    st = hq.job_states(NOW.timestamp())["pipeline"]
+    res, partial = scheduler._firm_or_own("execution", no_file, lambda: {"stop_outs": 0})
+    assert partial and "execution" in scheduler.partial_jobs()
+    scheduler.save_last("execution", NOW.timestamp())
+    st = hq.job_states(NOW.timestamp())["execution"]
     assert st["state"] == "partial" and "own data" in st["why"]
-    d = next(d for d in hq.DUTIES + hq.ARCHIVED_DUTIES if "pipeline" in d["jobs"])
-    assert hq.duty_state(d, {"pipeline": st}) == "running on partial data"
-    assert "PARTIAL" in hq._job_line("pipeline", st, NOW.timestamp())
+    d = next(d for d in hq.DUTIES if "execution" in d["jobs"])
+    assert hq.duty_state(d, {"execution": st}) == "running on partial data"
+    assert "PARTIAL" in hq._job_line("execution", st, NOW.timestamp())
     # firm data arrives -> back to full
-    scheduler._firm_or_own("pipeline", lambda: {"stale_deals": []}, lambda: {})
-    assert "pipeline" not in scheduler.partial_jobs()
+    scheduler._firm_or_own("execution", lambda: {"stop_outs": 0}, lambda: {})
+    assert "execution" not in scheduler.partial_jobs()
 
 
 def test_guard_revenge_size_second_break_over_limit_and_day_cap():

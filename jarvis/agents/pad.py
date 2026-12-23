@@ -528,11 +528,17 @@ def pack_sections(month: str | None = None, today: date | None = None) -> tuple[
     return label, secs
 
 
+def _latin1(s: str) -> str:
+    """The built-in PDF fonts are Latin-1 only; swap the few characters reports use, drop the rest."""
+    for a, b in {"–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"',
+                 "•": "-", "…": "...", "→": "->", "≥": ">=", "≤": "<="}.items():
+        s = s.replace(a, b)
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
 def build_pdf(month: str | None = None, today: date | None = None) -> bytes:
     from fpdf import FPDF
     from fpdf.enums import XPos, YPos
-
-    from jarvis.agents.pack import _latin1
 
     label, secs = pack_sections(month, today)
     pdf = FPDF(format="A4")

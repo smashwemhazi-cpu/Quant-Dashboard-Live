@@ -28,7 +28,7 @@ from jarvis.core import audit
 from jarvis.core.config import settings
 
 CEO_WEEKDAY = int(os.getenv("DONNA_CEO_WEEKDAY", "0"))      # 0 = Monday
-LEADS_WITH_GOALS = ("growth", "compliance", "day", "desk", "trading", "self")   # team.LEADS keys that own KPIs
+LEADS_WITH_GOALS = ("day", "desk", "trading", "self")   # team.LEADS keys that own KPIs
 PAGE_HOURS = 24
 
 
@@ -78,28 +78,6 @@ def came_in(hours: int = PAGE_HOURS, now: datetime | None = None) -> list[str]:
                                 "WHERE processed_at >= ?", (since,)).fetchone()
         return [f" {n} email(s), {need} need you" if need else f" {n} email(s), none need you"] if n else []
 
-    def leads() -> list[str]:
-        from jarvis.agents import leadfinder
-
-        with leadfinder._db() as c:
-            n = c.execute("SELECT COUNT(*) FROM lead_prospects WHERE first_seen >= ?", (since,)).fetchone()[0]
-            rep = c.execute("SELECT COUNT(*) FROM lead_events WHERE status = 'replied' AND ts >= ?", (since,)).fetchone()[0]
-        L = [f" {n} new lead(s) found"] if n else []
-        return L + ([f" {rep} lead(s) replied to you"] if rep else [])
-
-    def complaints() -> list[str]:
-        from jarvis.agents import complaints as cp
-
-        with cp._db() as c:
-            n = c.execute("SELECT COUNT(*) FROM complaints WHERE received >= ?", (since,)).fetchone()[0]
-        return [f" {n} complaint(s) logged"] if n else []
-
-    def reports() -> list[str]:
-        with audit._conn() as c:
-            n = c.execute("SELECT COUNT(*) FROM audit WHERE actor = 'backoffice' AND event = 'ingest' AND ts >= ?",
-                          (since,)).fetchone()[0]
-        return [f" {n} back-office report load(s)"] if n else []
-
     def trades() -> list[str]:
         from jarvis.agents import personal
 
@@ -108,8 +86,7 @@ def came_in(hours: int = PAGE_HOURS, now: datetime | None = None) -> list[str]:
                                (since,)).fetchone()
         return [f" {n} trade(s) closed, net {'-' if net < 0 else '+'}${abs(net):,.2f}"] if n else []
 
-    for fn, label in ((mail, "mail"), (leads, "leads"), (complaints, "complaints"), (reports, "reports"),
-                      (trades, "trades")):
+    for fn, label in ((mail, "mail"), (trades, "trades")):
         out += _safe(fn, label)
     return out
 
@@ -120,38 +97,6 @@ def outbound(days: float = 30, now: datetime | None = None) -> list[dict[str, An
     now = now or _now()
     since = _iso(now - timedelta(days=days))
     rows: list[dict[str, Any]] = []
-    try:
-        from jarvis.agents import channel
-
-        with channel._db() as c:
-            for r in c.execute("SELECT id, decided, text FROM channel_posts WHERE status = 'posted' AND decided >= ?",
-                               (since,)):
-                rows.append({"ts": r["decided"], "what": f"Channel post #{r['id']}", "to": channel.channel_id() or "channel",
-                             "approved_by": "you (Post it)", "result": "posted", "text": r["text"]})
-            for r in c.execute("SELECT s.id, s.platform, s.text, s.created, s.pasted, p.decided FROM social_copies s "
-                               "JOIN channel_posts p ON p.id = s.post WHERE s.created >= ?", (since,)):
-                rows.append({"ts": r["pasted"] or r["created"], "what": f"{r['platform'].title()} copy #{r['id']}",
-                             "to": r["platform"], "approved_by": f"you (Post it, {str(r['decided'])[:16]})",
-                             "result": "pasted by you" if r["pasted"] else "ready for you to paste", "text": r["text"]})
-    except Exception as e:  # noqa: BLE001
-        audit.log("ceo", "source_error", {"source": "channel", "error": str(e)[:200]})
-    try:
-        from jarvis.agents import leadfinder
-
-        with leadfinder._outbox() as c:
-            for r in c.execute("SELECT prospect, handle, text, status, confirmed, sent FROM lead_outbox WHERE status IN "
-                               "('queued', 'sent') AND confirmed >= ?", (since,)):
-                rows.append({"ts": r["sent"] or r["confirmed"], "what": f"First message to lead #{r['prospect']}",
-                             "to": r["handle"] or "", "approved_by": f"you (confirmed {str(r['confirmed'])[:16]})",
-                             "result": r["status"], "text": r["text"]})
-    except Exception as e:  # noqa: BLE001
-        audit.log("ceo", "source_error", {"source": "lead_outbox", "error": str(e)[:200]})
-    try:
-        from jarvis.agents import leadchase
-
-        rows += leadchase.outbound(since)
-    except Exception as e:  # noqa: BLE001
-        audit.log("ceo", "source_error", {"source": "followups", "error": str(e)[:200]})
     try:
         from donna import app
 

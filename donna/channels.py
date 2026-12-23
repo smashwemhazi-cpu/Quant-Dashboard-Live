@@ -11,8 +11,7 @@ Env:
   DONNA_SMTP_HOST / _PORT / _USER / _PASSWORD / _FROM   e.g. smtp.gmail.com:465 + an app password
 
 Note: a Telegram *bot* cannot start a conversation with a user; it can only post to chats
-it was added to or users who pressed Start. Person-to-person outreach goes through the
-lead monitor's user session (donna/lead_monitor.py), never through here.
+it was added to or users who pressed Start.
 """
 from __future__ import annotations
 

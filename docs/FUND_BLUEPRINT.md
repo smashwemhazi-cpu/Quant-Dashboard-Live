@@ -9,7 +9,7 @@ a source or the words *to verify*.
 
 - **This is your own fund, not a broker's system.** The repository grew some brokerage tools along the way (IB
   recruitment, country campaigns, client compliance, LP slippage, mentions of "Vertex 1 Brokers"). The fund doesn't
-  need them, so they are switched off and will be archived. Nothing is deleted.
+  need them, so they were moved to `archive/brokerage/`. Nothing is deleted.
 - **Two systems, one job each.** DONNA is the *management system*: she runs the schedule, reports and keeps watch.
   The *trading system* is four desks, each a folder with one command: analyst, stocks, patterns & pricing, trading.
 - **At EUR 1,000 the cheapest way in is CFDs on cTrader for metals, oil, indices and FX, plus Kraken spot for crypto.**
@@ -59,9 +59,8 @@ DONNA keeps six duties (jarvis/agents/hq.py; DONNA.md is the manual):
 | Build the institution | House rules, decisions, goals, the situation room. |
 | Keep herself running | Audit log, heartbeat, backups. |
 
-The brokerage duties (client compliance, growth and leads, a broker's dealing desk) are listed in
-`hq.ARCHIVED_DUTIES`. Their 13 jobs are off the schedule. `DONNA_BROKERAGE=1` turns them back on, and `!run <job>`
-still runs one by hand.
+The brokerage work (client compliance, growth and leads, a broker's dealing desk) is in `archive/brokerage/`:
+19 agents, their 13 jobs, their tests and their manual sections. Its README says how to restore a piece.
 
 ### The trading system: four desks
 
@@ -168,8 +167,8 @@ Growth comes from the philosophy, in this order:
 
 ## What is left
 
-- **Round 2:** move the archived brokerage agents into `archive/` once nothing imports them (the briefing, CEO, KPI and
-  situation-room agents still do), and remove the "Vertex 1 Brokers" wording from what is left.
+- **Fund compliance:** nothing automates the fund's own regulatory work yet (the FSC licence, filings, investor
+  reporting). The House has a "licence" system waiting as an idea for when you take outside money.
 - Patterns desk: one table of which pattern passed on which market, built from the labs' results.
 - Stocks desk: a stock list without survivorship bias (index members as of each date).
 - Broker checks marked *to verify* above, done by you with each broker before you open an account.

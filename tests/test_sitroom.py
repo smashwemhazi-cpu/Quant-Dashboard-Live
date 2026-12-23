@@ -1,4 +1,4 @@
-"""The situation room: seven fronts, standing orders, drift escalation."""
+"""The situation room: five fronts, standing orders, drift escalation."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -16,9 +16,6 @@ def test_sitrep_shows_every_front_with_its_lead_and_dark_when_unconnected(tmp_pa
 
     fr = {f["key"]: f for f in sitroom.fronts()}
     assert set(fr) == {"money", "discipline", "work", "systems", "house"}     # brokerage fronts archived
-    monkeypatch.setenv("DONNA_BROKERAGE", "1")
-    assert {f["key"] for f in sitroom.fronts()} >= {"compliance", "growth"}
-    monkeypatch.delenv("DONNA_BROKERAGE")
     assert fr["money"]["status"] == "DARK" and fr["money"]["lead"] == "Trading coach"
     out = discord_bot.handle("!sitrep")
     assert "SITREP" in out and "ORDERS" in out and "WHAT WE'RE UP TO" in out and "MONEY & RISK" in out

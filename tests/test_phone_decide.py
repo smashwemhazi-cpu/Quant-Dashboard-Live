@@ -13,22 +13,24 @@ def _env(tmp_path, monkeypatch):
 
 def test_each_item_gets_its_own_card_with_the_exact_text_and_buttons(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
-    from donna import phone
-    from jarvis.agents import channel
+    from donna import app, phone
 
-    pid = channel.propose("Take breaks from the screen. Tired decisions are rarely good ones.", "test")["id"]
+    app.init_db()
+    aid = app.stage_action("gmail", "SEND_REPLY", "partner@x.com", {"sender": "partner@x.com"},
+                           "Thanks, the statement is attached. Tired decisions are rarely good ones.")
     cards = phone.decide_cards()
     assert cards[0][1] is None and "One message each" in cards[0][0]
-    body, markup = next(c for c in cards[1:] if "Post to the Vertex 1 channel" in c[0])
-    assert "EXACT TEXT:" in body and "Tired decisions" in body and "losing money" in body
+    body, markup = next(c for c in cards[1:] if "Send this reply?" in c[0])
+    assert "EXACT TEXT:" in body and "Tired decisions" in body
     data = [b["callback_data"] for row in markup["inline_keyboard"] for b in row]
     assert len(data) == 3 and all(len(d.encode()) <= 64 for d in data)
 
-    yes = next(d for d in data if d.startswith("dk:y:"))
-    msg, new = phone.on_callback({"data": yes, "from": {"id": 1}})
-    assert "READY TO PASTE" in msg and new["inline_keyboard"][0][0]["callback_data"] == "noop"
-    assert channel.get(pid)["status"] == "approved"
-    again, _ = phone.on_callback({"data": yes, "from": {"id": 1}})
+    no = next(d for d in data if d.startswith("dk:n:"))
+    msg, new = phone.on_callback({"data": no, "from": {"id": 1}})
+    assert "Rejected" in msg and new["inline_keyboard"][0][0]["callback_data"] == "noop"
+    with app.db() as c:
+        assert c.execute("SELECT status FROM actions WHERE action_id = ?", (aid,)).fetchone()[0] == "REJECTED"
+    again, _ = phone.on_callback({"data": no, "from": {"id": 1}})
     assert again.startswith("Already answered")
 
 

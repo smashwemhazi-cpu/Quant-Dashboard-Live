@@ -50,17 +50,13 @@ def test_no_rejects_and_nothing_goes_out(tmp_path, monkeypatch):
 
 def test_page_shows_what_came_in_and_what_needs_yes(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
-    from jarvis.agents import assistant as a, ceo, leadfinder, radar
-
-    monkeypatch.setattr(radar, "permitted", lambda: ["ZA"])
+    from jarvis.agents import assistant as a, ceo
     with a._db() as c:
         c.execute("INSERT INTO email_seen (msg_id, received, sender_domain, subject, category, urgency, summary, "
                   "needs_reply, processed_at) VALUES ('<1>', '2026-12-08', 'psp.com', 'Settlement', 'other', 'high', "
                   "'confirm', 1, ?)", (a._now(),))
-    leadfinder.add({"source": "web", "ext_id": "w1", "kind": "ib", "country": "ZA", "name": "Cape FX Academy",
-                    "url": "https://capefx.co.za", "about": "forex academy", "audience": 5000})
     text = ceo.page_text()
-    assert "CAME IN" in text and "1 email(s), 1 need you" in text and "1 new lead(s) found" in text
+    assert "CAME IN" in text and "1 email(s), 1 need you" in text
     assert "WENT OUT" in text and "Nothing left the firm." in text and "NEEDS YOUR YES" in text
     assert "CAME IN" in ceo.command("!page", "")
 
@@ -72,10 +68,10 @@ def test_monday_sets_one_goal_per_lead_from_its_worst_kpi_and_next_monday_scores
     rows = [
         {"key": "day_overdue_tasks", "dept": "admin", "name": "Overdue tasks", "status": "AMBER", "value": 2,
          "target": 0, "amber": 3, "unit": "", "dir": "max"},
-        {"key": "co_overdue_cases", "dept": "compliance", "name": "Overdue compliance cases", "status": "RED",
-         "value": 6, "target": 0, "amber": 4, "unit": "", "dir": "max"},
-        {"key": "co_kyc_pending", "dept": "compliance", "name": "KYC pending", "status": "AMBER", "value": 5,
-         "target": 3, "amber": 9, "unit": "", "dir": "max"},
+        {"key": "tr_stops", "dept": "trading", "name": "Open positions with a hard stop", "status": "RED",
+         "value": 50, "target": 100, "amber": 100, "unit": "%", "dir": "min"},
+        {"key": "tr_drawdown", "dept": "trading", "name": "Worst fall", "status": "AMBER", "value": 12,
+         "target": 10, "amber": 15, "unit": "%", "dir": "max"},
         {"key": "desk_wraps", "dept": "desk", "name": "Wraps", "status": "GREEN", "value": 5, "target": 5,
          "amber": 4, "unit": "", "dir": "min"},
     ]
@@ -83,7 +79,7 @@ def test_monday_sets_one_goal_per_lead_from_its_worst_kpi_and_next_monday_scores
     monday = datetime(2026, 12, 7, 3, tzinfo=timezone.utc)
     r = ceo.weekly_job(monday)
     got = {g["lead"]: g["kpi"] for g in r["set"]}
-    assert got == {"day": "day_overdue_tasks", "compliance": "co_overdue_cases"}   # red beats amber; green: no goal
+    assert got == {"day": "day_overdue_tasks", "trading": "tr_stops"}   # red beats amber; green: no goal
     assert ceo.weekly_job(monday + timedelta(days=1)) is None                     # once a week
     monkeypatch.setattr(kpi, "score_one", lambda key, now=None, tg=None, states=None:
                         {"status": "GREEN" if key == "day_overdue_tasks" else "RED", "value": 0 if key == "day_overdue_tasks" else 7})
@@ -91,7 +87,7 @@ def test_monday_sets_one_goal_per_lead_from_its_worst_kpi_and_next_monday_scores
     monkeypatch.setattr(ceo, "_now", lambda: monday + timedelta(days=1))
     assert "G1" in ceo.ceo_text() and "by Friday" in ceo.ceo_text()
     nxt = ceo.weekly_job(monday + timedelta(days=7))
-    assert {g["kpi"]: g["status"] for g in nxt["closed"]} == {"day_overdue_tasks": "met", "co_overdue_cases": "missed"}
+    assert {g["kpi"]: g["status"] for g in nxt["closed"]} == {"day_overdue_tasks": "met", "tr_stops": "missed"}
     assert ceo.drop("G99").startswith("No active goal")
 
 

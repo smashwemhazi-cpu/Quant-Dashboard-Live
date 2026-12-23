@@ -23,14 +23,14 @@ log = logging.getLogger("jarvis.scheduler")
 
 
 # Alerts that used to reach only the audit log. Set JARVIS_ALERT_TARGETS (e.g. discord:personal) to receive
-# them; JARVIS_ALERT_EVENTS picks which (the full list: retention_scan, execution_alert, stale_deals,
-# desk_report, lp_slippage_alert, morning_brief). Reports that already deliver themselves are not repeated.
+# them; JARVIS_ALERT_EVENTS picks which (execution_alert, morning_brief). Reports that already deliver
+# themselves are not repeated.
 ALERT_TARGETS = [t for t in os.getenv("JARVIS_ALERT_TARGETS", "").split(",") if t]
 ALERT_EVENTS = {e.strip() for e in os.getenv(
-    "JARVIS_ALERT_EVENTS", "execution_alert,lp_slippage_alert,morning_brief").split(",") if e.strip()}
+    "JARVIS_ALERT_EVENTS", "execution_alert,morning_brief").split(",") if e.strip()}
 
 
-DESK_ALERTS = {"execution_alert", "lp_slippage_alert"}   # these go through the alert protocol (jarvis/agents/alerts)
+DESK_ALERTS = {"execution_alert"}   # these go through the alert protocol (jarvis/agents/alerts)
 
 
 def alert_text(payload: Any) -> str:
@@ -112,97 +112,18 @@ def _firm_or_own(job: str, firm: Callable[[], Any], own: Callable[[], Any]) -> t
     return res, False
 
 
-def job_retention() -> None:
-    from jarvis.agents import owndata
-
-    res, partial = _firm_or_own("retention", lambda: agents()["clients"].at_risk(min_score=60, limit=10),
-                                owndata.retention)
-    notify("retention_scan", res["gone_quiet"] if partial else res)
-
-
 def job_execution() -> None:
     from jarvis.agents import owndata
 
     rep, _ = _firm_or_own("execution", lambda: agents()["execution"].report(), owndata.execution)
     if rep.get("fill_rate_pct", 100) < 98 or rep.get("slippage_breaches", 0) > 0:
-        if rep.get("partial"):   # own fills: each bad stop fill is raised once by lp_slippage; here audit only
+        if rep.get("partial"):   # own fills: each bad stop is raised once below; here audit only
             audit.log("scheduler", "execution_own", rep)
         else:
             notify("execution_alert", rep)
-
-
-def job_pipeline() -> None:
-    from jarvis.agents import owndata
-
-    res, _ = _firm_or_own("pipeline", lambda: agents()["pipeline"].analyse(), owndata.pipeline)
-    notify("stale_deals", res["stale_deals"])
-
-
-def job_desk_report() -> None:
-    from jarvis.agents import owndata
-
-    res, _ = _firm_or_own("desk_report", lambda: agents()["dealing"].desk_report(), owndata.desk)
-    notify("desk_report", res)
-
-
-def job_lp_slippage() -> None:
-    from jarvis.agents import owndata
-
-    res, partial = _firm_or_own("lp_slippage", lambda: agents()["dealing"].slippage(),
-                                lambda: {"episodes": owndata.slippage_new()})
-    eps = [e for e in res["episodes"] if e["raise_with_lp"]]
-    if eps:
-        notify("lp_slippage_alert", [{"what": e["why"]} for e in eps[:5]] if partial else eps[:5])
-
-
-def job_backoffice_ingest() -> None:
-    r = agents()["backoffice"].ingest()
-    if r.get("files"):
-        notify("backoffice_ingest", r)
-        # new data -> run the compliance rules and turn lead backlogs into tasks straight away
-        notify("compliance_scan", agents()["compliance"].run_scan())
-        from jarvis.agents import growth
-
-        s = growth.leads_summary()
-        if "error" not in s:
-            notify("lead_tasks", growth.lead_tasks(s))
-
-
-def job_report_mail() -> None:
-    """Reports emailed by cTrader / Syntellicore -> inbox -> the normal ingest, straight away."""
-    from jarvis.agents import backoffice
-
-    r = backoffice.fetch_mail_reports()
-    if "error" in r:
-        if r["error"].startswith("NO DATA"):
-            return
-        raise RuntimeError(r["error"])
-    saved = [f for f in r["files"] if f["status"] == "SAVED"]
-    if saved:
-        notify("report_mail", saved)
-        job_backoffice_ingest()
-        from jarvis.agents.personal import PERSONAL_TARGETS
-
-        from jarvis.agents import alerts
-
-        alerts.raise_alert("reports_loaded", "Picked up from your email and loaded: " +
-                           ", ".join(f"{f['kind']} ({f['file']})" for f in saved))
-
-
-def job_compliance_report() -> None:
-    notify("compliance_report", agents()["compliance"].daily_report(send=True).get("delivery"))
-
-
-def job_marketing_drafts() -> None:
-    from jarvis.agents import growth
-    from jarvis.agents.personal import PERSONAL_TARGETS
-
-    if not os.getenv("ANTHROPIC_API_KEY") or not PERSONAL_TARGETS:
-        return
-    from donna.channels import broadcast
-
-    notify("marketing_drafts", broadcast(growth.drafts_text(growth.draft_posts()), PERSONAL_TARGETS,
-                                         title="D.O.N.N.A marketing drafts"))
+    bad = owndata.slippage_new()           # each of your stops filled past its level, raised once
+    if bad:
+        notify("execution_alert", [{"what": b["why"]} for b in bad[:5]])
 
 
 def job_inbox_triage() -> None:
@@ -271,9 +192,8 @@ def job_morning_brief() -> None:
     from jarvis.core.brain import Brain
 
     brief = Brain().ask([{"role": "user", "content":
-        "Morning brief: dealing desk report (LP slippage episodes, toxic traders, exposure), "
-        "market regime + macro, execution issues overnight, top 5 at-risk clients, "
-        "stale deals over 14 days, my overdue tasks. Max 250 words, bullets."}], user="scheduler",
+        "Morning brief for the fund: market regime + macro, the fund's open positions and stops, "
+        "execution issues overnight, my overdue tasks. Max 250 words, bullets."}], user="scheduler",
         level=depth.pick(["brief"])["level"], jobs=["brief"])
     notify("morning_brief", brief)
 
@@ -286,12 +206,6 @@ def job_ctrader_positions() -> None:
     r = ctrader_feed.poll()
     if "error" in r:
         raise RuntimeError(r["error"])  # reported once per failing run by job_failed
-
-
-def job_growth_review() -> None:
-    r = agents()["copilot"].weekly(send=True)
-    if "skipped" not in r:
-        notify("growth_review", r.get("delivery"))
 
 
 def job_heartbeat() -> None:
@@ -312,34 +226,6 @@ def job_heartbeat() -> None:
     r = google_bridge.call("heartbeat", release=rel.read_text().strip() if rel.exists() else "dev")
     if "error" in r:
         raise RuntimeError(f"uptime heartbeat: {r['error']}")
-
-
-def job_sanctions_lists() -> None:
-    from jarvis.agents import screening
-
-    r = screening.refresh()
-    notify("sanctions_lists", r)
-    if not screening.loaded() and all(isinstance(v, str) for v in r.values()):
-        # never screen against nothing in silence: this shows in !status and the job alert
-        raise RuntimeError("Sanctions lists could not be downloaded and none are loaded - client screening is "
-                           f"not running ({r})")
-
-
-def job_partner_radar() -> None:
-    """The weekly Lead Finder (YouTube radar + web search; Telegram is searched daily by the lead monitor)."""
-    from jarvis.agents import leadfinder
-
-    r = leadfinder.weekly(send=True)
-    if "error" in r:
-        raise RuntimeError(r["error"])  # "NO DATA ..." = not set up: the job waits quietly
-    if "skipped" not in r:
-        notify("partner_radar", {"countries": r["countries"], "found": r["found"], "problems": r["problems"]})
-
-
-def job_weekly_pack() -> None:
-    r = agents()["pack"].weekly(send=True)
-    if "skipped" not in r:
-        notify("weekly_pack", r.get("delivery"))
 
 
 def job_weekly_picture() -> None:
@@ -437,17 +323,8 @@ def job_ceo() -> None:
         notify("ceo_week", {"week": r["week"], "goals": len(r["set"]), "closed": len(r["closed"])})
 
 
-def job_content() -> None:
-    """Monday: plan the week's five channel posts; each waits for SH's 'Post it' on its day."""
-    from jarvis.agents import contentcal
-
-    r = contentcal.job()
-    if r and r["planned"]:
-        notify("content_calendar", {"week": r["week"], "posts": len(r["planned"])})
-
-
 def job_sitroom() -> None:
-    """The situation room: picture of the seven fronts, escalate drift and missed standing orders."""
+    """The situation room: picture of the five fronts, escalate drift and missed standing orders."""
     from jarvis.agents import sitroom
 
     r = sitroom.watch()
@@ -464,19 +341,11 @@ def job_alert_repeat() -> None:
 # (name, every_n_minutes, weekday_only_hour or None, fn)
 JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("execution", 15, None, job_execution),
-    ("backoffice_ingest", 15, None, job_backoffice_ingest),
-    ("report_mail", 30, None, job_report_mail),                                            # emailed reports
-    ("lp_slippage", 60, None, job_lp_slippage),
-    ("desk_report", 60 * 24, 6, job_desk_report),
-    ("retention", 60 * 6, None, job_retention),
-    ("pipeline", 60 * 24, None, job_pipeline),
     ("morning_dispatch", 60 * 24, 6, job_morning_dispatch),   # 06:00 UTC, before London
     ("daily_wrap", 60 * 24, int(os.getenv("JARVIS_WRAP_UTC_HOUR", "22")), job_daily_wrap),  # default 22:00 UTC, after the NY close
     ("morning_brief", 60 * 24, 7, job_morning_brief),
     ("inbox_triage", 15, None, job_inbox_triage),
     ("my_day", 60 * 24, int(os.getenv("JARVIS_MYDAY_UTC_HOUR", "4")), job_my_day),
-    ("compliance_report", 60 * 24, int(os.getenv("JARVIS_COMPLIANCE_UTC_HOUR", "5")), job_compliance_report),
-    ("marketing_drafts", 60 * 24, int(os.getenv("JARVIS_CONTENT_UTC_HOUR", "6")), job_marketing_drafts),
     ("shutdown", 60 * 24, int(os.getenv("JARVIS_SHUTDOWN_UTC_HOUR", "16")), job_shutdown),  # evening close-out
     ("nudges", 5, None, job_nudges),                                                       # meeting reminders
     ("watch", 15, None, job_watch),                                                        # moves, deadlines, leads, bots, stops
@@ -485,8 +354,6 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     # the two digests: same hours as the my-day brief and the shutdown they replace
     ("morning", 60 * 24, int(os.getenv("JARVIS_MYDAY_UTC_HOUR", "4")), job_morning),
     ("evening", 60 * 24, int(os.getenv("JARVIS_SHUTDOWN_UTC_HOUR", "16")), job_evening),
-    ("growth_review", 60 * 24, int(os.getenv("JARVIS_GROWTH_UTC_HOUR", "5")), job_growth_review),  # on DONNA_GROWTH_WEEKDAY
-    ("weekly_pack", 60 * 24, int(os.getenv("JARVIS_PACK_UTC_HOUR", "5")), job_weekly_pack),  # PDF on DONNA_PACK_WEEKDAY
     ("weekly_picture", 60 * 24, int(os.getenv("JARVIS_WEEKLY_UTC_HOUR", "13")), job_weekly_picture),  # Fridays
     ("pad_pack", 60 * 24, int(os.getenv("JARVIS_PACK_UTC_HOUR", "5")), job_pad_pack),  # PDF on DONNA_PAD_PACK_DAY
     # the fund: no fixed hour, so they also run at weekends (crypto never closes); each job decides when it is due
@@ -500,9 +367,6 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("sitroom", 30, None, job_sitroom),                                                    # eyes on every front
     ("house", 60 * 24, int(os.getenv("DONNA_HOUSE_UTC_HOUR", "14")), job_house),          # rules audit, reviews
     ("ceo", 60 * 24, int(os.getenv("DONNA_CEO_UTC_HOUR", "3")), job_ceo),                 # Monday: goals per team lead
-    ("content", 60 * 24, int(os.getenv("DONNA_CONTENT_UTC_HOUR", "4")), job_content),     # Monday: the week's posts
-    ("sanctions_lists", 60 * 24, int(os.getenv("JARVIS_SANCTIONS_UTC_HOUR", "3")), job_sanctions_lists),
-    ("partner_radar", 60 * 24, int(os.getenv("JARVIS_RADAR_UTC_HOUR", "6")), job_partner_radar),  # on DONNA_RADAR_WEEKDAY
 ]
 
 
@@ -511,16 +375,9 @@ def active_jobs() -> list[tuple[str, int, int | None, Callable[[], None]]]:
     DONNA_DIGEST=0: the old separate reports, no digests."""
     from jarvis.agents.rhythm import DIGEST, REPLACED_JOBS
 
-    skip = set(REPLACED_JOBS if DIGEST else {"morning", "evening"}) | archived_jobs()
+    skip = REPLACED_JOBS if DIGEST else {"morning", "evening"}
     return [j for j in JOBS if j[0] not in skip]
 
-
-def archived_jobs() -> set[str]:
-    """The brokerage jobs (hq.ARCHIVED_DUTIES): off the schedule unless DONNA_BROKERAGE=1. !run still runs one."""
-    from jarvis.agents.hq import ARCHIVED_DUTIES, archived_keys
-
-    off = archived_keys()
-    return {j for d in ARCHIVED_DUTIES if d["key"] in off for j in d["jobs"]}
 
 
 def _state() -> sqlite3.Connection:
@@ -566,8 +423,6 @@ SETUP_ERRORS = {
     "client_auth_failure": "cTrader: Client ID / Secret refused (new app not approved or not entered yet)",
     "trading permission": "cTrader: token has trading permission - needs a read-only one",
     "access_token_invalid": "cTrader: token expired or invalid - get a new one",
-    "youtube: api key refused": "Partner Radar: YouTube API key refused - check it (vertex1-connect radar)",
-    "web search: brave refused": "Lead Finder: Brave Search key refused - check it (vertex1-connect leads)",
     "credit balance": "Claude: credit used up - top up at console.anthropic.com > Plans & Billing",
     "older copy": "Google bridge: the script in your Google account needs its update (paste the new "
                   "google-bridge.gs, then Deploy > Manage deployments > pencil > New version)",
@@ -601,7 +456,7 @@ TRANSIENT = re.compile(r"unreachable|CANT_ROUTE_REQUEST|cannot route|rate limit|
                        r"REQUEST_FREQUENCY_EXCEEDED|timeout|timed out|temporarily|connection (?:closed|reset|aborted)|"
                        r"ClientConnector|ServerDisconnected|\b50[234]\b|overloaded|try again", re.I)
 # jobs that read a market server, which is closed (and often in maintenance) from Friday night to Sunday night
-MARKET_JOBS = {"ctrader_positions", "execution", "lp_slippage"}
+MARKET_JOBS = {"ctrader_positions", "execution"}
 
 
 def is_transient(e: Exception) -> bool:

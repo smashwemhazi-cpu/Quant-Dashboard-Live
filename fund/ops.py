@@ -1,4 +1,4 @@
-"""Fund automation run by the JARVIS scheduler on the Vertex 1 server.
+"""Fund automation run by the JARVIS scheduler on the fund's server.
 
   1. krakenbot paper, once a day after 00:05 UTC (7 days a week: crypto never closes).
      Simulated fills on live Kraken prices; no keys. Ledgers live in KRAKENBOT_PAPER_DIR.

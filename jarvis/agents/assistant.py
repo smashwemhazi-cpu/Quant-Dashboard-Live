@@ -652,15 +652,6 @@ def triage_inbox(max_messages: int = 40, client: Any = None) -> dict[str, Any]:
                          "addressed": who["role"] if who["role"] != "unknown" else who["greeting"],
                          **({"handled": True} if m.get("handled") else {}),
                          **({"opened": True} if m.get("opened") else {})}
-                try:
-                    from jarvis.agents import complaints
-
-                    cid = complaints.from_email(subject, r["summary"], r["category"], domain, m["id"], m["received"],
-                                                fyi=r.get("fyi"))
-                    if cid:
-                        entry["complaint_id"] = cid
-                except Exception as e:  # noqa: BLE001 - the register must never stop triage
-                    entry["complaint_error"] = f"{type(e).__name__}: {e}"
                 done.append(entry)
         except ConnectionError as e:
             return {"error": str(e), "processed": done}
@@ -721,7 +712,7 @@ _NEXT_STEP = {
     "kyc_compliance": "Check the client's file and KYC documents, then reply.",
     "payments": "Check the payment in the back office or PSP portal first, then reply.",
     "liquidity_provider": "Check it against the LP agreement or price feed, then reply.",
-    "client": "Check the client's account, then reply. If it's a complaint, log it: !complaints.",
+    "client": "Check the account in question, then reply.",
 }
 
 
@@ -897,16 +888,6 @@ def brief(words: str) -> str:
                                             or [" nothing"])
     steps += [f"!email {r['ref']} to read it, !handled {r['ref']} if it's dealt with" for r in owed[:2]]
     L += ["", recall(" ".join(terms[:1]) if len(terms) == 1 else words, days=45, limit=6)]
-    try:
-        from jarvis.agents import leadfinder
-
-        with leadfinder._db() as db:
-            leads = [dict(r) for r in db.execute("SELECT id, name, status, url FROM lead_prospects")
-                     if match(f"{r['name']} {r['url']}")]
-        if leads:
-            L += ["", "IN THE LEAD FINDER"] + [f" #{x['id']} {x['name']} ({x['status']}) {x['url']}" for x in leads[:4]]
-    except Exception:  # noqa: BLE001
-        pass
     L += ["", "NEXT STEPS"] + ([f" {i}. {s}" for i, s in enumerate(steps, 1)] or [" Nothing outstanding. You're clear."])
     return "\n".join(L)
 

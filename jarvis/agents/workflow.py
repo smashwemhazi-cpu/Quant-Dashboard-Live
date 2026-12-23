@@ -140,8 +140,8 @@ def suggestions(a: dict[str, Any]) -> list[str]:
         out.append(f"{a['replies_owed']} emails asked you something. Use !draft <task id> and I'll write the reply "
                    f"into your Gmail Drafts for you to check and send.")
     for stem, n in a["repeats"][:2]:
-        out.append(f"\"{stem} ...\" came up {n} times. If it's a regular duty, make it a recurring item "
-                   f"(!oblig add <name> | YYYY-MM-DD | monthly) so it's planned, not chased.")
+        out.append(f"\"{stem} ...\" came up {n} times. If it's a regular duty, make it a recurring task "
+                   f"with a due date so it's planned, not chased.")
     if a["overdue"] >= 5 or a["stale"] >= 10:
         out.append(f"{a['overdue']} tasks are overdue and {a['stale']} have sat open for over a week. Ten minutes "
                    f"with !tasks to close or drop the dead ones makes the list trustworthy again.")
@@ -190,18 +190,12 @@ def workflow_text(days: int = 7) -> str:
 
 # ------------------------------------------------------------------ diary
 def diary_text(days: int = 7, now: datetime | None = None) -> str:
-    from jarvis.agents import compliance
-
     now = now or datetime.now(LOCAL_TZ)
     today = now.date()
     cal = assistant.calendar_events(day=today, days=days)
     if "error" in cal:
         return f"Diary not readable: {cal['error']}"
     tasks = assistant.list_tasks()
-    try:
-        obligations = compliance.list_obligations(days)
-    except Exception:  # noqa: BLE001 - the diary must show even if the compliance DB is unreadable
-        obligations = []
     L = [f"DIARY - next {days} days"]
     overdue = [t for t in tasks if t["due"] and t["due"] < today.isoformat()]
     if overdue:
@@ -210,14 +204,12 @@ def diary_text(days: int = 7, now: datetime | None = None) -> str:
         d = today + timedelta(days=i)
         evs = [e for e in cal["events"] if e["start"][:10] == d.isoformat()]
         due = [t for t in tasks if t["due"] == d.isoformat()]
-        obs = [o for o in obligations if o["due"] == d.isoformat()]
         slots = free_slots(d, cal["events"], now if i == 0 else None)
-        if not (evs or due or obs or slots):
+        if not (evs or due or slots):
             continue
         L += ["", d.strftime("%a %d %b") + (" (today)" if i == 0 else "")]
         L += [f" {'all day' if e['all_day'] else e['start'][11:] + '-' + e['end']}  {e['title'][:60]}" for e in evs]
         L += [f" DUE  #{t['id']} {t['title'][:60]}" for t in due]
-        L += [f" DEADLINE  {o['name'][:60]}" for o in obs]
         if slots:
             L.append(" Free: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in slots[:4]))
     L += ["", "Add: !diary add <title> | YYYY-MM-DD HH:MM | 45m    Focus time: !diary block <task id>"]
