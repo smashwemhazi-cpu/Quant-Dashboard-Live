@@ -43,8 +43,9 @@ DUTIES: list[dict[str, Any]] = [
               "working days, overdue tasks 3 or fewer, focus time booked, nothing waiting for your OK over a day)."},
     {"key": "desk", "name": "Run the analyst desk",
      "promise": "Each weekday morning sends the analyst desk's scan: which futures, metals, energy, grains, "
-                "indices, currencies and crypto markets are coiled or breaking out, with the breakout levels, a "
-                "2-ATR stop and how to trade each one at the fund's size. Writes the morning dispatch and the "
+                "indices, currencies and crypto markets are coiled or breaking out, which way to trade each one "
+                "(the trend side only, and whether that is proven for its group), the entry line, a 2-ATR stop and "
+                "how to trade it at the fund's size. Writes the morning dispatch and the "
                 "daily wrap, and watches big moves.",
      "agents": ["market", "briefing", "watch"],
      "jobs": ["analyst_desk", "morning_dispatch", "daily_wrap", "morning_brief", "watch"],
@@ -71,14 +72,15 @@ DUTIES: list[dict[str, Any]] = [
      "promise": "Runs the firm's operating system with you: proposes house rules (SOPs) one at a time from your own "
                 "data, checks the ones you adopt every day, tracks your habits and the growth & investment plan, "
                 "keeps the decision log and the register of every system with its owner and KPI, scores the eight "
-                "pillars of the institution and reviews it all with you weekly, monthly and quarterly. As your first "
-                "lieutenant she keeps a situation room on five fronts every 30 minutes, holds each team lead to its "
+                "pillars of the institution and reviews it all with you weekly, monthly and quarterly. "
+                "Keeps the fund's own legal work, for your money only: the filing calendar, the own-money guard and "
+                "your monthly statement. As your first lieutenant she keeps a situation room on five fronts every 30 minutes, holds each team lead to its "
                 "standing orders and escalates anything that gets worse. As the CEO desk she gives each team lead "
                 "one goal a week from its worst KPI, and every morning one page: what came in, what went out "
                 "(only what you approved) and what needs your yes.",
-     "agents": ["house", "sitroom", "ceo"],
-     "jobs": ["house", "sitroom", "ceo"],
-     "commands": "!page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
+     "agents": ["house", "sitroom", "ceo", "legal"],
+     "jobs": ["house", "sitroom", "ceo", "fund_legal"],
+     "commands": "!legal !statement !page !outbox !ceo !sitrep !house !rules !rule !habits !habit !goals !goal !decided !systems !system !house review",
      "proof": "!sitrep always answers where we are and what we're up to; a front that gets worse reaches you "
               "within 30 minutes; a review every Friday, monthly and quarterly; the institution score rises."},
     {"key": "self", "name": "Keep herself honest and running",
@@ -92,7 +94,7 @@ DUTIES: list[dict[str, Any]] = [
 ]
 
 # The brokerage duties this repository once carried (client compliance, IB and lead growth, a broker's dealing
-# desk) were moved to archive/brokerage/ with their agents: the fund doesn't need them.
+# desk) were removed with their agents: the fund doesn't need them. Git history keeps them (commit 1a7cc00).
 
 BOUNDARIES = [
     "Never places, changes or closes a trade, and never moves money.",

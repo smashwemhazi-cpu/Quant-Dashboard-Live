@@ -79,8 +79,9 @@ RULE_LIBRARY: dict[str, tuple[str, str, str, str, str]] = {
                   "No more than 10 trades in one day on your personal account (the PAD policy number).",
                   "More trades after the tenth were rarely better trades.", "tr_overtrading"),
     "deadlines": ("compliance", "No regulatory deadline passes",
-                  "Every filing the fund owes (licence, accounts, tax) is done before its due date, kept in the diary.",
-                  "A missed filing is the fastest way to lose a licence.", ""),
+                  "Every filing the fund owes (accounts, tax, annual return) is done before its due date "
+                  "(fund/compliance.py keeps the calendar).",
+                  "A late filing brings penalties and, for a company, can end in strike-off.", "fund_filings_late"),
     "paper_first": ("growth", "No bot trades real money before its paper and demo runs",
                     "A strategy goes research -> paper -> demo -> live (fund/bots.py), and each step needs its exit "
                     "criteria met and your approval.", "Most backtests fail live; the stages find out cheaply.", ""),
@@ -126,7 +127,8 @@ HABIT_LIBRARY: dict[str, tuple[str, str, str, int, str]] = {
 FIRM_SYSTEMS: dict[str, tuple[str, str, str, str, str]] = {
     "desks": ("The four desks (python -m desks)", "operations", "running", "", ""),
     "bot_pipeline": ("Bot pipeline: research, paper, demo, live (fund/bots.py)", "risk", "running", "tr_max_loss", ""),
-    "licence": ("Fund licence and regulator filings (FSC Mauritius)", "compliance", "idea", "", ""),
+    "licence": ("Fund compliance: own money only, filing calendar, owner's statement (fund/compliance.py)",
+                "compliance", "running", "fund_filings_late", "DONNA"),
     "treasury": ("Treasury & firm reserve", "capital", "idea", "", ""),
     "investing": ("Own investment plan (beyond trading)", "capital", "idea", "", ""),
     "people": ("Roles, hiring & training", "people", "idea", "", ""),

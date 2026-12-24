@@ -47,6 +47,8 @@ HELP = ("D.O.N.N.A commands:\n"
         "!mandate                   what I do for you, how you can tell, and what I never do\n"
         "!desk                      your PA standard: the eight outcomes that mean 'done', green/amber/red\n"
         "!analysis                  the weekly analysis: your trades, work flow, agents and jobs, KPIs\n"
+        "!legal                     the fund's filings, the own-money check, what is still to verify\n"
+        "!statement [YYYY-MM]       your monthly statement: equity, money in and out, profit, drawdown\n"
         "!edge  !edge 30            your trading edge: break-even win rate, behaviour after losses, best/worst\n"
         "                           symbols and sessions, and which rules would have helped (default 90 days)\n"
         "!day  !day 2026-11-06      one trading day vs the market: what it did, what you did, what the gap cost,\n"
@@ -349,8 +351,8 @@ def handle(text: str, channel: str = "") -> str | None:
         # read-only: anything that would write or send still needs approval in the console.
         # Goes through mind.chat so a follow-up !ask remembers the previous one.
         return mind.chat(rest, channel=f"discord:{channel.lower()}", allow_writes=False)
-    from jarvis.agents import (alerts, ceo, desk, edge, feeds, followup, guard, hq, kpi, house, meetings, sitroom, owndata,
-                               pad, policies, review, roster, selfcare, team, vsmarket, weekly, workflow)
+    from jarvis.agents import (alerts, ceo, desk, edge, feeds, followup, guard, hq, kpi, house, legal, meetings, sitroom,
+                               owndata, pad, policies, review, roster, selfcare, team, vsmarket, weekly, workflow)
 
     from jarvis.agents import decide as decide_list
     from jarvis.core import depth
@@ -361,7 +363,7 @@ def handle(text: str, channel: str = "") -> str | None:
              or hq.command(cmd, rest) or pad.command(cmd, rest) or kpi.command(cmd, rest)
              or feeds.command(cmd, rest) or policies.command(cmd, rest) or weekly.command(cmd, rest)
              or alerts.command(cmd, rest) or meetings.command(cmd, rest) or desk.command(cmd, rest)
-             or edge.command(cmd, rest) or vsmarket.command(cmd, rest)
+             or edge.command(cmd, rest) or vsmarket.command(cmd, rest) or legal.command(cmd, rest)
              or review.command(cmd, rest) or guard.command(cmd, rest) or owndata.command(cmd, rest))
     if reply is not None:
         return reply

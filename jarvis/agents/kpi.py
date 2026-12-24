@@ -27,7 +27,7 @@ from jarvis.core.config import settings
 from jarvis.core.registry import Agent, register, tool
 
 # fix first: protect KPIs that, when red, go to the top of every scorecard
-BRAKE_KEYS = ("self_audit_ok", "tr_stops")
+BRAKE_KEYS = ("self_audit_ok", "tr_stops", "fund_own_money")
 
 
 def _parse(iso: str | None) -> datetime | None:
@@ -55,6 +55,8 @@ STARTER: dict[str, tuple[str, str, str, str, float, float, str]] = {
     "desk_wraps": ("desk", "Days the daily wrap went out (7 days)", "grow", "min", 5, 4, ""),
     "self_jobs_ok": ("self", "Scheduled jobs not failing", "protect", "min", 95, 85, "%"),
     "self_audit_ok": ("self", "Audit trail intact", "protect", "min", 1, 1, "yes"),
+    "fund_own_money": ("admin", "The fund holds the owner's money only", "protect", "min", 1, 1, "yes"),
+    "fund_filings_late": ("admin", "Fund filings past their due date", "protect", "max", 0, 0, ""),
     "self_heartbeat": ("self", "Minutes since the last heartbeat", "protect", "max", 20, 60, "m"),
     "tr_lots_min": ("trading", "Lots traded in 7 days (activity floor)", "grow", "min", 1, 0.5, "lots"),
     "tr_lots_max": ("trading", "Lots traded in 7 days (overtrading cap)", "protect", "max", 10, 15, "lots"),
@@ -240,6 +242,23 @@ def _m_audit(now: datetime) -> Any:
     return (1, f"{v['checked']} entries") if v["ok"] else (0, f"broken at #{v.get('first_bad_id')}")
 
 
+@measure("fund_own_money")
+def _m_own_money(now: datetime) -> Any:
+    from fund import compliance
+
+    bad = compliance.outside_money()
+    return (0, f"{len(bad)} deposit(s) from a non-owner") if bad else (1, "every deposit is from an owner")
+
+
+@measure("fund_filings_late")
+def _m_filings_late(now: datetime) -> Any:
+    from fund import compliance
+
+    rows = compliance.calendar_rows(compliance._today())
+    late = [r for r in rows if r["state"] == "OVERDUE"]
+    return len(late), ", ".join(r["filing"].name for r in late) or f"{len(rows)} on the calendar"
+
+
 @measure("self_heartbeat")
 def _m_heartbeat(now: datetime) -> Any:
     from jarvis import scheduler
@@ -391,6 +410,12 @@ def _m_overtrading(now: datetime) -> Any:
 # ------------------------------------------------------------------ plain words for every KPI
 # key: (why it matters, what to do when it isn't met, what DONNA needs before she can measure it)
 GUIDE: dict[str, tuple[str, str, str]] = {
+    "fund_own_money": (("Taking anyone else's money would make the fund a collective investment scheme, which needs "
+                        "FSC authorisation first."), "Return the money and remove the entry (python -m fund.compliance).",
+                       "the capital ledger (fund/compliance.py)"),
+    "fund_filings_late": ("A late filing brings penalties and, for a company, can end in strike-off.",
+                          "File it, then: python -m fund.compliance done <filing> <year>.",
+                          "the filing calendar (fund/compliance.py)"),
     "day_overdue_tasks": ("Overdue tasks are where things slip.", "Do, re-date or drop them in !tasks.",
                           "your task list"),
     "day_on_time": ("Shows whether your due dates are realistic.", "Set fewer, real deadlines.",
@@ -516,23 +541,10 @@ def score_one(key: str, now: datetime | None = None, tg: dict[str, dict[str, Any
     return t
 
 
-# KPIs built only on an export from a source DONNA may not use (jarvis.core.markets.source_off): while it is switched
-# off they are left out of every score and listed as "not used", never as missing or red
-EXPORT_OF: dict[str, str] = {}
-
-
-def unused() -> list[str]:
-    """KPI keys whose only source is switched off (Syntellicore)."""
-    from jarvis.core import markets
-
-    return [k for k, kind in EXPORT_OF.items() if markets.source_off(kind)]
-
-
 def scorecard(dept: str | None = None, now: datetime | None = None) -> list[dict[str, Any]]:
     now = now or datetime.now(timezone.utc)
     tg = targets()
-    off = set(unused())
-    keys = [k for k, t in tg.items() if (dept is None or t["dept"] == dept) and k not in off]
+    keys = [k for k, t in tg.items() if dept is None or t["dept"] == dept]
     states = _states() if any(k in SOURCES for k in keys) else None
     return [score_one(k, now, tg, states) for k in keys]
 
@@ -557,7 +569,7 @@ def brake(rows: list[dict[str, Any]] | None = None, now: datetime | None = None)
     """Protect KPIs that are red and should slow growth down: the names of what's wrong, or []."""
     if rows is None:
         tg = targets()
-        rows = [score_one(k, now, tg) for k in BRAKE_KEYS if k not in unused()]
+        rows = [score_one(k, now, tg) for k in BRAKE_KEYS]
     return [r["name"] for r in rows if r["key"] in BRAKE_KEYS and r["status"] == "RED"]
 
 
@@ -578,9 +590,6 @@ def scorecard_text(dept: str | None = None, now: datetime | None = None) -> str:
         g = sorted([r for r in rows if r["dept"] == key], key=lambda r: ORDER[r["status"]])
         if g:
             L += ["", name.upper()] + [_line(r) for r in g]
-    off = [targets()[k]["name"] for k in unused() if dept is None or STARTER[k][0] == dept]
-    if off:
-        L += ["", "NOT USED (Syntellicore is switched off, so these are not scored): " + "; ".join(off)]
     L += ["", "Change a target: !kpi set <name> <target> [amber]   All names: !kpi targets"]
     return "\n".join(L)
 

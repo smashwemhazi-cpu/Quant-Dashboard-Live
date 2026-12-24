@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-DESKS = ("analyst", "stocks", "patterns", "trading")
+DESKS = ("analyst", "stocks", "patterns", "trading", "risk")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,6 +15,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--account", type=float, default=1000.0, help="account size in EUR (default 1000)")
     ap.add_argument("--refresh", action="store_true", help="download fresh prices even if the cache is recent")
     ap.add_argument("--all", action="store_true", help="scan: list every market, not only signals")
+    ap.add_argument("--market", default="", help="rate: show one market's card (ticker or name)")
+    ap.add_argument("--kraken-dir", default="", help="risk: the krakenbot folder, to add up every futures engine")
+    ap.add_argument("--kraken-wallet", type=float, default=0.0, help="risk: the Kraken futures wallet in USD")
     a = ap.parse_args(argv)
     import importlib
 

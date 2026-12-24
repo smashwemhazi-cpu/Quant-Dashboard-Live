@@ -4,7 +4,7 @@
 
 The fund's sources are live connections: the inbox (Google bridge), the cTrader accounts (Open API, read-only)
 and the trade history from the same API. Plain rules, no Claude needed. (The back-office report exports a
-broker sends were for the brokerage work, now in archive/brokerage/.)
+broker sends were for the brokerage work, which was removed.)
 """
 from __future__ import annotations
 

@@ -33,7 +33,7 @@ install -d -o root -g vertex1 -m 750 /opt/vertex1/app/.streamlit
 ln -sf /etc/vertex1/secrets.toml /opt/vertex1/app/.streamlit/secrets.toml
 
 cp "$SRC"/deploy/systemd/*.service "$SRC"/deploy/systemd/*.timer /etc/systemd/system/
-# The Telegram lead monitor was retired with the brokerage agents (archive/brokerage). A server that still has its
+# The Telegram lead monitor was retired with the brokerage agents. A server that still has its
 # unit gets one that only idles, so an update that restarts every running service still succeeds; it no longer
 # starts at boot. Remove it for good with: sudo systemctl disable --now vertex1-leads
 if [[ -f /etc/systemd/system/vertex1-leads.service ]] && ! grep -q '^ExecStart=/bin/sleep' /etc/systemd/system/vertex1-leads.service; then

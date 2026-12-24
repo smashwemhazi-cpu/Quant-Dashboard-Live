@@ -273,6 +273,18 @@ def job_fund_news_week() -> None:
         notify("fund_news_week", r.get("delivery"))
 
 
+def job_fund_legal() -> None:
+    """The fund's own legal work (fund/compliance.py, own money only): the owner's statement and the filings due, on
+    FUND_LEGAL_DAY; a Monday reminder when a filing is due within 14 days or late. FUND_LEGAL=0 turns it off."""
+    if os.getenv("FUND_LEGAL", "1") == "0":
+        return
+    from fund import compliance
+
+    r = compliance.run()
+    if "skipped" not in r:
+        notify("fund_legal", r.get("delivery"))
+
+
 def job_analyst_desk() -> None:
     """Weekdays: the analyst desk's scan (desks/analyst) to the fund's chat. FUND_ANALYST_DESK=0 turns it off."""
     if os.getenv("FUND_ANALYST_DESK", "1") == "0":
@@ -360,6 +372,7 @@ JOBS: list[tuple[str, int, int | None, Callable[[], None]]] = [
     ("krakenbot_paper", 15, None, job_krakenbot_paper),                                    # daily after 00:05 UTC
     ("fund_review", 60, None, job_fund_review),                                            # monthly, FUND_REVIEW_DAY
     ("fund_news_week", 60, None, job_fund_news_week),                                      # Sunday 18:00 UTC
+    ("fund_legal", 60, None, job_fund_legal),                                              # monthly + Monday reminders
     ("analyst_desk", 60 * 24, int(os.getenv("FUND_ANALYST_UTC_HOUR", "4")), job_analyst_desk),  # weekdays, 08:00 Mauritius
     ("heartbeat", 10, None, job_heartbeat),                                                # uptime watchdog
     ("alert_repeat", 5, None, job_alert_repeat),                                           # unacknowledged criticals

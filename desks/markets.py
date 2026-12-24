@@ -20,6 +20,16 @@ class Market:
     now: str             # how to trade it at about EUR 1,000
     later: str = ""      # the micro future, once the account can size it
 
+    @property
+    def tradable_now(self) -> bool:
+        """False for markets brokers rarely offer as a CFD: the book leaves them out."""
+        return not self.now.startswith("rarely")
+
+    @property
+    def can_short(self) -> bool:
+        """False on a spot venue (Kraken spot, a broker selling real shares): there you can only buy."""
+        return " spot" not in self.now and not self.now.startswith("share CFD, or the stock")
+
 
 def _m(t, n, g, now, later=""):
     return Market(t, n, g, now, later)

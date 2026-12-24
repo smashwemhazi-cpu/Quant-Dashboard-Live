@@ -10,7 +10,7 @@ PY=/opt/vertex1/venv/bin/python
 SECTION=${1:-all}
 case "$SECTION" in
   all|discord|email|calendar|ctrader|phone|backup|edgescore|update) ;;
-  radar|leads|telegram|channel) echo "The lead finder, partner radar and Telegram channel were brokerage work, now in archive/brokerage/: the fund doesn't use them."; exit 0 ;;
+  radar|leads|telegram|channel) echo "The lead finder, partner radar and Telegram channel were brokerage work and were removed: the fund doesn't use them."; exit 0 ;;
   *) echo "Usage: vertex1-connect [ctrader|email|calendar|discord|phone|backup|edgescore|update]   (nothing = all questions)"; exit 1 ;;
 esac
 if [ "$SECTION" = edgescore ]; then
