@@ -12,6 +12,9 @@ system) sends their output to you and keeps the bots within the rules. The whole
 | Patterns & pricing | `desks/patterns` | `python -m desks patterns labs` | Every research lab and result note: which patterns were tested, which passed, which failed. |
 | | | `python -m desks patterns price` | What one CME micro future risks at a 2-ATR stop, against the account, and the account size at which it fits 1% risk. |
 | Trading | `desks/trading` | `python -m desks trading status` | Every bot, its stage (paper, demo, live, held, stopped), its markets, the roster check and the rules every order passes. |
+| Risk | `desks/risk` | `python -m desks risk meeting` | The morning meeting: the book and stars, then the risk limits, the validation verdict and compliance, in one report. |
+| | | `python -m desks risk limits` | Today's book against the fund's limits: expected volatility, every stop together, every stop gapping, the largest group, exposure, five past crises. `--kraken-dir <folder> --kraken-wallet 1000` adds every Kraken futures engine on its one wallet. |
+| | | `python -m desks risk validate` | The bot-stress-test checklist on the book, with a verdict: PAPER, SMALL SIZE, FIX FIRST or DROP. |
 
 Options: `--account 1000` (EUR, for the sizing checks), `--refresh` (download fresh prices), `--all` (scan: every market),
 `--market` (rate: one market's card).
@@ -59,6 +62,60 @@ after) and at 3× the costs, but much of its edge is crypto, the data are front-
 back-adjusted, and the rules came from pysystemtrade rather than being fitted here: read it as a range, not a promise.
 After a coil the next 10 days moved 1.00–1.29× the usual amount: bigger, but not explosive.
 How this compares with open-source automated funds: docs/OPEN_SOURCE_COMPARISON.md.
+
+## The risk desk (`desks/risk`)
+
+The fund's risk seat, apart from the desks that pick trades. It never trades.
+
+- **Limits** (set once in `desks/risk/engine.py`):
+
+  | Limit | Level |
+  |---|---|
+  | Expected volatility of the book | 15% (target 12%) |
+  | Every stop hit together | 5% of the account |
+  | Every stop gapping three daily moves past its level | 10% |
+  | Largest group's share of the risk | 50% |
+  | Exposure | 3× the account |
+  | Worst of five past crises replayed on today's book | 10% |
+  | Kraken futures: every engine together | 1× the wallet, and no position without a stop |
+
+  The morning note opens with the result. A breach means no new entries until it is fixed.
+- **Validation**, the bot-stress-test checklist run on the book (23 Dec 2026, 2009–2026, after costs):
+
+  | Check | Result |
+  |---|---|
+  | Sharpe | 0.90 |
+  | Chance it is real, after 12 versions tried | 98% (want 95%) |
+  | Costs ×2 / ×5 / ×10 | 0.86 / 0.73 / 0.51 |
+  | Settings moved up to 25% (30 runs) | median 0.82, none lose |
+  | Random market menus (30) | median 0.79, none lose |
+  | Worst start year | 0.52 |
+  | Always-long benchmark | 0.76 |
+  | Without crypto | 0.59 |
+
+  **Verdict: SMALL SIZE.** Real money, small, and compare the live results with the test. The result is cached for
+  the day; the morning meeting reads it.
+
+## The book's two sleeves
+
+The validation first found that a plain always-long mix of the same markets beat the trend book alone (Sharpe 0.76
+against 0.55), while the two moved little together (correlation 0.25). So the book now has two sleeves, as
+multi-strategy funds do:
+
+- **Trend:** at most 4 markets from the forecasts.
+- **Core:** always long the most-traded market of each group (S&P 500, US 10-year note, gold, WTI, corn, Bitcoin),
+  picked by liquidity, not results.
+
+Each sleeve takes half the risk, and the two are netted per market.
+
+| 2009–2026, after costs | Sharpe | Worst fall | 2022 |
+|---|---|---|---|
+| Trend alone | 0.55 | -24% | +4.5% |
+| Core alone | 0.96 | -28% | -15.0% |
+| Both (the book now) | 0.90 | -20% | |
+
+The core earns its keep when stocks, bonds and commodities rise over time. 2009–2026 was a good period for that,
+above all for US stocks and Bitcoin, so don't expect the core to repeat its 0.96.
 
 ## The analyst desk's star rating (`desks/analyst/ratings.py`)
 

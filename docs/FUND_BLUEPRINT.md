@@ -21,7 +21,8 @@ a source or the words *to verify*.
   SKIP. On top, **the book** holds at most 4 markets, one per group, sized to a 12% yearly volatility target with every
   stop capped at 1% of the account. Replayed 2009–2026 after costs: Sharpe 0.55, worst fall -24% (0.29 without
   crypto). The list of calls alone, at 1% risk each with no cap, would have fallen 88%. See
-  docs/OPEN_SOURCE_COMPARISON.md. Every market also has a **star rating** (`analyst rate`), 1-5 stars on Morningstar's
+  docs/OPEN_SOURCE_COMPARISON.md. With the core sleeve (always long six markets, half the risk) the book's Sharpe is
+  0.90 with a -20% worst fall, and the risk desk's validation says SMALL SIZE. Every market also has a **star rating** (`analyst rate`), 1-5 stars on Morningstar's
   published method. Checked walk-forward, 4-5 star futures beat 1-2 star ones by 2.3% a year (8 of 13 years).
 - **The licensed-fund route in Mauritius exists, but comes later.** A CIS manager licence needs evidence of MUR 1
   million in share capital, and a fund vehicle (for example, a protected cell company) costs thousands of US dollars a
@@ -141,11 +142,40 @@ research house such as Morningstar rates funds: 1-5 stars, with a check that the
 |---|---|
 | Research: a rule is tested before it trades | `fund/research` labs, `analyst check` (with costs), `analyst rate` |
 | Signals with a strength, not just a direction | forecasts -20..+20 (`desks/analyst/book.py`) |
-| Portfolio construction: one risk budget | the book: 4 markets, one per group, 12% volatility target, stops capped at 1% |
+| Portfolio construction: one risk budget | the book: a trend sleeve (4 markets) and a core sleeve (6, always long), 12% volatility target, stops capped at 1% |
+| Risk and validation apart from research | the risk desk: limits, crisis replays, the stress-test checklist (`desks/risk`) |
 | A research rating on every market | 1-5 stars per market, checked walk-forward (`desks/analyst/ratings.py`) |
 | Execution with cost and slippage control | the trading desk's bots (cTrader, Kraken), resting stops, slippage caps |
 | Risk oversight separate from the traders | DONNA: rules, kill switches, stale-data block; reconciliation still to build |
 | Operations: books, statement, audit trail | DONNA's hash-chained audit log, the owner's statement (`fund/compliance.py`) |
+
+### The seats of a Billions-style firm, and ours
+
+*Billions* is fiction, but the seats its funds show (Axe Capital, then Taylor Mason Capital, the quant-led fund) are
+real jobs at multi-strategy funds. Here is each one and what fills it here:
+
+| Seat | What it does | Ours |
+|---|---|---|
+| Portfolio manager / CIO | Makes the final call, owns the book | You, reading the morning meeting (`python -m desks risk meeting`) |
+| Quant research (Taylor's seat) | Builds and tests the models | The analyst desk: forecasts, two sleeves, 1-5 stars; the research labs |
+| Risk | Limits on the whole book, crisis replays, "is the edge real?" | The risk desk: limits, five crises, validation verdict (`desks/risk`) |
+| Compliance and legal | Keeps the fund inside the law | `fund/compliance.py`: own money only, filing calendar, statement |
+| Data and news edge | News and filings before the market moves | Economic calendar and news gate; the trader-news and trader-analyst skills for the stocks desk |
+| Execution | Works the orders at the right price | The trading desk's bots: resting stops, slippage caps |
+| Performance coach (Wendy's seat) | Keeps the people on process | **Not built yet:** a weekly review of live results against the test and the rules |
+| Operations | Records, reconciliation, reporting | DONNA: audit log, alerts; cTrader reconciliation still to build |
+
+### The trading skills, and where each fits
+
+The trader-* and bot-stress-test skills added to Claude are tools for you to ask for, not code in the fund:
+
+| Skill | Use it for | Not for |
+|---|---|---|
+| bot-stress-test | Judging any bot or strategy before money. Its checklist now runs on the book as `desks risk validate` | |
+| trader-risk (crypto) | The Kraken futures wallet across every engine | Verdicts on the futures book (it assumes US stocks) |
+| trader-alerts (`bot_watch.py`) | Is the Kraken bot healthy: halts, missed runs, trades without a stop | |
+| trader-news, trader-analyst | The stocks desk: headlines, 8-K filings, earnings | Coins or futures (a coin's ticker can match an unrelated fund) |
+| trader-entry, -exit, -timemachine, -budget, -alerts | A US-stock day trade done by hand | The fund's futures and CFD book |
 
 What we can't copy at EUR 1,000: dozens of markets at once (minimum trade sizes), an outside administrator, custodian
 and auditor. Those come with outside money (the route below).

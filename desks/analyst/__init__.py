@@ -42,5 +42,18 @@ def morning_note(account_eur: float = 1000.0) -> str:
     """The note DONNA sends on weekday mornings: today's scan plus one line of evidence per signal group."""
     data = engine.load([m.ticker for m in FUTURES], "futures")
     rows = engine.scan(data, FUTURES, account_eur, engine.eurusd(), evidence=engine.check(data, FUTURES))
-    return engine.report(rows, holdings=engine.holdings(data, FUTURES, account_eur), account_eur=account_eur,
+    hold = engine.holdings(data, FUTURES, account_eur)
+    note = engine.report(rows, holdings=hold, account_eur=account_eur,
                          stars=engine.star_marks(engine.ratings(data, FUTURES, account_eur)))
+    return risk_line(data, hold, account_eur) + "\n\n" + note
+
+
+def risk_line(data, hold, account_eur: float) -> str:
+    """The risk desk's headline for the morning note: pass, or which limits the book breaks."""
+    from desks.risk import engine as rk
+    lim = rk.limits(engine.feature_set(data, FUTURES, tradable=True), hold, account_eur)
+    if lim.ok:
+        return (f"RISK: all limits pass (expected volatility {lim.vol:.0%}, every stop together "
+                f"{lim.stops:.1%} of the account). `python -m desks risk meeting` for the full meeting.")
+    bad = [f"{c.name} {c.value:.1%} (limit {c.limit:.0%})" for c in lim.checks if not c.ok]
+    return "RISK: LIMIT BREACHED, no new entries until fixed: " + "; ".join(bad)

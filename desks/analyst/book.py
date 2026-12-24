@@ -11,7 +11,13 @@ EUR 1,000 account:
    bets on the same thing; a list with one group, like the stocks, is limited only by the count), and only buys where the venue can't sell short (Kraken spot). Each Friday: drop a holding whose forecast flipped sign or faded below FC_EXIT; fill free
    places with the strongest forecasts of at least FC_ENTER. Holding until a forecast fades, instead of re-ranking
    every day, is what keeps costs down (pysystemtrade calls it buffering).
-3. Size. A position's weight (notional / account) is forecast/10 x VOL_TARGET / the market's volatility x IDM /
+3. Two sleeves. The TREND sleeve is steps 1-2. The CORE sleeve is always long the most-traded market of each group
+   (S&P 500, US 10-year note, gold, WTI oil, corn, Bitcoin: picked by liquidity, not by results; currencies left out
+   because holding a currency earns no built-in premium), each sized to the same risk. Each sleeve gets CORE_SHARE of
+   the risk, scaled up by SLEEVE_DM because the two move little together (correlation 0.24), and the two are netted
+   per market, as pysystemtrade nets its rules. Measured 2009-2026 after costs: trend alone Sharpe 0.55, core alone
+   0.96, the two together 0.96 with a smaller worst fall (-22%) than either. Turn the core off with core=False.
+4. Size. A position's weight (notional / account) is forecast/10 x VOL_TARGET / the market's volatility x IDM /
    MAX_POSITIONS, then cut so its hard stop (STOP_ATR x ATR away) can't lose more than RISK_CAP of the account. So
    the book targets VOL_TARGET a year, and all stops together can't lose more than MAX_POSITIONS x RISK_CAP.
 
@@ -41,6 +47,9 @@ ROLL_GAP = 6.0
 VOL_SPAN = 35
 SCALE_MIN_DAYS = 250         # forecast scaling needs this much history first
 FDM = 1.25                   # measured: the average of the three scaled rules has a mean size of 7.8 (median of 37)
+CORE = ("ES=F", "ZN=F", "GC=F", "CL=F", "ZC=F", "BTC-USD")   # the most-traded market per group, always long
+CORE_SHARE = 0.5             # share of the risk in the core sleeve (the rest is trend)
+SLEEVE_DM = 1.25             # the two sleeves together run at about 1/1.25 of their parts' risk: scale back up
 # Cost per unit of notional traded, one way (spread + commission), by group. Assumptions for liquid futures and their
 # CFDs: to verify against the broker's own figures. check() also shows the result at three times these costs.
 COST = {"indices": 0.0003, "rates": 0.0002, "currencies": 0.0002, "metals": 0.0005, "energy": 0.0006,
@@ -93,8 +102,32 @@ def panel(feats: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 
 def replay(feats: dict[str, pd.DataFrame], groups: dict[str, str], k: int = MAX_POSITIONS,
            vol_target: float = VOL_TARGET, risk_cap: float = RISK_CAP, fc_enter: float = FC_ENTER,
-           fc_exit: float = FC_EXIT, start: str | None = None, long_only: frozenset[str] = frozenset()) -> pd.DataFrame:
-    """The book's weights each day (date x ticker), rebalanced on Fridays (or the last day of data), held between."""
+           fc_exit: float = FC_EXIT, start: str | None = None, long_only: frozenset[str] = frozenset(),
+           core: bool = True) -> pd.DataFrame:
+    """The book's net weights each day (date x ticker): the trend sleeve, plus the core sleeve when `core` and any
+    CORE market is in feats. Rebalanced on Fridays (or the last day of data), held between."""
+    trend = _trend(feats, groups, k, vol_target, risk_cap, fc_enter, fc_exit, start, long_only)
+    cores = [m for m in CORE if m in trend.columns]
+    if not core or not cores or trend.empty:
+        return trend
+    p = panel(feats)
+    vol, stop = p["vol"].reindex(trend.index), p["stop"].reindex(trend.index)
+    n = vol[cores].notna().sum(axis=1).replace(0, np.nan)
+    cw = (vol_target / vol[cores]).div(n, axis=0).mul(n.map(lambda x: 0.0 if pd.isna(x) else _idm(int(x))), axis=0)
+    rebal = (trend.index.weekday == 4) | (trend.index == trend.index[-1])
+    cw[~rebal] = np.nan
+    cw = cw.ffill().fillna(0.0)
+    net = trend * (1 - CORE_SHARE) * SLEEVE_DM
+    net[cores] = net[cores] + cw * CORE_SHARE * SLEEVE_DM
+    cap = (risk_cap / stop).where(stop > 0, 0.0)
+    cap[~rebal] = np.nan
+    cap = cap.ffill().fillna(0.0)
+    return net.clip(-cap, cap).reindex(columns=trend.columns).fillna(0.0)
+
+
+def _trend(feats: dict[str, pd.DataFrame], groups: dict[str, str], k: int, vol_target: float, risk_cap: float,
+           fc_enter: float, fc_exit: float, start: str | None, long_only: frozenset[str]) -> pd.DataFrame:
+    """The trend sleeve's weights each day."""
     p = panel(feats)
     fc, vol, stop = p["fc"], p["vol"], p["stop"]
     idx = fc.index if start is None else fc.index[fc.index >= start]
@@ -164,27 +197,36 @@ def stats(label: str, pnl: pd.Series, cost: pd.Series | None = None) -> Stats:
 class Holding:
     market: Market
     side: str            # LONG or SHORT
+
     forecast: float
     weight: float        # notional / account
     notional_eur: float
     stop: float          # the stop price
     risk_eur: float      # what the stop loses
+    sleeve: str = "trend"   # trend, core, or both (netted)
 
 
 def holdings(feats: dict[str, pd.DataFrame], markets: list[Market], account_eur: float, **kw) -> list[Holding]:
     """Today's book: replayed from history, so it is the book the rules would hold now (no stored state)."""
     by = {m.ticker: m for m in markets}
     kw.setdefault("long_only", frozenset(m.ticker for m in markets if not m.can_short))
-    w = replay(feats, {t: by[t].group for t in feats}, start=None, **kw)
+    groups = {t: by[t].group for t in feats}
+    w = replay(feats, groups, start=None, **kw)
     if w.empty:
         return []
     last = w.iloc[-1]
+    tkw = {k: v for k, v in kw.items() if k != "core"}
+    tr = _trend(feats, groups, tkw.get("k", MAX_POSITIONS), tkw.get("vol_target", VOL_TARGET),
+                tkw.get("risk_cap", RISK_CAP), tkw.get("fc_enter", FC_ENTER), tkw.get("fc_exit", FC_EXIT), None,
+                tkw.get("long_only", frozenset())).iloc[-1]
     out = []
     for t, x in last[last != 0].items():
         f = feats[t].iloc[-1]
         dist = STOP_ATR * float(f["atr"])
         stop = float(f["close"]) - dist if x > 0 else float(f["close"]) + dist
         notional = abs(x) * account_eur
+        in_core = kw.get("core", True) and t in CORE
+        sleeve = "both" if in_core and tr.get(t, 0) else ("core" if in_core else "trend")
         out.append(Holding(by[t], "LONG" if x > 0 else "SHORT", float(f["fc"]), float(x), notional, stop,
-                           notional * dist / float(f["close"])))
+                           notional * dist / float(f["close"]), sleeve))
     return sorted(out, key=lambda h: -abs(h.forecast))

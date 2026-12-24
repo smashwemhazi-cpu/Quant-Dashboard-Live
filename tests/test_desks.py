@@ -143,7 +143,7 @@ def test_todays_book_and_its_backtest_on_the_desk():
     assert [h.market.ticker for h in hold] == ["UP"] and hold[0].side == "LONG"   # "rarely offered": left out
     assert hold[0].risk_eur <= 1000 * book.RISK_CAP + 1e-9 and hold[0].stop < data["UP"]["close"].iloc[-1]
     text = engine.report(engine.scan(data, mk, now=end), holdings=hold)
-    assert text.startswith("THE BOOK at EUR 1,000") and "LONG  Up (metals)" in text
+    assert text.startswith("THE BOOK at EUR 1,000") and "LONG  Up (metals; trend)" in text
     assert "Flat" in engine.book_text([])
     st = engine.book_check(data, mk, start="2022-01-01")
     assert st[0].label.startswith("the book, 1 markets") and "costs x3" in st[1].label

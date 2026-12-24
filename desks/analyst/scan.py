@@ -8,8 +8,8 @@ Signals, all from daily bars:
   pysystemtrade scales forecasts (desks/analyst/book.py). Below FC_EXIT either way there is no side.
 - The call: a breakout WITH the forecast is a trade in that direction; a breakout AGAINST it is skipped; a coiled
   market is watched on its forecast side only. Stop 2 ATR(14) from entry, then trailed 2 ATR behind the best close.
-- The book: at most four holdings, one per group, sized to a 12% yearly volatility target with every stop capped at
-  1% of the account, changed on Fridays only (book.py). That, not the list of calls, is what the fund would hold.
+- The book: a trend sleeve (at most four holdings, one per group) and a core sleeve (always long), sized to a 12%
+  yearly volatility target with every stop capped at 1% of the account, changed on Fridays only (book.py). That, not the list of calls, is what the fund would hold.
 - Levels: the 20-day high and low are the breakout lines.
 
 What it can and can't tell you: a coil says the market is quiet, not which way it will go. The forecast gives the side.
@@ -432,18 +432,21 @@ def book_check(data: dict[str, pd.DataFrame], markets: list[Market], start: str 
 
 
 def book_text(hold: list[book.Holding], account_eur: float = 1000.0) -> str:
-    lines = [(f"THE BOOK at EUR {account_eur:,.0f}: at most {book.MAX_POSITIONS} holdings, one per group, "
+    lines = [(f"THE BOOK at EUR {account_eur:,.0f}: a trend sleeve (at most {book.MAX_POSITIONS} markets, one per "
+              f"group) and a core sleeve (always long {len(book.CORE)} markets), each half the risk; "
               f"{book.VOL_TARGET:.0%} a year volatility target, each stop capped at {book.RISK_CAP:.0%} of the account")]
     if not hold:
         lines.append(" Flat: no forecast is strong enough (at least "
                      f"{book.FC_ENTER:g}) in a group the book doesn't already hold.")
+    why = {"trend": "trend", "core": "core, always long", "both": "trend and core, netted"}
     for h in hold:
-        lines.append(f" {h.side:<5} {h.market.name} ({h.market.group}), forecast {h.forecast:+.0f}: about EUR "
-                     f"{h.notional_eur:,.0f} of exposure ({h.weight:+.0%} of the account), stop {_p(h.stop)}, "
-                     f"risk at the stop EUR {h.risk_eur:,.0f}")
+        lines.append(f" {h.side:<5} {h.market.name} ({h.market.group}; {why.get(h.sleeve, h.sleeve)}), forecast "
+                     f"{h.forecast:+.0f}: about EUR {h.notional_eur:,.0f} of exposure ({h.weight:+.0%} of the "
+                     f"account), stop {_p(h.stop)}, risk at the stop EUR {h.risk_eur:,.0f}")
         lines.append(f"   now: {h.market.now}")
     lines.append(" Changes on Fridays only. A broker's minimum trade size can be bigger than these amounts: check it "
-                 "before trading, and skip a market you can't size this small.")
+                 "before trading, and skip a market you can't size this small. The core holds through a negative "
+                 "forecast on purpose: it earns the long-run premium, and the trend sleeve does the timing.")
     return "\n".join(lines)
 
 
