@@ -180,6 +180,26 @@ Leverage raises growth and the worst fall by about the same amount, and above 1x
 Decision: run 1x until about 20-30 live trades show how live fills compare with the backtest. Revisit then:
 1.25x with the halt at 30% is the only step worth considering.
 
+## Trading the chop (tested 25 Dec 2026)
+**Range trading (fade stretched moves, only when the market is choppy): rejected.** 4h Kraken perps, 13 coins,
+2022-26. Entry at 1.5-2.5 standard deviations from the 20-bar average, only when the 30-bar efficiency ratio
+says "no trend"; exit at the average, a 1.5-2.5 ATR stop or a time limit. All 36 settings lost money on the
+first half (chosen there); the best lost -15%/yr on the second half, and still lost with maker fees. Same result
+as REVIEW.md's grid, reversal and stat-arb tests: crypto chop is broken by sudden moves that run over the stops.
+
+**More coins for the trend sleeves (more chances to fire): promising, not yet live.** 14 extra Kraken perps with
+history since 2022 (AAVE ATOM FIL APT OP TRX XLM ETC ALGO XMR ZEC ICP CRV), risk cut to 0.7x to keep the same
+worst fall, 4 breakout slots, 10%/yr funding stress and 0.1% slippage per side on every coin (spreads on the
+extra coins are 4-21 bp):
+
+| Futures | Since 2023 | 2023-24 | 2025-26 | Last 12m | Trades a week |
+|---|---|---|---|---|---|
+| 13 coins (live) | +17.0%/yr, DD -21% | +21.8% | +11.0% | +33.3% | 2.4 |
+| 27 coins, risk x0.7 | +21.3%/yr, DD -22% | +30.2% | +12.5% | +21.7% | 4.7 |
+
+Twice the trades and more growth in both halves for the same fall; weaker over the last 12 months. Caveat: the
+coins were picked from those still listed today (survivor bias).
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
