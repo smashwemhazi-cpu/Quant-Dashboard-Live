@@ -279,6 +279,25 @@ Squeeze is a candidate, not adopted. Next gate: plug it into the breakout engine
 the same risk, then a full before-and-after backtest and walk-forward; adopt only if it does not cost growth.
 Variant count: 2 more (squeeze, pullback), on top of the SMC 8 and earlier tests.
 
+## Pairing the squeeze (tested 25 Dec 2026): volume confirmation is the best pair, still a candidate
+Same R-screen as the squeeze test, 13 coins, 2023-26. Pairings are fixed in advance, not picked from coin results.
+
+| Variant | n | Mean R | t | First half / second half | Random direction, same bars | Coins positive |
+|---|---|---|---|---|---|---|
+| Squeeze alone | 836 | +0.150 | 2.5 | +0.127 / +0.174 | +0.021 | 9/13 |
+| + volume >= 1.5x its 20-bar average | 358 | +0.290 | 2.4 | +0.137 / +0.455 | +0.146 | 9/13 |
+| + BTC daily 200-day regime | 488 | +0.121 | 1.6 | +0.085 / +0.157 | +0.052 | 9/13 |
+| + both | 193 | +0.169 | 1.2 | +0.033 / +0.319 | +0.124 | 9/13 |
+
+- Volume roughly doubles the average, but random direction on the same bars also rises to +0.146R: the volume
+  filter mostly picks big moves. Direction skill over random is about the same as the base (+0.14R vs +0.13R).
+- BTC regime filter reduces both edge and trade count: rejected.
+- Leave-one-coin-out on the volume variant: mean +0.237R to +0.325R. Removing SOL or LINK hurts most; no single coin
+  carries it. Coins were not chosen from these results.
+- Weak point: the first half (+0.137R) is well below the second (+0.455R). The edge looks time-dependent.
+Variants in this round: 4 (plus the leave-one-out). Total variants tried since the squeeze idea: 6.
+Next gate: squeeze + volume in the breakout engine, same risk, before and after, plus walk-forward. Not adopted.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
