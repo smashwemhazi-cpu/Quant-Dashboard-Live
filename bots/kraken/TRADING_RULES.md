@@ -320,6 +320,34 @@ Decision: **paper candidate, not live.** It passes the before-and-after rule (mo
 better Sharpe, beats random direction). It fails the 95% luck bar and the coin concentration check. Next gate: paper
 run in plan mode with logged signals, compared against this backtest's signals.
 
+## Where the squeeze's profit comes from, and the shadow log (25 Dec 2026)
+Squeeze trades added on top of the live breakout (279 after removing overlaps; +52R total, +0.19R average):
+- By coin: LINK +14.5R, XRP +13.3R, BTC +13.0R, ADA +8.9R, SOL +5.9R; DOGE -8.3R, UNI -5.5R, NEAR -1.0R.
+- By side: longs +44.0R (+0.29R average); shorts +8.0R (+0.06R average).
+- By year: 2023 +7.2R, 2024 +16.9R, 2025 -5.6R, 2026 +33.5R. Most of the add is in 2026.
+
+Breakout-only engine (no Turtle), live costs, full period, Jan 2023 - Dec 2026:
+
+| Variant | Full | 2023-24 | 2025-26 | Sharpe | Worst fall |
+|---|---|---|---|---|---|
+| 13 coins, live breakout | +10.4%/yr | +12.5% | +8.4% | 0.71 | -15% |
+| 13 coins + squeeze, both sides | **+19.7%** | +21.4% | +18.0% | 1.01 | -14% |
+| 13 coins + squeeze, longs only | +17.7% | +11.7% | +24.0% | 0.96 | -18% |
+| 27 coins, no squeeze | +11.9% | +12.7% | +11.1% | 0.76 | -16% |
+| 27 coins + squeeze, both sides | +15.5% | +17.5% | +13.3% | 0.83 | -15% |
+| 27 coins + squeeze, longs only | +14.3% | +7.2% | +21.9% | 0.79 | -19% |
+
+- Longs-only is better in 2025-26 and worse in 2023-24: shorts from squeezes help in the earlier, choppier years.
+- The 27-coin universe dilutes the squeeze (+3.6 points vs +9.3 on 13 coins). Broader is not better for this entry.
+- The coin pattern (LINK, XRP, BTC, ADA good; DOGE, UNI weak) is in-sample. Dropping DOGE and UNI would be picking
+  from the same data, so it is not used as evidence. The clean test is a forward period.
+
+Shadow log: `bots/kraken/tools/shadow_squeeze.py` (public candles, no keys, no orders) writes
+`shadow_squeeze_log.csv` for the latest closed 4h candle of the 13 coins, with the breakout signal beside each
+squeeze signal. Run it hourly at :10 so every closed candle is caught; the log de-duplicates. It is not scheduled
+on any machine yet.
+Variants added this round: 2 (longs-only, 27 coins). Total variants on this idea: 9.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
