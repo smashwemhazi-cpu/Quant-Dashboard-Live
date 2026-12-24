@@ -160,13 +160,13 @@ def _futures(cfg, args) -> int:
 
 
 PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "turtle", "deposit", "futures-fund",
-                    "futures-withdraw"}
+                    "futures-withdraw", "resume"}
 
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     command = next((a for a in argv if not a.startswith("-")), "")
-    if command in PRIVATE_COMMANDS:
+    if command in PRIVATE_COMMANDS or any(a.split("=")[0] == "--banked" for a in argv):   # both write trading state
         with _SingleInstance(os.environ.get("KRAKENBOT_LOCK_FILE", "krakenbot.lock")):
             return _main(argv)
     return _main(argv)
@@ -176,9 +176,9 @@ def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
     ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
-                                        "futures-withdraw", "journal", "treasury", "turtle", "turtle-backtest"])
+                                        "futures-withdraw", "journal", "treasury", "turtle", "turtle-backtest", "resume"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
-    ap.add_argument("--engine", help="deposit: momentum, harvest or breakout")
+    ap.add_argument("--engine", help="deposit: momentum, harvest or breakout; resume: also turtle")
     ap.add_argument("--amount", type=float, help="deposit / futures-fund / futures-withdraw: amount")
     ap.add_argument("--config", help="TOML file with overrides")
     ap.add_argument("--capital", type=float, help="paper/live first run without rebuild: EUR the bot may manage")
@@ -204,6 +204,11 @@ def _main(argv=None) -> int:
         from .portfolio import deposit
         bal = KrakenBroker(cfg, *_keys()).balances() if args.engine in ("momentum", "harvest") else None
         _print(deposit(cfg, args.engine or "", args.amount or 0.0, bal, bool(args.i_understand_the_risk)))
+        return 0
+
+    if args.command == "resume":
+        from .treasury import resume
+        _print(resume(cfg, args.engine or "", bool(args.i_understand_the_risk)))
         return 0
 
     if args.command == "performance":

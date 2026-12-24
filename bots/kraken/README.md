@@ -128,8 +128,12 @@ KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUT
   is capped at 1% like its `mkt` orders. If it is, a crash can leave part of a position open, and the hourly run
   protects what's left.
 - `KRAKENBOT_BREAKOUT_CAPITAL_USD=500` caps the equity it sizes from.
-- If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
-  `krakenbot_breakout_state.json`.
+- If the sleeve falls 25% from its peak, it closes its positions and halts (and keeps retrying any close that
+  failed). After a review, `krakenbot resume --engine breakout --i-understand-the-risk` clears the halt and the old
+  peak (also `turtle`, `momentum`, `harvest`); without the flag it only shows what it would do.
+- Live-safety rules: an empty or failed position read is never taken as "closed" (it re-reads, and keeps a position
+  whose stop still rests for 2 runs); an entry error is checked for a fill before it is forgotten; a close is
+  verified and retried; a futures wallet read of 0 skips the run instead of looking like a 100% loss.
 
 ## Turtle sleeve (Richard Dennis's daily System 2)
 Off unless `turtle_enabled = true`. Daily 55-day breakouts, long and short, on PF_ perps; one reduce-only stop on

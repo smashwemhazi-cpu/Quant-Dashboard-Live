@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bots", "kraken"))
 from krakenbot import turtle as tt  # noqa: E402
+tt.SleeveSafety.WAITS = (0, 0, 0, 0)  # no real sleeps in tests
 from krakenbot.breakout import frame  # noqa: E402
 from krakenbot.config import Config  # noqa: E402
 
@@ -118,6 +119,8 @@ def test_stop_filled_on_kraken_frees_the_slot_and_is_recorded(tmp_path):
     b = FakeTT()
     tt.TurtleEngine(_cfg(tmp_path), b, execute=True).run_once()
     b.pos.clear()                                                               # the stop filled
+    for o in b.orders.values():
+        o["open"] = False
     r = tt.TurtleEngine(_cfg(tmp_path), b, execute=True).run_once()
     s = json.load(open(tmp_path / "tt.json"))
     assert "closed on Kraken" in r["coins"]["BTC"]["status"] and s["positions"] == {} and s["closed"][0]["sleeve"] == "turtle"

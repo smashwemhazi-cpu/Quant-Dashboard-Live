@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .breakout import _stats, frame, position_notional
+from .breakout import SleeveSafety, _stats, frame, position_notional
 from .config import Config
 
 log = logging.getLogger("krakenbot.turtle")
@@ -153,8 +153,9 @@ def turtle_backtest_report(broker, cfg: Config) -> dict:
                     "line for the rest). Entries at the next daily open; stops fill intraday, gaps at the open."}
 
 
-class TurtleEngine:
+class TurtleEngine(SleeveSafety):
     """Live sleeve. Run it hourly (with the breakout run): it acts once per new daily candle and re-checks stops."""
+    PREFIX = CID_PREFIX
 
     def __init__(self, cfg: Config, broker, execute: bool, private: bool | None = None, now=None):
         self.cfg, self.b, self.execute = cfg, broker, execute
@@ -193,14 +194,17 @@ class TurtleEngine:
         if not cfg.turtle_enabled:
             return {"status": "disabled in config (turtle_enabled = false)"}
         if st.get("halted"):
-            return {"status": "halted", "reason": st.get("reason"),
-                    "resume": f"review, then delete 'halted' in {cfg.turtle_state_file}"}
+            left = self._retry_halt() if self.execute and st["positions"] else sorted(st["positions"])
+            return {"status": "halted", "reason": st.get("reason"), "still_open": left,
+                    "resume": "review, then run: resume --engine turtle --i-understand-the-risk"}
         positions = self.b.positions() if self.private else {}
         wallet = self.b.margin_equity_usd() if self.private else (cfg.turtle_capital_usd or 1000.0)
         equity = wallet * cfg.turtle_wallet_share
         if cfg.turtle_capital_usd:
             equity = min(equity, cfg.turtle_capital_usd)
         out = {"equity_usd": round(equity, 2), "wallet_usd": round(wallet, 2), "coins": {}}
+        if self.private and wallet <= 0:                   # an empty answer must not look like a 100% loss
+            return {**out, "status": "SKIPPED: Kraken returned no futures equity; stops stay on Kraken"}
         st["peak"] = max(float(st.get("peak") or 0.0), wallet)
         if self.private and st["peak"] > 0 and wallet <= st["peak"] * (1 - cfg.turtle_max_drawdown):
             for coin, p in list(st["positions"].items()):
@@ -266,16 +270,15 @@ class TurtleEngine:
         st["positions"][coin] = {"pending": True, "side": side, "cid": cid, "N": N, "qty": q, "entry": px,
                                  "stop": stop, "stop_id": None, "opened": self.now().isoformat(), "n": 0}
         self._save()                                   # written before the order: a crash after the fill is recoverable
-        self._act(f"{verb} {q} {sym} at market (~{px:.6g}), stop {stop:.6g}", send, sym, q, cid)
-        return self._protect(coin, sym, self.b.positions().get(sym), row)
+        what = f"{verb} {q} {sym} at market (~{px:.6g}), stop {stop:.6g}"
+        return self._protect(coin, sym, self._send_entry(coin, sym, what, send, q, cid), row)
 
     def _protect(self, coin, sym, pos, row) -> dict:
         st, p = self.state, self.state["positions"][coin]
         side = int(p["side"])
         filled = abs(float((pos or {}).get("contracts") or 0))
         if filled <= 0:
-            st["positions"].pop(coin, None); self._save()
-            return {"status": "entry sent but no position (not filled / rejected)"}
+            return self._unseen_entry(coin, p)
         if str((pos or {}).get("side")) != ("long" if side > 0 else "short"):
             st["positions"].pop(coin, None); self._save()
             return {"status": f"REFUSED: Kraken shows {(pos or {}).get('side')} - check Kraken now"}
@@ -284,7 +287,8 @@ class TurtleEngine:
         sid = self._place_stop(sym, filled, stop, f"{p['cid']}-s0", side)
         if sid is None:
             log.critical("%s: stop could not be placed: closing the position", sym)
-            self.b.market_close(sym, filled, f"{p['cid']}-x", side)
+            self._flatten(sym, p["cid"], side)
+            self._sweep(sym)
             st["positions"].pop(coin, None); self._save()
             return {"status": "CLOSED: stop could not be placed"}
         p.update(pending=False, qty=filled, entry=entry, stop=stop, stop_id=sid)
@@ -296,13 +300,19 @@ class TurtleEngine:
         if p.get("pending"):
             if not self.execute:
                 return {"status": "pending entry from the last run: protected on the next live run"}
-            return {**self._protect(coin, sym, pos, row), "adopted": "pending entry from the last run"}
+            return {**self._protect(coin, sym, pos or self._find(sym), row), "adopted": "pending entry from the last run"}
+        if pos is None and self.execute:
+            pos = self._find(sym)
         if pos is None:                                    # the stop filled, or it was closed by hand
+            if self.execute and not self._gone(sym, p):
+                return {"status": "WARNING: position not visible but its stop still rests: kept, checked next run"}
             if p.get("stop_id"):
                 self._act(f"cancel leftover stop on {sym}", self.b.cancel, p["stop_id"], sym)
+            self._act(f"cancel this sleeve's leftover orders on {sym}", self._sweep, sym)
             self._record(coin, p, "stop / exit channel filled on Kraken")
             st["positions"].pop(coin, None)
             return {"status": f"closed on Kraken (stop {p['stop']:.6g}); slot freed"}
+        p.pop("missing", None)
         side = int(p["side"])
         if str(pos.get("side")) != ("long" if side > 0 else "short"):
             return {"status": f"REFUSED: sleeve holds a {'long' if side > 0 else 'short'}, Kraken shows {pos.get('side')}"}
@@ -323,17 +333,6 @@ class TurtleEngine:
                     self.b.cancel(old, sym)
                 p.update(stop=new, stop_id=sid, qty=qty)
         return {"status": "holding" if side > 0 else "holding short", "stop": p["stop"]}
-
-    def _close(self, coin, p, how) -> None:
-        sym = self.b.symbol(coin)
-        pos = self.b.positions().get(sym)
-        if pos is not None:
-            self.b.market_close(sym, abs(float(pos.get("contracts") or 0)), f"{p['cid']}-x{p.get('n', 0)}",
-                                int(p.get("side", 1)))
-        if p.get("stop_id"):
-            self.b.cancel(p["stop_id"], sym)
-        self._record(coin, p, how)
-        self.state["positions"].pop(coin, None)
 
     def _record(self, coin, p, how) -> None:
         self.state.setdefault("closed", []).append(

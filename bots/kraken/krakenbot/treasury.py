@@ -63,7 +63,9 @@ def plan(spot: dict[str, float], eur_per_unit: dict[str, float], futures_usd: fl
                 left -= v
     elif gap < -MIN_MOVE_EUR and regime == "bull":
         moves.append({"do": f"Transfer about {-gap / usd_eur:,.0f} USDC from Derivatives to Spot, for the trend "
-                            "engines (they trade EUR pairs, so it needs a USDC/EUR swap you authorise)",
+                            "engines (they trade EUR pairs, so it needs a USDC/EUR swap you authorise). "
+                            "RIGHT AFTER the transfer, before the next hourly run, do "
+                            "`treasury --rebase --banked <USD you moved>`, or the sleeves count it as a loss and halt",
                       "eur": round(-gap, 2), "conversion": True})
     base = float(state.get("base") or 0.0) or futures_usd
     skim = None
@@ -110,6 +112,27 @@ def adjust_peaks(cfg, banked_usd: float) -> dict:
             save_state(f, st)
             out[f] = {"peak_before": round(old, 2), "peak_after": round(st["peak"], 2)}
     return out
+
+
+def resume(cfg, engine: str, execute: bool) -> dict:
+    """Lift a halt after you reviewed it. Clears the halt AND the old peak: with the old peak left in place the guard
+    would halt again on the next run. The next run starts a new peak from the equity it finds."""
+    path = {"breakout": cfg.breakout_state_file, "turtle": cfg.turtle_state_file, "momentum": cfg.state_file,
+            "harvest": cfg.harvest_state_file}.get(engine)
+    if not path:
+        raise SystemExit("resume --engine must be momentum, harvest, breakout or turtle")
+    st = load_state(path)
+    if not st:
+        raise SystemExit(f"{path} is missing or unreadable: nothing to resume")
+    g = st if engine in ("breakout", "turtle") else st.setdefault("guard", {})
+    if not g.get("halted"):
+        return {"status": f"{engine} is not halted", "written": False}
+    out = {"engine": engine, "halted_because": g.get("reason"), "old_peak": g.get("peak"), "written": execute}
+    if not execute:
+        return {**out, "plan": "clear the halt and start a new peak; add --i-understand-the-risk to do it"}
+    g.update(halted=False, reason="", peak=0.0)
+    save_state(path, st)
+    return {**out, "status": "resumed: the next run trades again, with a new peak"}
 
 
 def run_treasury(spot_broker, fut_broker, cfg, rebase: bool = False, banked: float = 0.0) -> dict:

@@ -115,3 +115,18 @@ def test_banked_profit_lowers_the_halt_peaks_not_counted_as_loss(tmp_path):
     assert len(out) == 2 and treasury.adjust_peaks(cfg, 0) == {}
     cfg = SimpleNamespace(breakout_state_file=str(tmp_path / "none.json"), turtle_state_file=str(tmp_path / "x.json"))
     assert treasury.adjust_peaks(cfg, 50.0) == {}
+
+
+def test_resume_clears_the_halt_and_the_old_peak_only_when_asked(tmp_path):
+    import dataclasses as dc
+    from krakenbot.config import Config
+    from krakenbot.treasury import load_state, resume, save_state
+    p = str(tmp_path / "bo.json")
+    save_state(p, {"positions": {}, "peak": 1500.0, "halted": True, "reason": "sleeve loss"})
+    cfg = dc.replace(Config(), breakout_state_file=p)
+    plan = resume(cfg, "breakout", execute=False)
+    assert plan["written"] is False and load_state(p)["halted"] is True
+    done = resume(cfg, "breakout", execute=True)
+    st = load_state(p)
+    assert done["written"] and st["halted"] is False and st["peak"] == 0.0 and done["old_peak"] == 1500.0
+    assert resume(cfg, "breakout", execute=True)["status"] == "breakout is not halted"
