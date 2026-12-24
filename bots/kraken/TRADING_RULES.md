@@ -265,6 +265,20 @@ Rule applied: adopt only if it does not cost more growth than it saves. It cost 
 against random selection it was no better. Count it as 8 more variants in the luck-of-search tally.
 Caveat: the Turtle file's time column is assumed to be the entry time; the breakout one is confirmed as entry.
 
+## Volatility squeeze and trend pullback (tested 25 Dec 2026)
+R-screen on 4h candles, 13 coins, 2023-26. Entry next bar open; stop 2 ATR; exit on close back through the 20-bar
+EMA or after 40 bars; overlapping trades removed; random-side control on the same bars.
+- **Squeeze:** Bollinger(20,2) inside Keltner(20,1.5 ATR) for 6+ bars, release, direction from the 20-bar mean.
+  n 836, mean +0.150R, t 2.48, positive in both halves (+0.127 / +0.174), random side +0.021R. Costs 0.2%: +0.121R;
+  0.3%: +0.093R. Positive in SOL, LINK, DOT, ADA, AVAX, DOGE, BCH, BTC, LTC; negative in XRP, NEAR, UNI, ETH.
+  Skill verdict FRAGILE (no profit by coin for four coins; without the top trades still positive).
+- **Pullback** (EMA50 vs EMA200 trend, touch of the 20-bar EMA): n 2253, mean +0.022R, t 0.82, random side +0.003R.
+  **Rejected**: not significant; without the best 5 trades it loses.
+
+Squeeze is a candidate, not adopted. Next gate: plug it into the breakout engine as a second entry type, sized at
+the same risk, then a full before-and-after backtest and walk-forward; adopt only if it does not cost growth.
+Variant count: 2 more (squeeze, pullback), on top of the SMC 8 and earlier tests.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
