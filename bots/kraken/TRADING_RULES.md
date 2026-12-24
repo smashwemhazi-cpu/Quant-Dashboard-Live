@@ -248,6 +248,23 @@ bot-stress-test (chance the Sharpe is real after 10 / 50 variants): 100% futures
 Longer check, 2018-26 without futures: momentum alone +38.5%/yr DD -40%; 50/50 momentum + mix +29.1%/yr DD -24%.
 Momentum overlaps the futures (both are crypto trend); the stock-gold mix is the part that cuts the falls.
 
+## SMC context as a timing filter (tested 25 Dec 2026): rejected
+Mechanical SMC proxies, no look-ahead: swing points (3 bars each side), break of structure (close beyond the last
+confirmed swing), liquidity sweep (wick beyond the swing, close back inside). A trade is kept only if that context
+happened within the last N bars, long for bullish, short for bearish. Applied to the live trade lists, 2023-26.
+
+| Filter | Trades kept | Mean R | Total R (all: 196 breakout / 299 Turtle) |
+|---|---|---|---|
+| Breakout, SMC 6 bars | 154 | +0.443 (all +0.441) | +68.3 (all +86.4): loses 18R |
+| Breakout, random filter with same keep rate (1000 runs) | - | median +0.444 | SMC matched or beat random 50% of the time |
+| Breakout, SMC 3 / 12 / 24 bars | 117 / 181 / 196 | +0.39 / +0.43 / +0.44 | +45.5 / +77.3 / +86.4 |
+| Turtle, SMC 1 bar | 76 | +1.088 | +82.7 (all +108.5): loses 26R |
+| Turtle, SMC 2 / 3 / 5 bars | 108 / 141 / 183 | +0.67 / +0.40 / +0.23 | +72.5 / +55.9 / +42.6 |
+
+Rule applied: adopt only if it does not cost more growth than it saves. It cost growth in every setting, and
+against random selection it was no better. Count it as 8 more variants in the luck-of-search tally.
+Caveat: the Turtle file's time column is assumed to be the entry time; the breakout one is confirmed as entry.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
