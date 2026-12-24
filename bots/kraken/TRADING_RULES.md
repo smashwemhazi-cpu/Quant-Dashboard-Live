@@ -298,6 +298,28 @@ Same R-screen as the squeeze test, 13 coins, 2023-26. Pairings are fixed in adva
 Variants in this round: 4 (plus the leave-one-out). Total variants tried since the squeeze idea: 6.
 Next gate: squeeze + volume in the breakout engine, same risk, before and after, plus walk-forward. Not adopted.
 
+## Squeeze + volume inside the breakout engine (tested 25 Dec 2026): paper candidate, not live
+Same engine, same risk and caps as the live breakout, live costs (funding stress 10%, slippage 0.1%/side), Jan 2023 - Dec 2026.
+Squeeze entries use the breakout's trail, breakeven and stop code, with a 2 ATR stop. They rank below breakouts
+(conviction 1.0, no size boost) and only take a free slot.
+
+| Book | Full | 2023-24 | 2025-26 | Last 12m | Sharpe | Worst fall | x2 slippage | x4 slippage |
+|---|---|---|---|---|---|---|---|---|
+| Before (breakout as live, 196 trades) | +16.5%/yr | +21.4% | +10.6% | +32.8% | 0.82 | -21% | +11.6% | +5.9% |
+| After (455 trades, +259 squeeze) | **+26.2%/yr** | +30.8% | +20.2% | +50.3% | **1.04** | **-19%** | +18.8% | +5.6% (DD -31%) |
+
+Controls (same engine, full period):
+- Squeeze with random direction, 5 seeds: +20.6, +7.5, +11.6, +13.7, +12.2%/yr. The real direction beats all five.
+- Volume-only entries with trend direction, no squeeze: **-4.2%/yr**, DD -25%. Volume alone is not the edge.
+
+bot-stress-test: 259 squeeze trades add 137R vs 78R before; t 2.68 (before 2.11). Equity luck after 10 / 50 variants:
+86% / 42% (before 52% / 25%). Verdict FRAGILE: no profit by coin for DOGE, ETH, LTC, UNI.
+Not proven to the 95% bar. Variant count for this idea: 7 (squeeze, pullback, 4 pairings, this).
+
+Decision: **paper candidate, not live.** It passes the before-and-after rule (more growth, both halves, lower fall,
+better Sharpe, beats random direction). It fails the 95% luck bar and the coin concentration check. Next gate: paper
+run in plan mode with logged signals, compared against this backtest's signals.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
