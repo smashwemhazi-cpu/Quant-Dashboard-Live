@@ -200,6 +200,13 @@ extra coins are 4-21 bp):
 Twice the trades and more growth in both halves for the same fall; weaker over the last 12 months. Caveat: the
 coins were picked from those still listed today (survivor bias).
 
+**Gold in the futures trend sleeves (PF_PAXGUSD, history from Aug 2023): rejected.** Tested Sep 2024 - Dec 2026
+(daily history before that is too thin). Adding gold to the 13 coins: +15.8%/yr, Sharpe 0.79, against +21.0%/yr,
+Sharpe 1.02 without it. Gold alone lost: breakout 39 trades, -11.8R; Turtle 13 trades, -4.5R. Gold moves too
+little for 4h volume breakouts, and its trends were too slow and choppy for 55-day breakouts. Gold stays where it
+earns: momentum's safe haven, half of harvest, and the gold hedge (REVIEW.md).
+Tokenised stocks (Kraken xStocks) have not been tested: spot fees of 0.25%+ and a short history.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
