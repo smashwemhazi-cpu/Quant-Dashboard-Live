@@ -207,6 +207,29 @@ little for 4h volume breakouts, and its trends were too slow and choppy for 55-d
 earns: momentum's safe haven, half of harvest, and the gold hedge (REVIEW.md).
 Tokenised stocks (Kraken xStocks) have not been tested: spot fees of 0.25%+ and a short history.
 
+## Stocks + gold on spot as a second side (tested 25 Dec 2026)
+Kraken lists ~190 tokenised stocks/ETFs (xStocks, USD only); only SPYx (~$150k/day, 0.7 bp spread), QQQx (~$57k)
+and GLDx (~$2k) trade. Yahoo history in EUR, 2006-2026 (fees per side as stated):
+
+| Rule | 2006-26 | 2016-26 | 2023-26 |
+|---|---|---|---|
+| Weekly momentum, best of SPY/QQQ/GLD above its 200-day, 0.40% fees | +5.9%/yr, DD -37% | +4.3% | +13.9% |
+| Same, best 2 | +8.1%/yr, DD -28% | +7.6% | +12.3% |
+| **Fixed 1/3 SPY, QQQ, GLD, rebalance at 10 pt drift** | **+13.4%/yr, DD -32%, Sharpe 0.74** | +15.2% | +21.1% |
+| Hold SPY / QQQ / GLD | +11.8% / +16.7% / +9.1% (DD -51 / -45 / -36%) | | |
+
+Timing loses to holding here (momentum lookbacks 13-52 weeks: +2% to +6%/yr). The fixed mix is the useful part: its
+weekly correlation with the futures book is 0.0, so it smooths the account (2023-26, weekly):
+
+| Futures / stock-gold mix | Return | Worst fall | Sharpe | Losing months |
+|---|---|---|---|---|
+| 100 / 0 | +18.9%/yr | -20% | 0.89 | 60% |
+| 70 / 30 | +20.5%/yr | -11% | 1.24 | 38% |
+| 60 / 40 | +20.9%/yr | -11% | 1.39 | 36% |
+
+Caveat: 2023-26 was a bull market for stocks and gold; over 2006-26 the mix alone made +13%/yr with a -32% fall.
+Not built: needs USD on spot (a conversion you authorise) and Kraken's xStock fee confirmed on your account.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
