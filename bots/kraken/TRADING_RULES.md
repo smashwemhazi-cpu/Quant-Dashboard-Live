@@ -230,6 +230,24 @@ weekly correlation with the futures book is 0.0, so it smooths the account (2023
 Caveat: 2023-26 was a bull market for stocks and gold; over 2006-26 the mix alone made +13%/yr with a -32% fall.
 Not built: needs USD on spot (a conversion you authorise) and Kraken's xStock fee confirmed on your account.
 
+## Whole-account split (tested 25 Dec 2026)
+Weekly returns, Jan 2023 - Dec 2026: futures book (live settings, 10% funding stress), spot momentum and harvest
+(the bot's own backtests, Kraken costs), stock-gold mix (1/3 SPY, QQQ, GLD in EUR, 0.4% fees).
+Weekly correlation with futures: momentum 0.46, harvest 0.37, stock-gold mix 0.00.
+
+| Split | Return | Worst fall | Sharpe | Losing months | 2023-24 / 2025-26 | If the edge halves |
+|---|---|---|---|---|---|---|
+| 100% futures | +19.0%/yr | -20% | 0.90 | 60% | +24.4% / +13.9% | +7.9%, DD -25% |
+| Now: 80 fut / 12.5 mom / 7.5 harvest | +19.7% | -19% | 0.97 | 51% | +29.3% / +10.9% | +8.3%, DD -24% |
+| 70 fut / 30 momentum | +20.5% | -21% | 0.96 | 47% | +32.5% / +9.7% | +8.5%, DD -25% |
+| 70 fut / 30 stock-gold | +20.0% | **-11%** | **1.22** | **38%** | +26.0% / +14.4% | +8.9%, DD -16% |
+| **60 fut / 20 mom / 20 stock-gold** | **+20.9%** | -15% | 1.16 | 40% | +31.2% / +11.5% | **+9.1%**, DD -19% |
+
+bot-stress-test (chance the Sharpe is real after 10 / 50 variants): 100% futures 60% / 28%; 60/20/20 81% / 52%;
+70/30 stock-gold 85% / 57%. Deflated Sharpe (TradingCalc) of the best split against these five: 0.99.
+Longer check, 2018-26 without futures: momentum alone +38.5%/yr DD -40%; 50/50 momentum + mix +29.1%/yr DD -24%.
+Momentum overlaps the futures (both are crypto trend); the stock-gold mix is the part that cuts the falls.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
