@@ -82,3 +82,30 @@ the results, which adds to the luck-of-the-search problem. Keep it as a paper ca
    test on data the idea has never seen (new coins or new months), on paper first.
 5. **Transfers:** after every move in or out of futures, run `treasury --rebase --banked <USD>`.
 6. **Review in June 2027** with 6 months of live trades plus the replay check; only then consider 1.25x.
+
+## Walk-forward (added 25 Dec 2026)
+Settings picked using only the data before each half-year, then traded on that half-year (7 windows, Jul 2023 -
+Dec 2026, each window restarted flat). Grids: breakout conviction {0, 2.0, 2.5, 2.85, 3.2} x body ratio
+{0.45, 0.55, 0.65}; Turtle entry {20, 40, 55, 80} days x stop {1.5, 2, 2.5} N; objective: Sharpe.
+
+| | Walk-forward | Live settings (chosen with hindsight) |
+|---|---|---|
+| Breakout | +16.2%/yr, DD -14%, Sharpe 1.08 | |
+| Turtle | +7.4%/yr, DD -17%, Sharpe 0.71 | |
+| Futures book | **+24.1%/yr, DD -24%, Sharpe 1.12** | +28.0%/yr, DD -21%, Sharpe 1.23 |
+
+The breakout picked the strongest filter (conviction 3.2) in all 7 windows; the live 2.85 is its neighbour. Losing
+about 4 points a year to hindsight is a small decay: the edge is not just fitted to the past.
+
+Whole account on the walk-forward futures (weekly, Jul 2023 - Dec 2026):
+
+| Split | Return | Worst fall | Sharpe | Losing months | If the edge halves |
+|---|---|---|---|---|---|
+| 100% futures | +24.3%/yr | -23% | 1.03 | 54% | +10.0%, DD -29% |
+| 70 fut / 30 momentum | +24.6% | -22% | 1.09 | 44% | +10.3%, DD -28% |
+| **70 fut / 30 stock-gold** | +24.1% | **-13%** | **1.35** | **39%** | +10.6%, DD -19% |
+| 60 fut / 20 mom / 20 stock-gold | +24.4% | -16% | 1.29 | 46% | +10.7%, DD -22% |
+
+bot-stress-test on the 60/20/20 walk-forward curve: 83% chance the Sharpe is real after 10 variants (want 95%).
+QuanterLab forward tests (200-day line on SPY and QQQ, momentum on IBIT) ran, but the account is read-only, so
+their figures are only on the user's cards.
