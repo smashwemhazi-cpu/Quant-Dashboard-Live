@@ -128,8 +128,43 @@ KRAKENBOT_BREAKOUT_ENABLED=true KRAKENBOT_BREAKOUT_FEE_CONFIRMED=true KRAKEN_FUT
   is capped at 1% like its `mkt` orders. If it is, a crash can leave part of a position open, and the hourly run
   protects what's left.
 - `KRAKENBOT_BREAKOUT_CAPITAL_USD=500` caps the equity it sizes from.
-- If the sleeve falls 25% from its peak, it closes its positions and halts until you delete `halted` in
-  `krakenbot_breakout_state.json`.
+- If the sleeve falls 25% from its peak, it closes its positions and halts (and keeps retrying any close that
+  failed). After a review, `krakenbot resume --engine breakout --i-understand-the-risk` clears the halt and the old
+  peak (also `turtle`, `momentum`, `harvest`); without the flag it only shows what it would do.
+- Live-safety rules: an empty or failed position read is never taken as "closed" (it re-reads, and keeps a position
+  whose stop still rests for 2 runs); an entry error is checked for a fill before it is forgotten; a close is
+  verified and retried; a futures wallet read of 0 skips the run instead of looking like a 100% loss.
+
+## Turtle sleeve (Richard Dennis's daily System 2)
+Off unless `turtle_enabled = true`. Daily 55-day breakouts, long and short, on PF_ perps; one reduce-only stop on
+Kraken at the tighter of 2N and the 20-day channel, tightened daily. `krakenbot turtle` (plan; add
+`--i-understand-the-risk` to send), `krakenbot turtle-backtest` (both halves, last 12 months, funding stress). The
+Windows hourly `run_breakout.bat` runs it after the breakout sleeve. Evidence and settings: `TRADING_RULES.md`.
+
+**One futures budget:** every open futures position (breakout, Turtle, manual) counts toward
+`futures_max_leverage` (default 1.0 = no leverage) before either sleeve opens a trade, and settings whose
+caps exceed it are refused at start-up.
+
+## Treasury and trading journal (plans and reports only)
+
+```bash
+python -m krakenbot.run treasury            # both wallets: idle money, target split by regime, moves to make
+python -m krakenbot.run treasury --rebase   # after you banked futures profits: reset the base
+python -m krakenbot.run journal             # today's entry in trading_journal.md
+python -m krakenbot.run journal --days 365  # the same three answers for the backtest's last year
+```
+
+- **Treasury** (needs both key pairs; read-only is enough). In a bear market (BTC below its 200-day EMA) it plans
+  85% of the spare money (Futures wallet plus idle Spot stablecoins and EUR) for Futures, where breakout trades both
+  ways. In a bull market the share is 40%, and the rest goes back to Spot for the trend engines. USD and USDC move
+  as they are. USDG and USDT need a swap first, which it lists under `needs_your_authorisation`. When the Futures
+  wallet is 10% above its base, it plans banking half of the gain to Spot. **It never moves or converts money**:
+  you make every transfer in Kraken.
+- **Journal**: one entry per day answering *what did we do well*, *where did we fall short* and *what do we
+  change*. Each answer is measured from the closed breakout trades: best and worst point reached (MFE/MAE), losers
+  that were 1R+ up first, stops hit within 8h, stops that price went back through within 24h, and how much of the
+  best move a winner kept. It never changes a setting. Each fix names the backtest to run first.
+- `STRATEGY_PROMPT.md` is the prompt to start a review session with Claude, using these files.
 
 ## Accounting: what each engine has made
 ```bash

@@ -910,6 +910,7 @@ def test_profiles_defensive_is_default_with_growth_sizing_and_balanced_restores_
 # breakout sleeve (optional, off): long-only 4h breakouts on PF_ perps, stops on Kraken, no leverage
 # ------------------------------------------------------------------------------------------------------------
 from bots.kraken.krakenbot import breakout as bo  # noqa: E402
+bo.SleeveSafety.WAITS = (0, 0, 0, 0)  # no real sleeps in tests
 
 
 def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_000_000_000 % (4 * 3600 * 1000)),
@@ -1068,7 +1069,11 @@ def test_breakout_frees_slot_when_stop_filled_and_closes_if_stop_cannot_be_place
     b = FakeFut()
     cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
     bo.BreakoutEngine(cfg, b, execute=True).run_once()
-    b.pos.clear()                                           # the stop filled on Kraken while the bot was off
+    b.pos.clear()                                           # position gone but its stop still rests (a glitch?)
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "stop still rests" in r["coins"]["BTC"]["status"] and b.calls[-1][0] == "stop"   # kept, stop untouched
+    for o in b.orders.values():
+        o["open"] = False                                   # the stop filled on Kraken while the bot was off
     r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
     assert "closed on Kraken" in r["coins"]["BTC"]["status"]
     assert json.load(open(tmp_path / "bo.json"))["positions"] == {}
@@ -1213,14 +1218,26 @@ def test_breakout_fill_then_crash_is_adopted_and_protected_next_run(tmp_path):
             raise RuntimeError("timeout")
         return real_positions()
     b.positions = flaky_positions
-    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
-    assert r["coins"]["BTC"]["status"] == "FAILED" and [c[0] for c in b.calls] == ["buy"]
-    assert json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["pending"] is True
-    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()   # next run: adopts it and places the stop
-    assert [c[0] for c in b.calls] == ["buy", "stop"]
-    assert r["coins"]["BTC"]["status"] == "entered" and r["coins"]["BTC"]["adopted"]
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()   # one failed read is retried: protected in the same run
+    assert [c[0] for c in b.calls] == ["buy", "stop"] and r["coins"]["BTC"]["status"] == "entered"
     st = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]
     assert "pending" not in st and st["stop"] < st["entry"]
+    # every read fails after the buy: kept as pending (never forgotten), adopted and protected on the next run
+    b2 = FakeFut(); cfg2 = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_state_file=str(tmp_path / "b2.json"))
+    real2, n2 = b2.positions, {"n": 0}
+
+    def down_after_buy():
+        n2["n"] += 1
+        if n2["n"] >= 2 and b2.down:                        # Kraken stops answering right after the buy
+            raise RuntimeError("timeout")
+        return real2()
+    b2.positions, b2.down = down_after_buy, True
+    r = bo.BreakoutEngine(cfg2, b2, execute=True).run_once()
+    assert r["coins"]["BTC"]["status"] == "FAILED" and [c[0] for c in b2.calls] == ["buy"]
+    assert json.load(open(tmp_path / "b2.json"))["positions"]["BTC"]["pending"] is True
+    b2.down = False
+    r = bo.BreakoutEngine(cfg2, b2, execute=True).run_once()
+    assert [c[0] for c in b2.calls] == ["buy", "stop"] and r["coins"]["BTC"]["adopted"]
 
 
 def test_breakout_drawdown_guard_watches_the_real_wallet_when_capital_is_capped(tmp_path):
@@ -1613,3 +1630,16 @@ def test_config_rejects_bad_breakeven_r():
     with pytest.raises(ValueError):
         Config(breakout_breakeven_r=0.2).validate()
     Config(breakout_breakeven_r=0.0).validate()
+
+
+def test_breakout_min_conviction_skips_weak_breakouts():
+    from dataclasses import replace
+    h, d = _bo_data()
+    s = bo.signals(bo.frame(h), bo.frame(d), "BTC", Config(), None)
+    assert s.sig.iloc[-1] == 1
+    strong = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) - 1e-9)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", strong, None).sig.iloc[-1] == 1
+    weak = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) + 1e-6)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", weak, None).sig.iloc[-1] == 0
+    with pytest.raises(ValueError):
+        replace(Config(), breakout_min_conviction=-1).validate()

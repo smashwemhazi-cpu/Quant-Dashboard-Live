@@ -78,6 +78,7 @@ class Config:
     breakout_max_positions: int = 2
     breakout_max_notional: float = 0.5            # per coin, as a share of sleeve equity (2 x 0.5 = 1x: no leverage)
     breakout_min_notional: float = 10.0           # USD
+    breakout_min_conviction: float = 0.0          # trade only breakouts this strong (0 = all). 2.85 = the strongest third
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
     breakout_shorts: bool = True                  # also SHORT breakdowns while BTC's daily close < its EMA200 (REVIEW 1j)
@@ -92,6 +93,32 @@ class Config:
     breakout_fee_confirmed: bool = False          # set true after seeing 0.0200% / 0.0500% under Derivatives -> FEES
     breakout_capital_usd: float = 0.0             # cap on the equity the sleeve sizes from (0 = whole futures wallet)
     breakout_state_file: str = "krakenbot_breakout_state.json"
+
+    futures_max_leverage: float = 1.0             # ALL futures positions together (breakout + Turtle + manual) <= this
+                                                  # x the wallet: one shared budget (tested 23 Dec 2026: no cost)
+    # --- turtle sleeve (OPTIONAL, OFF): Richard Dennis's daily System 2 on PF_ perps (turtle.py) -----------------
+    turtle_enabled: bool = False
+    turtle_coins: tuple[str, ...] = ("BTC", "ETH", "SOL", "XRP", "DOGE", "AVAX", "LINK", "ADA", "DOT", "LTC", "BCH",
+                                     "NEAR", "UNI")
+    turtle_risk: float = 0.0015                   # a 1N move costs 0.15% of equity (the 2N stop = 0.3% per trade)
+    turtle_entry_days: int = 55                   # daily close beyond the previous 55-day high / low
+    turtle_exit_days: int = 20                    # exit on the 20-day low (long) / high (short), resting as the stop
+    turtle_stop_n: float = 2.0                    # hard stop 2N from the entry
+    turtle_shorts: bool = True
+    turtle_max_notional: float = 0.25             # per coin, share of sleeve equity
+    turtle_max_total_notional: float = 1.0        # all turtle positions together
+    turtle_max_drawdown: float = 0.25             # futures wallet this far below its peak: close and halt (sticky)
+    turtle_wallet_share: float = 1.0              # share of the futures wallet this sleeve sizes from
+    turtle_capital_usd: float = 0.0               # optional cap on that equity (0 = none)
+    turtle_state_file: str = "krakenbot_turtle_state.json"
+
+    # --- treasury + journal (plans and reports only: they never trade or move money) ------------------------
+    treasury_futures_share_bear: float = 0.85     # bear (BTC < EMA200): most spare capital to Futures, where breakout
+    treasury_futures_share_bull: float = 0.40     # trades both ways; bull: more back to Spot for the trend engines
+    treasury_skim_trigger: float = 0.10           # bank profits when the Futures wallet is 10% above its base...
+    treasury_skim_share: float = 0.5              # ...by moving half of the gain to Spot
+    treasury_state_file: str = "krakenbot_treasury_state.json"
+    journal_file: str = "trading_journal.md"
 
     # --- ranking (shared by both sleeves) ----------------------------------------------------------------
     rank_lookbacks: tuple[int, ...] = (30, 60, 90)  # score = mean(return over L / volatility) across L
@@ -155,6 +182,17 @@ class Config:
             p.append(f"harvest assets {conv_h} are currencies; set allow_conversions")
         if [a for a in self.harvest_gate_assets if a not in self.harvest_assets] or not 20 <= self.harvest_gate_sma <= 400:
             p.append("harvest_gate_assets must be harvest assets and harvest_gate_sma in [20, 400]")
+        if not (0 <= self.treasury_futures_share_bull <= 1 and 0 <= self.treasury_futures_share_bear <= 1
+                and 0.02 <= self.treasury_skim_trigger <= 1 and 0 < self.treasury_skim_share <= 1):
+            p.append("treasury shares must be in [0, 1], skim trigger in [0.02, 1] and skim share in (0, 1]")
+        if self.breakout_min_conviction < 0:
+            p.append("breakout_min_conviction must be >= 0")
+        if not (0 < self.turtle_risk <= 0.01 and 10 <= self.turtle_entry_days <= 200
+                and 5 <= self.turtle_exit_days < self.turtle_entry_days and 0.5 <= self.turtle_stop_n <= 5
+                and 0 < self.turtle_max_notional <= 1 and 0 < self.turtle_max_total_notional <= 2
+                and 0.05 <= self.turtle_max_drawdown <= 0.5 and 0 < self.turtle_wallet_share <= 1):
+            p.append("turtle settings out of range (risk (0,1%], entry 10-200 days, exit 5 days..entry, stop 0.5-5N, "
+                     "notional caps, drawdown 5-50%, wallet share (0,1])")
         if not 0 < self.breakout_risk <= 0.02:
             p.append("breakout_risk must be in (0, 0.02]")
         if not 0 < self.breakout_max_notional <= 1.0 or self.breakout_max_positions < 1 \
@@ -175,6 +213,12 @@ class Config:
                 ok = False
             if not ok:
                 p.append(f"hedge_extra entries must look like 'SOL=2.0', got {item!r}")
+        if not 0 < self.futures_max_leverage <= 3:
+            p.append("futures_max_leverage must be in (0, 3]")
+        elif self.turtle_max_total_notional > self.futures_max_leverage + 1e-9 \
+                or self.breakout_max_notional > self.futures_max_leverage + 1e-9:
+            p.append("turtle_max_total_notional and breakout_max_notional must not exceed futures_max_leverage "
+                     "(the sleeves share one futures budget)")
         if self.dual_weight + self.rotation_weight > 1 + 1e-9:
             p.append("dual_weight + rotation_weight must not exceed 1 (no leverage)")
         if not 0 < self.max_weight <= 1 or not 0 < self.target_vol <= 2:
