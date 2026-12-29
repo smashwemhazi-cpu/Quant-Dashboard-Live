@@ -223,6 +223,9 @@ class KrakenBroker:
         return self._call(self.ex.create_order, symbol, "market", "sell", q, None, params)
 
     def cancel(self, order_id: str, symbol: str) -> None:
+        if self.cfg.mode == "validate":        # validate must never touch the real stops protecting live holdings
+            log.info("VALIDATE: would cancel order %s on %s (left in place)", order_id, symbol)
+            return
         try:
             self._call(self.ex.cancel_order, order_id, symbol)
         except self.ccxt.OrderNotFound:
@@ -279,8 +282,9 @@ class PaperBroker:
     def place_stop(self, symbol, qty, trigger, cid):
         assert_tradeable(symbol, self.cfg)
         qty, trigger = self.normalise(symbol, qty, trigger)
+        bars = self.daily_bars(symbol, 3)
         o = {"id": cid, "clientOrderId": cid, "side": "sell", "amount": qty, "filled": 0.0, "status": "open",
-             "stopPrice": trigger, "symbol": symbol}
+             "stopPrice": trigger, "symbol": symbol, "after_bar": bars[-1][0] if bars else 0}
         self.orders[cid] = o
         return o
 
@@ -294,7 +298,7 @@ class PaperBroker:
             return {"id": order_id, "status": "canceled", "filled": 0}
         if o.get("stopPrice") and o["status"] == "open":
             bars = self.daily_bars(symbol, 3)
-            if bars and bars[-1][3] <= o["stopPrice"]:  # last closed bar's low traded through the stop
+            if bars and bars[-1][0] > o["after_bar"] and bars[-1][3] <= o["stopPrice"]:  # last closed bar's low traded through the stop
                 px = min(bars[-1][1], o["stopPrice"]) * (1 - self.slip)
                 o.update(status="closed", filled=o["amount"], average=px,
                          fee={"cost": o["amount"] * px * self.cfg.fee_rate, "currency": symbol.split("/")[1]})

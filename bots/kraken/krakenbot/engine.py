@@ -73,6 +73,7 @@ class Engine:
         self.vol: dict[str, float] = {}
         self.run_tag = ""
         self._in_protect = False
+        self._unread: set[str] = set()        # coins whose stop order could not be read this run
         self.reserved: dict[str, float] = {}  # coins owned by ANOTHER ledger on the same account (e.g. harvest)
 
     # --- helpers ---------------------------------------------------------------------------------------
@@ -95,6 +96,8 @@ class Engine:
         if not bal:
             return
         for a, h in self.st.holdings.items():
+            if a in self._unread:             # its stop may have filled: clamping now would lose the sale proceeds
+                continue
             have = max(0.0, bal.get(a, {}).get("total", 0.0) - self.reserved.get(a, 0.0))
             if h.qty > have + 1e-9:
                 log.error("%s: ledger %.8f > account %.8f; clamping the ledger", a, h.qty, have)
@@ -106,11 +109,35 @@ class Engine:
         self.st.cash += f.qty * f.avg_px - f.fee_quote
         on_sell(self._h(a), f.qty + f.fee_base)
 
+    def _release_stop(self, a: str) -> None:
+        """Cancel the resting stop (it reserves the coins) and book anything it sold before the cancel landed."""
+        h, sym = self._h(a), self._sym(a)
+        oid = h.stop_order_id
+        if not oid:
+            return
+        self.b.cancel(oid, sym)
+        if self.cfg.mode == "validate":
+            return
+        o = self.b.fetch(oid, sym)            # raises if unreadable: the id is kept and the next run books it
+        h.stop_order_id = None
+        if float(o.get("filled") or 0) > 0:
+            f = self.b.to_fill(o, sym, oid)
+            log.warning("%s: its stop sold %.8f @ %.4f while we were trading", a, f.qty, f.avg_px)
+            self._book_sell(a, f)
+            h.sidelined = True
+        self._commit()
+
     def check_stops(self) -> None:
+        self._unread = set()
         for a, h in self.st.holdings.items():
             if not h.stop_order_id:
                 continue
-            o = self.b.fetch(h.stop_order_id, self._sym(a))
+            try:
+                o = self.b.fetch(h.stop_order_id, self._sym(a))
+            except Exception as e:  # noqa: BLE001 - one unreadable order must not stop the other coins
+                log.error("%s: stop order could not be read (%s); not touched this run", a, e)
+                self._unread.add(a)
+                continue
             filled, status = float(o.get("filled") or 0), o.get("status")
             if filled > 0 and status in {"closed", "canceled", "expired"}:
                 f = self.b.to_fill(o, self._sym(a), h.stop_order_id)
@@ -124,20 +151,20 @@ class Engine:
 
     # --- protection --------------------------------------------------------------------------------------
     def protect(self, a: str) -> None:
-        if self._in_protect:
+        if self._in_protect or a in self._unread:
             return
         self._in_protect = True
         try:
             self._protect(a)
+        except Exception:  # noqa: BLE001 - the other coins still need their stops checked
+            log.critical("%s: could not check its stop - check Kraken now", a, exc_info=True)
         finally:
             self._in_protect = False
 
     def _protect(self, a: str) -> None:
         h, sym = self._h(a), self._sym(a)
         if h.qty <= 0:
-            if h.stop_order_id:
-                self.b.cancel(h.stop_order_id, sym)
-                h.stop_order_id = None
+            self._release_stop(a)
             return
         try:
             _, _, mid = self._mid(sym)
@@ -159,8 +186,9 @@ class Engine:
             same_qty = abs(float(o.get("amount") or 0) - h.qty) <= max(1e-8, h.qty * 1e-4)
             if o.get("status") == "open" and same_qty and resting > 0 and abs(resting - h.stop) / h.stop < 0.002:
                 return
-            self.b.cancel(h.stop_order_id, sym)
-            h.stop_order_id = None
+            self._release_stop(a)
+            if h.qty <= 0:
+                return
         cid = client_id(self.run_tag, sym, "stop", f"{h.stop:.8f}", f"{h.qty:.8f}")
         for attempt in range(3):
             try:
@@ -185,10 +213,22 @@ class Engine:
     def execute(self, plan: OrderPlan) -> None:
         a, sym = plan.asset, self._sym(plan.asset)
         h = self._h(a)
+        if a in self._unread:
+            log.error("%s: %s skipped, its stop order could not be read", a, plan.side)
+            return
         remaining = plan.qty
         if plan.side == "sell" and h.stop_order_id:
-            self.b.cancel(h.stop_order_id, sym)  # a resting stop reserves the coins; release them first
-            h.stop_order_id = None
+            before = h.qty
+            try:
+                self._release_stop(a)            # a resting stop reserves the coins; release them first
+            except Exception as e:  # noqa: BLE001 - unknown state: do not sell twice
+                log.error("%s: stop could not be released (%s); sell skipped this run", a, e)
+                self._unread.add(a)
+                return
+            remaining = min(h.qty, remaining - (before - h.qty))   # the stop may have sold some or all of it
+            if remaining <= 1e-12:
+                self.protect(a)
+                return
         for attempt in range(self.cfg.post_only_attempts + 1):
             try:
                 bid, ask, mid = self._mid(sym)
@@ -246,7 +286,14 @@ class Engine:
     # --- the cycle ---------------------------------------------------------------------------------------
     def run_once(self, force_rebalance: bool = False) -> dict:
         cfg, st = self.cfg, self.st
-        feats = {a: features(to_frame(self.b.daily_bars(self._sym(a), 400)), cfg) for a in cfg.assets}
+        feats = {}
+        for a in cfg.assets:
+            try:
+                feats[a] = features(to_frame(self.b.daily_bars(self._sym(a), 400)), cfg)
+            except Exception as e:  # noqa: BLE001 - one delisted coin or bad candle must not stop the others
+                log.error("%s: no usable daily candles (%s); not ranked or traded this run", a, e)
+        if not feats:
+            raise BrokerError("no usable daily candles for any asset")
         bar = min(f.index[-1] for f in feats.values())
         self.run_tag = bar.date().isoformat()
         rows = {a: f.loc[bar] for a, f in feats.items() if bar in f.index}
@@ -265,7 +312,7 @@ class Engine:
         equity = st.cash + sum(h.qty * mids.get(a, h.entry) for a, h in st.holdings.items())
 
         if st.guard.update(equity, cfg):
-            log.critical("HALTED: %s. Selling everything. Delete the 'guard' block in %s to resume.", st.guard.reason, self.path)
+            log.critical("HALTED: %s. Selling everything. After a review: resume --engine momentum|harvest (%s)", st.guard.reason, self.path)
             targets, tables, reason = {a: 0.0 for a in cfg.assets}, {}, "halt"
         elif st.last_bar == self.run_tag and not force_rebalance:
             for a in list(st.holdings):
@@ -289,7 +336,7 @@ class Engine:
             targets, tables = target_weights(rows, cfg)
             reason = "forced" if force_rebalance else ("weekly" if due else "catch-up (missed rebalance)")
 
-        tradable = {a: w for a, w in targets.items() if a in mids}
+        tradable = {a: w for a, w in targets.items() if a in mids and (a in feats or reason == "halt")}
         free_eur = bal.get(cfg.quote, {}).get("free", st.cash) if bal else st.cash
         plans = plan_rebalance(equity, mids, {a: st.holdings[a].qty for a in tradable}, tradable, cfg,
                                free_quote=min(st.cash, free_eur))

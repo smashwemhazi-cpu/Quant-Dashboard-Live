@@ -238,10 +238,13 @@ def deposit(cfg: Config, engine: str, amount: float, balances: dict | None, exec
     if not execute:
         return {"plan": f"add {amount:.2f} {cfg.quote} to the {engine} ledger", "free": free, "written": False}
     st = State.load(path, cfg, None)
+    last = (st.history or [{}])[-1].get("equity")
+    before = float(last) if last else st.cash
+    if st.guard.peak > 0 and before > 0:      # new money must not hide a fall: keep the same % below the peak
+        st.guard.peak *= (before + amount) / before
     st.cash += amount
     st.deposits.append({"ts": now, "amount": round(amount, 2)})
-    last = (st.history or [{}])[-1].get("equity")
-    st.history.append({"ts": now, "equity": round((float(last) if last else st.cash) + amount, 2), "deposit": amount})
+    st.history.append({"ts": now, "equity": round(before + amount, 2), "deposit": amount})
     st.save(path)
     return {"added": f"{amount:.2f} {cfg.quote} to {engine}", "ledger_cash": round(st.cash, 2), "written": True}
 

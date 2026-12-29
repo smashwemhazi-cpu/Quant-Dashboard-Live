@@ -910,6 +910,7 @@ def test_profiles_defensive_is_default_with_growth_sizing_and_balanced_restores_
 # breakout sleeve (optional, off): long-only 4h breakouts on PF_ perps, stops on Kraken, no leverage
 # ------------------------------------------------------------------------------------------------------------
 from bots.kraken.krakenbot import breakout as bo  # noqa: E402
+bo.SleeveSafety.WAITS = (0, 0, 0, 0)  # no real sleeps in tests
 
 
 def _bo_data(breakout=True, n4=60, nd=400, t_end_ms=1_800_000_000_000 - (1_800_000_000_000 % (4 * 3600 * 1000)),
@@ -1068,7 +1069,11 @@ def test_breakout_frees_slot_when_stop_filled_and_closes_if_stop_cannot_be_place
     b = FakeFut()
     cfg = _bocfg(tmp_path, breakout_coins=("BTC",))
     bo.BreakoutEngine(cfg, b, execute=True).run_once()
-    b.pos.clear()                                           # the stop filled on Kraken while the bot was off
+    b.pos.clear()                                           # position gone but its stop still rests (a glitch?)
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
+    assert "stop still rests" in r["coins"]["BTC"]["status"] and b.calls[-1][0] == "stop"   # kept, stop untouched
+    for o in b.orders.values():
+        o["open"] = False                                   # the stop filled on Kraken while the bot was off
     r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
     assert "closed on Kraken" in r["coins"]["BTC"]["status"]
     assert json.load(open(tmp_path / "bo.json"))["positions"] == {}
@@ -1213,14 +1218,26 @@ def test_breakout_fill_then_crash_is_adopted_and_protected_next_run(tmp_path):
             raise RuntimeError("timeout")
         return real_positions()
     b.positions = flaky_positions
-    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()
-    assert r["coins"]["BTC"]["status"] == "FAILED" and [c[0] for c in b.calls] == ["buy"]
-    assert json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]["pending"] is True
-    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()   # next run: adopts it and places the stop
-    assert [c[0] for c in b.calls] == ["buy", "stop"]
-    assert r["coins"]["BTC"]["status"] == "entered" and r["coins"]["BTC"]["adopted"]
+    r = bo.BreakoutEngine(cfg, b, execute=True).run_once()   # one failed read is retried: protected in the same run
+    assert [c[0] for c in b.calls] == ["buy", "stop"] and r["coins"]["BTC"]["status"] == "entered"
     st = json.load(open(tmp_path / "bo.json"))["positions"]["BTC"]
     assert "pending" not in st and st["stop"] < st["entry"]
+    # every read fails after the buy: kept as pending (never forgotten), adopted and protected on the next run
+    b2 = FakeFut(); cfg2 = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_state_file=str(tmp_path / "b2.json"))
+    real2, n2 = b2.positions, {"n": 0}
+
+    def down_after_buy():
+        n2["n"] += 1
+        if n2["n"] >= 2 and b2.down:                        # Kraken stops answering right after the buy
+            raise RuntimeError("timeout")
+        return real2()
+    b2.positions, b2.down = down_after_buy, True
+    r = bo.BreakoutEngine(cfg2, b2, execute=True).run_once()
+    assert r["coins"]["BTC"]["status"] == "FAILED" and [c[0] for c in b2.calls] == ["buy"]
+    assert json.load(open(tmp_path / "b2.json"))["positions"]["BTC"]["pending"] is True
+    b2.down = False
+    r = bo.BreakoutEngine(cfg2, b2, execute=True).run_once()
+    assert [c[0] for c in b2.calls] == ["buy", "stop"] and r["coins"]["BTC"]["adopted"]
 
 
 def test_breakout_drawdown_guard_watches_the_real_wallet_when_capital_is_capped(tmp_path):
@@ -1613,3 +1630,88 @@ def test_config_rejects_bad_breakeven_r():
     with pytest.raises(ValueError):
         Config(breakout_breakeven_r=0.2).validate()
     Config(breakout_breakeven_r=0.0).validate()
+
+
+def test_breakout_min_conviction_skips_weak_breakouts():
+    from dataclasses import replace
+    h, d = _bo_data()
+    s = bo.signals(bo.frame(h), bo.frame(d), "BTC", Config(), None)
+    assert s.sig.iloc[-1] == 1
+    strong = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) - 1e-9)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", strong, None).sig.iloc[-1] == 1
+    weak = replace(Config(), breakout_min_conviction=float(s.conv.iloc[-1]) + 1e-6)
+    assert bo.signals(bo.frame(h), bo.frame(d), "BTC", weak, None).sig.iloc[-1] == 0
+    with pytest.raises(ValueError):
+        replace(Config(), breakout_min_conviction=-1).validate()
+
+
+def test_breakout_squeeze_entries_only_when_switched_on_and_rank_below_breakouts():
+    rng = np.random.default_rng(3)
+    n, t0 = 120, 1_700_000_000_000
+    c = 100 + np.cumsum(rng.normal(0, 1.0, n))
+    c[60:95] = c[59] + rng.normal(0, 0.05, 35)               # a long, tight squeeze...
+    c[95] = c[94] * 1.03                                     # ...released by a strong up candle
+    c[96:] = c[95] + np.cumsum(rng.normal(0, 1.0, n - 96))
+    o = np.r_[c[0], c[:-1]]
+    rows = [[t0 + i * bo.H4_MS, o[i], max(o[i], c[i]) * 1.002, min(o[i], c[i]) * 0.998, c[i],
+             3000.0 if i == 95 else 1000.0] for i in range(n)]
+    h4 = bo.frame(rows)
+    d = bo.frame([[t0 - (300 - i) * 86_400_000, 100, 101, 99, 100, 1] for i in range(300)])
+    off = bo.signals(h4, d, "BTC", Config(), None)
+    on = bo.signals(h4, d, "BTC", dc.replace(Config(), breakout_squeeze=True), None)
+    from bots.kraken.krakenbot import squeeze as sq
+    q = sq.signals(h4)
+    assert q.sig.iloc[95] == 1                               # the fixture really is a squeeze release
+    assert off.sig.iloc[95] == 0
+    assert on.sig.iloc[95] == 1 and on.kind.iloc[95] == "squeeze" and on.conv.iloc[95] == 1.0
+    assert on.stop_dist.iloc[95] == pytest.approx(q.stop_dist.iloc[95])
+    assert ((on.sig != 0) == ((off.sig != 0) | (q.sig != 0))).all()   # it only fills candles with no breakout
+    half = bo.signals(h4, d, "BTC", dc.replace(Config(), breakout_squeeze=True, breakout_squeeze_risk_scale=0.5), None)
+    assert half.risk_scale.iloc[95] == 0.5 and (half.risk_scale[half.kind != "squeeze"] == 1.0).all()
+    cfg = Config()
+    assert bo.size_order(10_000, 100, 5, 1.0, 0, cfg, 0.5) == pytest.approx(bo.size_order(10_000, 100, 5, 1.0, 0, cfg) / 2)
+
+
+def test_trade_runs_futures_hourly_spot_once_a_day_and_writes_plain_decisions(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from bots.kraken.krakenbot import trader
+    monkeypatch.chdir(tmp_path)
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_fee_confirmed=True)
+    spot_runs = []
+    t1 = datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc)
+    assert trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t1) == 0
+    text = (tmp_path / "decisions.md").read_text()
+    assert "2026-12-29 08:35 UTC" in text and "BTC: entered" in text and "resting on Kraken" in text
+    assert "200-day" in text and spot_runs == [1]
+    t2 = datetime(2026, 12, 29, 9, 35, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t2)
+    assert spot_runs == [1]                                   # spot once a day only
+    t3 = datetime(2026, 12, 30, 0, 2, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t3)
+    assert spot_runs == [1]                                   # not before 00:05 UTC
+    t4 = datetime(2026, 12, 30, 0, 35, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t4)
+    assert spot_runs == [1, 1]
+
+
+def test_trade_explains_waiting_and_survives_a_spot_crash(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from bots.kraken.krakenbot import trader
+    monkeypatch.chdir(tmp_path)
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_min_conviction=50.0)
+    def boom():
+        raise SystemExit("Nothing to run")
+    code = trader.run_trade(cfg, FakeFut(), True, True, boom, now=datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc))
+    text = (tmp_path / "decisions.md").read_text()
+    assert code == 1 and "No new trade" in text and "needs 50.00" in text and "CHECK spot" in text
+
+
+def test_daily_loss_cap_blocks_new_entries_only(tmp_path):
+    from datetime import datetime, timezone
+    now = lambda: datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc)   # noqa: E731
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_daily_loss_cap=0.02, breakout_fee_confirmed=True)
+    eng = bo.BreakoutEngine(cfg, FakeFut(equity=1000.0, breakout=False), execute=True, now=now)
+    eng.run_once()                                           # 00:00 reference = 1000
+    b = FakeFut(equity=970.0)
+    r = bo.BreakoutEngine(cfg, b, execute=True, now=now).run_once()
+    assert "no new entries today" in r["status"] and not [c for c in b.calls if c[0] in ("buy", "short")]
