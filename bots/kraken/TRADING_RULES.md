@@ -361,15 +361,15 @@ the 22 Dec up-candles were blocked by the trend filters (BTC $48,964 vs its 200-
 | Conviction 2.0 | +6.0%/yr | +3.7% | +8.4% | +13.2% | -21% | 312 |
 | No BTC filter + conviction 2.0 | -1.8%/yr | +4.5% | -7.8% | -2.2% | -25%, kill switch fires | 364 |
 | No trend filters at all | +2.2%/yr | +4.5% | 0.0% | 0.0% | -25%, kill switch fires | 297 |
-
-| Bear-market longs on the coin's own trend at half risk | +9.8%/yr | +7.6% | -17% (2023-24 +12.0%, 12m +19.9%) | | | 206 |
-| **Squeeze entries added (same basis)** | **+21.3%/yr** | +25.7% / +17.0% | **-14%**, Sharpe 1.07 vs 0.70 | +36.9% | | 457 |
+| Bear-market longs on the coin's own trend, half risk | +9.8%/yr | +12.0% | +7.6% | +19.9% | -17% | 206 |
+| **Squeeze entries added** | **+21.3%/yr** | +25.7% | +17.0% | +36.9% | **-14%** (Sharpe 1.07 vs 0.70) | 457 |
 
 Why this table's live row differs from the squeeze section above (+16.5%, -21%): that row is the whole futures book
 (breakout + Turtle). Breakout alone is +10.2%; Turtle alone +5.7% (DD -13%); together +14.5% (DD -19%) here, the rest
 from funding data and separate vs shared wallet. Compare breakout variants with breakout alone.
 
-Every looser version makes less over the full test and falls further, so none passes the adoption rule. Dropping
+Every looser filter makes less over the full test and falls further, so none passes the adoption rule. The squeeze
+adds trades instead of loosening filters, and passes it again (see its section above for why it is not yet live). Dropping
 the BTC filter only wins the last 12 months, which is the recency trap. The flat spells are the price of the filters.
 GEX (options gamma) was asked about: only BTC and ETH have liquid options (Deribit), and no free strike-level history
 exists to backtest it, so it can at most be logged live alongside the bot and judged later.
