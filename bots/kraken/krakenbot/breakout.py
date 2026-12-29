@@ -224,12 +224,16 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
     hi = len(idx) - 1 if end is None else int(np.searchsorted(idx.values, pd.Timestamp(end).to_datetime64()))
     cash, pos, pend, curve, trades = eq0, {}, [], [], []
     peak, halted = eq0, False
+    day, day_eq = None, eq0                                       # daily loss cap: equity at the day's first candle
     open_pnl = lambda i, field: sum(p["side"] * p["q"] * (S[k][field][i] - p["e"]) for k, p in pos.items()
                                     if not np.isnan(S[k][field][i]))
     for i in range(lo, hi):
+        if idx[i].date() != day:
+            day, day_eq = idx[i].date(), (curve[-1][1] if curve else eq0)
+        capped = cfg.breakout_daily_loss_cap > 0 and curve and curve[-1][1] <= day_eq * (1 - cfg.breakout_daily_loss_cap)
         for c, sd, conv, side in pend:                             # 1) entries at this candle's open
             X = S[c]; o = X["o"][i]
-            if np.isnan(o) or c in pos or halted or \
+            if np.isnan(o) or c in pos or halted or capped or \
                     sum(1 for p in pos.values() if p["side"] == side) >= cfg.breakout_max_positions:
                 continue
             px = o * (1 + side * slippage)
@@ -515,6 +519,10 @@ class BreakoutEngine(SleeveSafety):
             return {**out, "status": "HALTED: " + st["reason"]}
 
         d_btc = frame(self.b.closed_ohlcv(self.b.symbol("BTC"), "1d", 700))
+        e200 = float(d_btc.c.ewm(span=200, adjust=False).mean().iloc[-1])
+        out["btc"] = {"close": float(d_btc.c.iloc[-1]), "ema200": round(e200, 2),
+                      "regime": "bull: longs only" if d_btc.c.iloc[-1] > e200 else "bear: shorts only"}
+        out["needs_conviction"] = cfg.breakout_min_conviction
         cands, open_notional = [], 0.0
         for coin in cfg.breakout_coins:
             try:
@@ -562,6 +570,13 @@ class BreakoutEngine(SleeveSafety):
         for side in (1, -1):                              # each direction has its own slots; total <= the shared cap
             slots = cfg.breakout_max_positions - held[side]
             picks += [c for c in sorted(cands, reverse=True) if c[6] == side][:max(0, slots)]
+        today = self.now().date().isoformat()
+        if st.get("day") != today:
+            st["day"], st["day_start_wallet"] = today, wallet
+        if picks and cfg.breakout_daily_loss_cap > 0 and \
+                wallet <= float(st.get("day_start_wallet") or wallet) * (1 - cfg.breakout_daily_loss_cap):
+            out["status"] = f"no new entries today: wallet down {cfg.breakout_daily_loss_cap:.0%} since 00:00 UTC"
+            picks = []
         if picks:
             ok, why = fees_ok(self.b, cfg, self.private)
             out["fees"] = why

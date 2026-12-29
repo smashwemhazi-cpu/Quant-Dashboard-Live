@@ -1666,3 +1666,48 @@ def test_breakout_squeeze_entries_only_when_switched_on_and_rank_below_breakouts
     assert on.sig.iloc[95] == 1 and on.kind.iloc[95] == "squeeze" and on.conv.iloc[95] == 1.0
     assert on.stop_dist.iloc[95] == pytest.approx(q.stop_dist.iloc[95])
     assert ((on.sig != 0) == ((off.sig != 0) | (q.sig != 0))).all()   # it only fills candles with no breakout
+
+
+def test_trade_runs_futures_hourly_spot_once_a_day_and_writes_plain_decisions(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from bots.kraken.krakenbot import trader
+    monkeypatch.chdir(tmp_path)
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_fee_confirmed=True)
+    spot_runs = []
+    t1 = datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc)
+    assert trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t1) == 0
+    text = (tmp_path / "decisions.md").read_text()
+    assert "2026-12-29 08:35 UTC" in text and "BTC: entered" in text and "resting on Kraken" in text
+    assert "200-day" in text and spot_runs == [1]
+    t2 = datetime(2026, 12, 29, 9, 35, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t2)
+    assert spot_runs == [1]                                   # spot once a day only
+    t3 = datetime(2026, 12, 30, 0, 2, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t3)
+    assert spot_runs == [1]                                   # not before 00:05 UTC
+    t4 = datetime(2026, 12, 30, 0, 35, tzinfo=timezone.utc)
+    trader.run_trade(cfg, FakeFut(), True, True, lambda: spot_runs.append(1) or 0, now=t4)
+    assert spot_runs == [1, 1]
+
+
+def test_trade_explains_waiting_and_survives_a_spot_crash(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from bots.kraken.krakenbot import trader
+    monkeypatch.chdir(tmp_path)
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_min_conviction=50.0)
+    def boom():
+        raise SystemExit("Nothing to run")
+    code = trader.run_trade(cfg, FakeFut(), True, True, boom, now=datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc))
+    text = (tmp_path / "decisions.md").read_text()
+    assert code == 1 and "No new trade" in text and "needs 50.00" in text and "CHECK spot" in text
+
+
+def test_daily_loss_cap_blocks_new_entries_only(tmp_path):
+    from datetime import datetime, timezone
+    now = lambda: datetime(2026, 12, 29, 8, 35, tzinfo=timezone.utc)   # noqa: E731
+    cfg = _bocfg(tmp_path, breakout_coins=("BTC",), breakout_daily_loss_cap=0.02, breakout_fee_confirmed=True)
+    eng = bo.BreakoutEngine(cfg, FakeFut(equity=1000.0, breakout=False), execute=True, now=now)
+    eng.run_once()                                           # 00:00 reference = 1000
+    b = FakeFut(equity=970.0)
+    r = bo.BreakoutEngine(cfg, b, execute=True, now=now).run_once()
+    assert "no new entries today" in r["status"] and not [c for c in b.calls if c[0] in ("buy", "short")]

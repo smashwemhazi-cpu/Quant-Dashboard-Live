@@ -79,6 +79,8 @@ class Config:
     breakout_max_notional: float = 0.5            # per coin, as a share of sleeve equity (2 x 0.5 = 1x: no leverage)
     breakout_min_notional: float = 10.0           # USD
     breakout_min_conviction: float = 0.0          # trade only breakouts this strong (0 = all). 2.85 = the strongest third
+    breakout_daily_loss_cap: float = 0.0          # no NEW entries for the rest of the UTC day once the wallet is
+                                                  # this far below its value at 00:00 UTC (0 = off)
     breakout_squeeze: bool = False                # also enter on volatility-squeeze releases with volume (squeeze.py)
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
@@ -188,6 +190,8 @@ class Config:
             p.append("treasury shares must be in [0, 1], skim trigger in [0.02, 1] and skim share in (0, 1]")
         if self.breakout_min_conviction < 0:
             p.append("breakout_min_conviction must be >= 0")
+        if not 0 <= self.breakout_daily_loss_cap < 0.2:
+            p.append("breakout_daily_loss_cap must be in [0, 0.2) (0 = off)")
         if not (0 < self.turtle_risk <= 0.01 and 10 <= self.turtle_entry_days <= 200
                 and 5 <= self.turtle_exit_days < self.turtle_entry_days and 0.5 <= self.turtle_stop_n <= 5
                 and 0 < self.turtle_max_notional <= 1 and 0 < self.turtle_max_total_notional <= 2

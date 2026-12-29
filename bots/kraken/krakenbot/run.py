@@ -159,7 +159,7 @@ def _futures(cfg, args) -> int:
     return 0
 
 
-PRIVATE_COMMANDS = {"rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "turtle", "deposit", "futures-fund",
+PRIVATE_COMMANDS = {"trade", "rebuild", "paper", "validate", "live", "harvest", "hedge", "breakout", "turtle", "deposit", "futures-fund",
                     "futures-withdraw", "resume"}
 
 
@@ -176,7 +176,7 @@ def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="krakenbot")
     ap.add_argument("command", choices=["report", "performance", "deposit", "backtest", "rebuild", "paper", "validate", "live", "harvest",
                                         "hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund",
-                                        "futures-withdraw", "journal", "treasury", "turtle", "turtle-backtest", "resume"])
+                                        "futures-withdraw", "journal", "treasury", "turtle", "turtle-backtest", "resume", "trade"])
     ap.add_argument("--asset", help="futures-fund/withdraw: asset code, e.g. EUR or USD")
     ap.add_argument("--engine", help="deposit: momentum, harvest or breakout; resume: also turtle")
     ap.add_argument("--amount", type=float, help="deposit / futures-fund / futures-withdraw: amount")
@@ -195,6 +195,17 @@ def _main(argv=None) -> int:
     cfg = load_config(args.config)
 
     from .broker import KrakenBroker, PaperBroker
+
+    if args.command == "trade":                       # the forward trader: everything, every hour (trader.py)
+        from .hedge import FuturesBroker
+        from .trader import run_trade
+        fkey, fsec = _futures_keys()
+        execute, private = bool(args.i_understand_the_risk), bool(fkey and fsec)
+        if execute and not private:
+            raise SystemExit("KRAKEN_FUTURES_API_KEY / KRAKEN_FUTURES_API_SECRET not set (Kraken Futures keys are separate).")
+        spot_argv = ["live"] + (["--i-understand-the-risk"] if execute else []) + (["--config", args.config] if args.config else [])
+        spot = (lambda: _main(spot_argv)) if execute else (lambda: None)
+        return run_trade(cfg, FuturesBroker(cfg, fkey, fsec), execute, private, spot)
 
     if args.command in ("hedge", "breakout", "breakout-backtest", "futures-check", "futures-fund", "futures-withdraw",
                         "journal", "treasury", "turtle", "turtle-backtest"):

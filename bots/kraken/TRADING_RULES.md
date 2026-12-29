@@ -384,6 +384,12 @@ exists to backtest it, so it can at most be logged live alongside the bot and ju
 Turtle costs 3.3 points a year to remove and saves 6 points of fall, with nothing added in 2025-26: by the adoption
 rule it goes. Decision (SH, 29 Dec): squeeze entries live (`breakout_squeeze = true`), Turtle off.
 
+**Daily loss cap (no new entries for the rest of the UTC day after the wallet falls X% since 00:00): not adopted.**
+Breakout + squeeze, same basis: off +21.3%/yr DD -13.6%; 1% +21.2% DD -13.3% (2025-26 +15.1% vs +17.0%); 1.5%
++20.8% DD -13.3%; 2% +21.2% DD -13.6%; 3% identical to off. At 0.6-0.9% risk a trade and 3 slots a side the
+bot rarely loses 2% in a day, and stopping after a bad morning cost the 2025-26 half. Kept as a setting
+(`breakout_daily_loss_cap`, default 0 = off).
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
