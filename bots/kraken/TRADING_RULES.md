@@ -439,7 +439,8 @@ the same 1h data rebuilt into 4h candles that start 1, 2 or 3 hours later (offse
 | 03:00 | -3.4%/yr | +0.2% | -6.8% | -25%, kill switch |
 
 Other speeds with the lookback scaled to the same 80 hours (20 x 4h): 1h -4.8%/yr, 2h -5.4%/yr (both kill switch),
-8h +5.6%/yr (2025-26 -3.0%). An edge that vanishes when the candle clock moves one hour is fitted to the data, not a
+8h +5.6%/yr (2025-26 -3.0%); 15m -7.0%/yr with a 20-candle or a 320-candle (80h) lookback, kill switch
+either way. An edge that vanishes when the candle clock moves one hour is fitted to the data, not a
 property of the market. **Verdict: the breakout's backtest edge is not reliable.** Do not add money for it; its risk
 should come down until the live journal shows otherwise.
 
