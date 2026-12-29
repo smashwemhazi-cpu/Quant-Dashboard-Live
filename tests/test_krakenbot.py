@@ -1666,6 +1666,10 @@ def test_breakout_squeeze_entries_only_when_switched_on_and_rank_below_breakouts
     assert on.sig.iloc[95] == 1 and on.kind.iloc[95] == "squeeze" and on.conv.iloc[95] == 1.0
     assert on.stop_dist.iloc[95] == pytest.approx(q.stop_dist.iloc[95])
     assert ((on.sig != 0) == ((off.sig != 0) | (q.sig != 0))).all()   # it only fills candles with no breakout
+    half = bo.signals(h4, d, "BTC", dc.replace(Config(), breakout_squeeze=True, breakout_squeeze_risk_scale=0.5), None)
+    assert half.risk_scale.iloc[95] == 0.5 and (half.risk_scale[half.kind != "squeeze"] == 1.0).all()
+    cfg = Config()
+    assert bo.size_order(10_000, 100, 5, 1.0, 0, cfg, 0.5) == pytest.approx(bo.size_order(10_000, 100, 5, 1.0, 0, cfg) / 2)
 
 
 def test_trade_runs_futures_hourly_spot_once_a_day_and_writes_plain_decisions(tmp_path, monkeypatch):

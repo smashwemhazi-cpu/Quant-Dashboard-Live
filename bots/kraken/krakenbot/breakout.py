@@ -116,6 +116,7 @@ def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: 
         out.loc[out.conv.fillna(0) < cfg.breakout_min_conviction, "sig"] = 0
     out["stop_dist"], out["trail_dist"] = sm * out.atr, tm * out.atr
     out["kind"] = np.where(out.sig != 0, "breakout", "")
+    out["risk_scale"] = 1.0
     if cfg.breakout_squeeze:                              # squeeze release + volume: fills candles with no breakout
         from .squeeze import signals as squeeze_signals   # (TRADING_RULES 29 Dec: +21.3%/yr vs +10.2%, DD -14% vs -16%)
         q = squeeze_signals(h4)
@@ -124,6 +125,7 @@ def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: 
         out.loc[add, "conv"] = 1.0                        # ranks below every breakout, no size boost
         out.loc[add, "stop_dist"] = q.stop_dist[add]      # 2 ATR stop; the breakout's trail and break-even manage it
         out.loc[add, "kind"] = "squeeze"
+        out.loc[add, "risk_scale"] = cfg.breakout_squeeze_risk_scale   # unproven: can trade smaller than breakouts
     return out
 
 
@@ -136,13 +138,13 @@ def btc_bear(d1_btc: pd.DataFrame, h4_index: pd.DatetimeIndex) -> np.ndarray:
 
 
 def size_order(equity: float, price: float, stop_dist: float, conviction: float, open_notional: float,
-               cfg: Config) -> float:
+               cfg: Config, risk_scale: float = 1.0) -> float:
     """Coins to trade: risk-based, capped per coin and in total at futures_max_leverage x equity (1x = no leverage).
     open_notional must count EVERY open futures position on the wallet (this sleeve's, Turtle's, manual), so the
     sleeves share one budget instead of each using the whole wallet. 0 = do not trade."""
     if equity <= 0 or price <= 0 or not stop_dist or stop_dist <= 0 or not math.isfinite(stop_dist):
         return 0.0
-    risk = equity * cfg.breakout_risk * (cfg.breakout_boost if conviction >= cfg.breakout_boost_at else 1.0)
+    risk = equity * cfg.breakout_risk * risk_scale * (cfg.breakout_boost if conviction >= cfg.breakout_boost_at else 1.0)
     notional = min(risk / stop_dist * price, equity * cfg.breakout_max_notional,
                    max(0.0, cfg.futures_max_leverage * equity - open_notional))
     return notional / price if notional >= cfg.breakout_min_notional else 0.0
@@ -219,7 +221,7 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
             known = pd.Series(idx >= funding[c].index[0], index=idx)
         S[c] = {k: v for k, v in (("o", px.o.values), ("h", px.h.values), ("l", px.l.values), ("c", px.c.values),
                                   ("sig", raw), ("conv", s.conv.values), ("sd", s.stop_dist.values),
-                                  ("td", s.trail_dist.values), ("f", f.values), ("known", known.values))}
+                                  ("td", s.trail_dist.values), ("rs", s.risk_scale.fillna(1.0).values), ("f", f.values), ("known", known.values))}
     lo = 0 if start is None else int(np.searchsorted(idx.values, pd.Timestamp(start).to_datetime64()))
     hi = len(idx) - 1 if end is None else int(np.searchsorted(idx.values, pd.Timestamp(end).to_datetime64()))
     cash, pos, pend, curve, trades = eq0, {}, [], [], []
@@ -231,13 +233,13 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
         if idx[i].date() != day:
             day, day_eq = idx[i].date(), (curve[-1][1] if curve else eq0)
         capped = cfg.breakout_daily_loss_cap > 0 and curve and curve[-1][1] <= day_eq * (1 - cfg.breakout_daily_loss_cap)
-        for c, sd, conv, side in pend:                             # 1) entries at this candle's open
+        for c, sd, conv, side, rs in pend:                         # 1) entries at this candle's open
             X = S[c]; o = X["o"][i]
             if np.isnan(o) or c in pos or halted or capped or \
                     sum(1 for p in pos.values() if p["side"] == side) >= cfg.breakout_max_positions:
                 continue
             px = o * (1 + side * slippage)
-            q = size_order(cash + open_pnl(i, "o"), px, sd, conv, sum(p["q"] * p["e"] for p in pos.values()), cfg)
+            q = size_order(cash + open_pnl(i, "o"), px, sd, conv, sum(p["q"] * p["e"] for p in pos.values()), cfg, rs)
             if q <= 0:
                 continue
             cash -= q * px * fee
@@ -280,7 +282,7 @@ def backtest(h4: dict, d1: dict, cfg: Config, funding: dict | None = None, start
                        reverse=True)
         pend = []
         for side in (1, -1):
-            pend += [(c, S[c]["sd"][i], conv, sd_) for conv, c, sd_ in cands if sd_ == side][:cfg.breakout_max_positions]
+            pend += [(c, S[c]["sd"][i], conv, sd_, S[c]["rs"][i]) for conv, c, sd_ in cands if sd_ == side][:cfg.breakout_max_positions]
     return BTResult(pd.Series(dict(curve)), pd.DataFrame(trades, columns=TRADE_COLUMNS))
 
 
@@ -545,7 +547,8 @@ class BreakoutEngine(SleeveSafety):
                     info["status"] = f"{len(foreign)} open order(s) from another bot/manual: no new entry here"
                 elif sig.sig != 0 and st["done_bars"].get(coin) != str(bar):
                     side = int(sig.sig)
-                    cands.append((float(sig.conv), coin, sym, float(h4.c.iloc[-1]), float(sig.stop_dist), str(bar), side))
+                    cands.append((float(sig.conv), coin, sym, float(h4.c.iloc[-1]), float(sig.stop_dist), str(bar), side,
+                                  float(sig.risk_scale)))
                     info["status"] = ("squeeze release " + ("long" if side > 0 else "short")) if sig.kind == "squeeze" \
                         else ("breakout" if side > 0 else "breakdown (short)")
                 else:
@@ -583,8 +586,8 @@ class BreakoutEngine(SleeveSafety):
             if not ok:
                 out["status"] = "REFUSED new entries: " + why
             else:
-                for conv, coin, sym, px, sd, bar, side in sorted(picks, reverse=True):
-                    q = self.b.qty(sym, size_order(equity, px, sd, conv, open_notional, cfg))
+                for conv, coin, sym, px, sd, bar, side, rs in sorted(picks, reverse=True):
+                    q = self.b.qty(sym, size_order(equity, px, sd, conv, open_notional, cfg, rs))
                     if q <= 0:
                         out["coins"][coin]["status"] = "breakout, but size rounds to 0 / below minimum"
                         continue

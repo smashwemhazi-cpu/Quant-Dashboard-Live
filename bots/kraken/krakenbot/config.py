@@ -82,6 +82,7 @@ class Config:
     breakout_daily_loss_cap: float = 0.0          # no NEW entries for the rest of the UTC day once the wallet is
                                                   # this far below its value at 00:00 UTC (0 = off)
     breakout_squeeze: bool = False                # also enter on volatility-squeeze releases with volume (squeeze.py)
+    breakout_squeeze_risk_scale: float = 1.0      # squeeze risk = breakout_risk x this (0.5 = half size while unproven)
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
     breakout_shorts: bool = True                  # also SHORT breakdowns while BTC's daily close < its EMA200 (REVIEW 1j)
@@ -192,6 +193,8 @@ class Config:
             p.append("breakout_min_conviction must be >= 0")
         if not 0 <= self.breakout_daily_loss_cap < 0.2:
             p.append("breakout_daily_loss_cap must be in [0, 0.2) (0 = off)")
+        if not 0 < self.breakout_squeeze_risk_scale <= 1.5:
+            p.append("breakout_squeeze_risk_scale must be in (0, 1.5]")
         if not (0 < self.turtle_risk <= 0.01 and 10 <= self.turtle_entry_days <= 200
                 and 5 <= self.turtle_exit_days < self.turtle_entry_days and 0.5 <= self.turtle_stop_n <= 5
                 and 0 < self.turtle_max_notional <= 1 and 0 < self.turtle_max_total_notional <= 2

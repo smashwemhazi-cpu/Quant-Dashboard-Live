@@ -389,6 +389,12 @@ Breakout + squeeze, same basis: off +21.3%/yr DD -13.6%; 1% +21.2% DD -13.3% (20
 +20.8% DD -13.3%; 2% +21.2% DD -13.6%; 3% identical to off. At 0.6-0.9% risk a trade and 3 slots a side the
 bot rarely loses 2% in a day, and stopping after a bad morning cost the 2025-26 half. Kept as a setting
 (`breakout_daily_loss_cap`, default 0 = off).
+Switched ON at 2% in the live settings anyway (29 Dec): it cost 0.1 point a year in the test and guards against what
+a backtest cannot show (a bug, a run of bad fills).
+
+**Squeeze size (29 Dec 2026).** Squeeze entries can trade smaller than breakouts (`breakout_squeeze_risk_scale`).
+Full size +21.3%/yr DD -14%; half size +16.7%/yr (2023-24 +21.9%, 2025-26 +11.6%) DD -13%. Live starts at half
+size while the edge is unproven; raise it after the journal shows live squeeze trades matching the backtest.
 
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
