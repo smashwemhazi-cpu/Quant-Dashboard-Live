@@ -411,7 +411,8 @@ random direction, (4) add growth on 13 Kraken coins the rules were never built o
 
 Reading: the squeeze's TIMING is real (being in when volatility expands pays with a trailing stop), but its direction
 adds little and it does not carry to other coins. Variants tried on this idea now: 9. Decision: squeeze OFF live,
-the shadow log keeps recording it. Breakout alone on the unseen coins: +4.5%/yr, DD -24%, so the breakout edge is
+the shadow log keeps recording it. With the squeeze off, Turtle stays ON: next to breakout alone it adds +4.3
+points a year for 3 points more fall (+14.5%/yr DD -19% vs +10.2% DD -16%), which passes the adoption rule. Breakout alone on the unseen coins: +4.5%/yr, DD -24%, so the breakout edge is
 also thinner outside the 13 majors; expect less live than the +10%/yr backtest.
 
 **Is 4h too slow? (same rules, same costs, 13 coins)**
