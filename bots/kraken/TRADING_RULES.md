@@ -348,6 +348,25 @@ squeeze signal. Run it hourly at :10 so every closed candle is caught; the log d
 on any machine yet.
 Variants added this round: 2 (longs-only, 27 coins). Total variants on this idea: 9.
 
+## Loosening the breakout filters (tested 29 Dec 2026): rejected
+Asked after two weeks with no breakout trade (14-29 Dec). Replay on Kraken candles: shorts fired 3-4 Dec and 14 Dec;
+the 22 Dec up-candles were blocked by the trend filters (BTC $48,964 vs its 200-day $67,786), the 28 Dec breakdowns
+(LTC, BCH, NEAR) had conviction 1.1-2.1, below 2.85. Breakout sleeve alone, 13 coins, Jan 2023 - Dec 2026, 0.05% fee,
+0.1% slippage per side, 10%/yr funding stress, EUR 1,000:
+
+| Breakout variant | Since 2023 | 2023-24 | 2025-26 | Last 12m | Worst fall | Trades |
+|---|---|---|---|---|---|---|
+| Live (BTC filter, coin trend, conviction 2.85) | +10.2%/yr | +12.4% | +8.0% | +20.5% | -16% | 196 |
+| No BTC filter (coin trend kept) | +8.3%/yr | +12.3% | +4.4% | +23.2% | -19% | 289 |
+| Conviction 2.0 | +6.0%/yr | +3.7% | +8.4% | +13.2% | -21% | 312 |
+| No BTC filter + conviction 2.0 | -1.8%/yr | +4.5% | -7.8% | -2.2% | -25%, kill switch fires | 364 |
+| No trend filters at all | +2.2%/yr | +4.5% | 0.0% | 0.0% | -25%, kill switch fires | 297 |
+
+Every looser version makes less over the full test and falls further, so none passes the adoption rule. Dropping
+the BTC filter only wins the last 12 months, which is the recency trap. The flat spells are the price of the filters.
+GEX (options gamma) was asked about: only BTC and ETH have liquid options (Deribit), and no free strike-level history
+exists to backtest it, so it can at most be logged live alongside the bot and judged later.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
