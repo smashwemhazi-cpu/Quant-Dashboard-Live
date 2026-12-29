@@ -115,6 +115,15 @@ def signals(h4: pd.DataFrame, d1: pd.DataFrame, coin: str, cfg: Config, btc_up: 
     if cfg.breakout_min_conviction > 0:                   # skip weak breakouts (journal: they lost in both halves)
         out.loc[out.conv.fillna(0) < cfg.breakout_min_conviction, "sig"] = 0
     out["stop_dist"], out["trail_dist"] = sm * out.atr, tm * out.atr
+    out["kind"] = np.where(out.sig != 0, "breakout", "")
+    if cfg.breakout_squeeze:                              # squeeze release + volume: fills candles with no breakout
+        from .squeeze import signals as squeeze_signals   # (TRADING_RULES 29 Dec: +21.3%/yr vs +10.2%, DD -14% vs -16%)
+        q = squeeze_signals(h4)
+        add = (out.sig == 0) & (q.sig != 0)
+        out.loc[add, "sig"] = q.sig[add]
+        out.loc[add, "conv"] = 1.0                        # ranks below every breakout, no size boost
+        out.loc[add, "stop_dist"] = q.stop_dist[add]      # 2 ATR stop; the breakout's trail and break-even manage it
+        out.loc[add, "kind"] = "squeeze"
     return out
 
 
@@ -469,7 +478,7 @@ class BreakoutEngine(SleeveSafety):
 
     def _data(self, coin: str):
         sym = self.b.symbol(coin)
-        h4 = frame(self.b.closed_ohlcv(sym, "4h", 60))
+        h4 = frame(self.b.closed_ohlcv(sym, "4h", 120))
         d1 = frame(self.b.closed_ohlcv(sym, "1d", 700))
         return sym, h4, d1
 
@@ -529,7 +538,8 @@ class BreakoutEngine(SleeveSafety):
                 elif sig.sig != 0 and st["done_bars"].get(coin) != str(bar):
                     side = int(sig.sig)
                     cands.append((float(sig.conv), coin, sym, float(h4.c.iloc[-1]), float(sig.stop_dist), str(bar), side))
-                    info["status"] = "breakout" if side > 0 else "breakdown (short)"
+                    info["status"] = ("squeeze release " + ("long" if side > 0 else "short")) if sig.kind == "squeeze" \
+                        else ("breakout" if side > 0 else "breakdown (short)")
                 else:
                     info["status"] = "no signal"
                 out["coins"][coin] = info

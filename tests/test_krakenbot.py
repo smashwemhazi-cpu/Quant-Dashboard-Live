@@ -1643,3 +1643,26 @@ def test_breakout_min_conviction_skips_weak_breakouts():
     assert bo.signals(bo.frame(h), bo.frame(d), "BTC", weak, None).sig.iloc[-1] == 0
     with pytest.raises(ValueError):
         replace(Config(), breakout_min_conviction=-1).validate()
+
+
+def test_breakout_squeeze_entries_only_when_switched_on_and_rank_below_breakouts():
+    rng = np.random.default_rng(3)
+    n, t0 = 120, 1_700_000_000_000
+    c = 100 + np.cumsum(rng.normal(0, 1.0, n))
+    c[60:95] = c[59] + rng.normal(0, 0.05, 35)               # a long, tight squeeze...
+    c[95] = c[94] * 1.03                                     # ...released by a strong up candle
+    c[96:] = c[95] + np.cumsum(rng.normal(0, 1.0, n - 96))
+    o = np.r_[c[0], c[:-1]]
+    rows = [[t0 + i * bo.H4_MS, o[i], max(o[i], c[i]) * 1.002, min(o[i], c[i]) * 0.998, c[i],
+             3000.0 if i == 95 else 1000.0] for i in range(n)]
+    h4 = bo.frame(rows)
+    d = bo.frame([[t0 - (300 - i) * 86_400_000, 100, 101, 99, 100, 1] for i in range(300)])
+    off = bo.signals(h4, d, "BTC", Config(), None)
+    on = bo.signals(h4, d, "BTC", dc.replace(Config(), breakout_squeeze=True), None)
+    from bots.kraken.krakenbot import squeeze as sq
+    q = sq.signals(h4)
+    assert q.sig.iloc[95] == 1                               # the fixture really is a squeeze release
+    assert off.sig.iloc[95] == 0
+    assert on.sig.iloc[95] == 1 and on.kind.iloc[95] == "squeeze" and on.conv.iloc[95] == 1.0
+    assert on.stop_dist.iloc[95] == pytest.approx(q.stop_dist.iloc[95])
+    assert ((on.sig != 0) == ((off.sig != 0) | (q.sig != 0))).all()   # it only fills candles with no breakout

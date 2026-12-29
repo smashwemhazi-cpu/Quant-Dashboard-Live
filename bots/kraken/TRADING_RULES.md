@@ -374,6 +374,16 @@ the BTC filter only wins the last 12 months, which is the recency trap. The flat
 GEX (options gamma) was asked about: only BTC and ETH have liquid options (Deribit), and no free strike-level history
 exists to backtest it, so it can at most be logged live alongside the bot and judged later.
 
+**Turtle once the squeeze is in (29 Dec 2026): switched off.** Same basis as above, Turtle at 0.1%:
+
+| Futures | Since 2023 | 2023-24 | 2025-26 | Worst fall | Sharpe |
+|---|---|---|---|---|---|
+| Breakout + squeeze | +21.3%/yr | +25.7% | +17.0% | -14% | 1.07 |
+| Breakout + squeeze + Turtle | +24.6%/yr | +32.5% | +17.0% | -20% | 1.09 |
+
+Turtle costs 3.3 points a year to remove and saves 6 points of fall, with nothing added in 2025-26: by the adoption
+rule it goes. Decision (SH, 29 Dec): squeeze entries live (`breakout_squeeze = true`), Turtle off.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain

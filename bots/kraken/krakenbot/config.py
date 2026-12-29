@@ -79,6 +79,7 @@ class Config:
     breakout_max_notional: float = 0.5            # per coin, as a share of sleeve equity (2 x 0.5 = 1x: no leverage)
     breakout_min_notional: float = 10.0           # USD
     breakout_min_conviction: float = 0.0          # trade only breakouts this strong (0 = all). 2.85 = the strongest third
+    breakout_squeeze: bool = False                # also enter on volatility-squeeze releases with volume (squeeze.py)
     breakout_body_ratio: float = 0.55             # candle body must be >= 55% of its range
     breakout_btc_filter: bool = True              # buy breakouts only while BTC's daily close > its EMA200
     breakout_shorts: bool = True                  # also SHORT breakdowns while BTC's daily close < its EMA200 (REVIEW 1j)
