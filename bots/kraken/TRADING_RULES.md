@@ -451,6 +451,22 @@ Turtle with more risk (live coins / unseen coins): 0.15% +8.2% DD -18% / +7.5% D
 kill switch on the unseen coins; 0.30% kill switch on both. 0.15% gains 2.5 points a year for 5 points more fall, so
 it fails the adoption rule: Turtle stays at 0.1%. The robust edge in this account is about +5-7% a year.
 
+## Anything better than the Turtle? (29 Dec 2026): no
+List, settings and pass marks fixed before the first run (bots/kraken/research/ideas.py): A = time-series momentum
+(each coin long/short on the sign of its 90-day return, weekly); B = cross-sectional momentum (weekly, long the 3
+best 30-day returns, short the 3 worst). Inverse-volatility sizing, gross <= 1x, one day's lag, 0.15% cost per
+change, 10%/yr funding stress. Window Jul 2023 - Dec 2026 for all three.
+
+| | Live coins | 2023-24 / 2025-26 | Worst fall | Unseen coins | Every day cut |
+|---|---|---|---|---|---|
+| Turtle (reference) | +7.8%/yr | +14.3% / +2.8% | -13% | +5.4%, DD -15% | +6.8% to +8.6% |
+| A. 90-day trend, long/short | -9.0%/yr | +1.5% / -17.2% | -48% | -3.7% | -8.7% to -10.9% |
+| B. Weekly ranking, top 3 / bottom 3 | -11.5%/yr | -11.5% / -11.5% | -35% | -4.4% | -6.7% to -11.4% |
+
+Both fail every mark; even with zero costs A makes 0.0%/yr and B -6.3%/yr. With daily correlation 0.64 between these
+coins, "long the strong, short the weak" mostly cancels out, and a slow 90-day signal is whipsawed by crypto's
+reversals. Variants in this search: 2. The Turtle remains the only strategy that passed every check.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
