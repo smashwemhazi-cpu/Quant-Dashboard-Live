@@ -396,6 +396,36 @@ a backtest cannot show (a bug, a run of bad fills).
 Full size +21.3%/yr DD -14%; half size +16.7%/yr (2023-24 +21.9%, 2025-26 +11.6%) DD -13%. Live starts at half
 size while the edge is unproven; raise it after the journal shows live squeeze trades matching the backtest.
 
+## Proving the squeeze (29 Dec 2026): NOT proven, switched off
+Pass marks set before any run: the squeeze must (1) add growth in both halves on the 13 coins, (2) beat at least 95%
+of runs with the same number of entries at random times, (3) beat at least 95% of runs with its real times but a
+random direction, (4) add growth on 13 Kraken coins the rules were never built on, without a deeper fall. Breakout
++ squeeze at full size, same basis as the tables above (0.05% fee, 0.1% slippage/side, 10%/yr funding stress).
+
+| Check | Result | Pass? |
+|---|---|---|
+| 1. Both halves, 13 coins | +25.7% / +17.0% vs +12.4% / +8.0% | yes |
+| 2. Random timing, 30 runs | real +21.3%/yr beats all 30 (median +4.7%, best +11.2%) | yes |
+| 3. Random direction, 50 runs | beats 44 of 50 = 88% (median +14.2%, best +26.1%) | **no** |
+| 4. Unseen coins (AAVE ATOM FIL APT OP TRX XLM ETC ALGO XMR ZEC ICP CRV) | -1.9%/yr vs +4.5% without, kill switch fires | **no** |
+
+Reading: the squeeze's TIMING is real (being in when volatility expands pays with a trailing stop), but its direction
+adds little and it does not carry to other coins. Variants tried on this idea now: 9. Decision: squeeze OFF live,
+the shadow log keeps recording it. Breakout alone on the unseen coins: +4.5%/yr, DD -24%, so the breakout edge is
+also thinner outside the 13 majors; expect less live than the +10%/yr backtest.
+
+**Is 4h too slow? (same rules, same costs, 13 coins)**
+
+| Candle | Breakout | Breakout + squeeze |
+|---|---|---|
+| 1h | -7.0%/yr, kill switch | -7.1%/yr, kill switch |
+| 2h | -6.8%/yr, kill switch | -6.6%/yr, kill switch |
+| **4h** | **+10.2%/yr, DD -16%** | +21.3%/yr, DD -14% |
+| 8h | -1.0%/yr | +3.0%/yr |
+
+Faster candles lose: more false breakouts and costs per move. 4h is not too slow; it is the only speed that works,
+which is also a warning that the edge is narrow.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
