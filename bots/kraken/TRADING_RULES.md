@@ -427,6 +427,29 @@ also thinner outside the 13 majors; expect less live than the +10%/yr backtest.
 Faster candles lose: more false breakouts and costs per move. 4h is not too slow; it is the only speed that works,
 which is also a warning that the edge is narrow.
 
+## Is the breakout real or fitted? (29 Dec 2026): FRAGILE
+Two checks on the 4h breakout (live settings, same costs). Kraken's 4h candles start at 00/04/08/12/16/20 UTC;
+the same 1h data rebuilt into 4h candles that start 1, 2 or 3 hours later (offset 0 reproduces +10.2% exactly):
+
+| 4h candles starting at | Since 2023 | 2023-24 | 2025-26 | Worst fall |
+|---|---|---|---|---|
+| 00:00 UTC (Kraken's) | +10.2%/yr | +12.4% | +8.0% | -16% |
+| 01:00 | -3.4%/yr | +3.0% | -9.5% | -25%, kill switch |
+| 02:00 | +2.3%/yr | +2.4% | +2.2% | -22% |
+| 03:00 | -3.4%/yr | +0.2% | -6.8% | -25%, kill switch |
+
+Other speeds with the lookback scaled to the same 80 hours (20 x 4h): 1h -4.8%/yr, 2h -5.4%/yr (both kill switch),
+8h +5.6%/yr (2025-26 -3.0%). An edge that vanishes when the candle clock moves one hour is fitted to the data, not a
+property of the market. **Verdict: the breakout's backtest edge is not reliable.** Do not add money for it; its risk
+should come down until the live journal shows otherwise.
+
+**Turtle passes the same checks.** Daily candles cut at 00, 04, 08, 12, 16 or 20 UTC: +6.8, +8.6, +7.7, +8.0, +8.2,
++8.0%/yr, worst fall -12% to -14% (from Apr 2023, 1h data). On the 13 unseen coins: +5.2%/yr (2023-24 +7.6%,
+2025-26 +2.5%), DD -15%, against +5.7% / DD -13% on the live coins. Small, but it holds wherever it is cut.
+Turtle with more risk (live coins / unseen coins): 0.15% +8.2% DD -18% / +7.5% DD -21%; 0.20% +10.6% DD -23% /
+kill switch on the unseen coins; 0.30% kill switch on both. 0.15% gains 2.5 points a year for 5 points more fall, so
+it fails the adoption rule: Turtle stays at 0.1%. The robust edge in this account is about +5-7% a year.
+
 ## Machine learning: what we use, and why it is not a live model
 We used ML as a microscope, not a pilot: a gradient-boosting model, fitted on 2023–24 trades only, ranked 2025–26 trades
 correctly (weak +0.04R, strong +0.28R a trade). It learned mostly one thing, breakout strength, so that became a plain
